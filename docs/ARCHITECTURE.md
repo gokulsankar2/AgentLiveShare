@@ -314,6 +314,14 @@ interface SyncTransport {
 - Owners delete their own `ended` files after 7 days. Any daemon may GC files with `updatedAt` older than 30 days.
 - *Stretch:* a weekly compaction, a new root commit with the current tree written with `PATCH ref force:true`. Any write that races it is healed by reconciliation.
 
+**Week-2 implementation notes** (`packages/core/src/sync/`):
+- *Transport additions:* `readIndex` also returns `serverDate` (the `Date` header, for ages), `rateLimit()` also returns `limit` (for the "<10% remaining" rule), and failures are typed errors rather than status codes: `TransportUnavailableError` (offline/5xx), `RateLimitedError { retryAfterMs }`, `PushForbiddenError` (read-only mode). Blob shas are git blob sha-1s, the same ids GitHub reports.
+- *In-memory fake:* `MemoryRemote` (the branch, with commit history) plus a per-client `MemoryTransport` that can inject stale reads, spurious conflicts, unavailability, lost responses, and read-only tokens. All randomness comes from a seeded PRNG.
+- *Untrusted cards:* any collaborator can write any file on the sync branch. A remote card is size-capped (4 KB), parsed, and schema-validated. It must sit at the path its `agentId` names, and its `owner.login` must prefix that `agentId`. Unknown `v` majors are ignored.
+- *Tombstones:* when an agent's file is deleted (GC), the view keeps its highest seq as a floor. Otherwise a stale read that still lists the file would re-add an older card.
+- *Publisher:* the card is rendered on demand through the full pipeline with the final `seq` and `updatedAt`, so the egress gate scans exactly the pushed bytes, and only the latest card is ever "queued" while offline. A status change counts as a HIGH event. A write that fails with a lost response may still have landed, so its `seq` is consumed and never reused. A conflict means the write did not land, so the same seq is retried. Seq recovery runs before the first push, and nothing is pushed until it succeeds.
+- *Reconciliation* only schedules a re-push. It doesn't adopt the sha a (possibly stale) poll reported; a CAS conflict fixes a stale sha.
+
 **Rate budget per user** (5,000 req/hr primary; about 80 content-creating requests per minute and 500 per hour secondary):
 
 | Item | Cost per hour |
