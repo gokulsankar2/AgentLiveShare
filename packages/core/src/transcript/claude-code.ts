@@ -29,7 +29,9 @@ function parseItems(list: unknown, textKey: string): TaskItem[] | undefined {
   for (const it of list) {
     if (!isRecord(it)) continue;
     const text = it[textKey];
-    const state = STATE_MAP[String(it.status)];
+    const status = String(it.status);
+    // Own keys only: "constructor" must not resolve to Object.prototype.constructor.
+    const state = Object.hasOwn(STATE_MAP, status) ? STATE_MAP[status] : undefined;
     if (typeof text === "string" && text.trim() && state) items.push({ text: text.trim(), state });
   }
   return items;
@@ -246,7 +248,7 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
         if (id) this.toolNames.set(id, tool);
         events.push({ kind: "tool_use", tool, id, ts });
         const input = isRecord(block.input) ? block.input : {};
-        events.push(...this.toolSignals(tool, input, ts));
+        events.push(...this.toolSignals(tool, input, ts, sidechain));
       }
     }
     // Only the main thread ending its turn means "waiting on the user".
@@ -254,7 +256,12 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
     return events;
   }
 
-  private toolSignals(tool: string, input: Record<string, unknown>, ts: string): AgentEvent[] {
+  private toolSignals(
+    tool: string,
+    input: Record<string, unknown>,
+    ts: string,
+    sidechain: boolean,
+  ): AgentEvent[] {
     if (EDIT_TOOLS.has(tool)) {
       const path = str(input.file_path) ?? str(input.notebook_path);
       return path ? [{ kind: "file_edit", path, tool, ts }] : [];
@@ -267,8 +274,10 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
       const cmd = str(input.command);
       return cmd ? [{ kind: "command", cmd, ts }] : [];
     }
-    const todo = TODO_TOOLS[tool];
-    if (todo) {
+    // A subagent's checklist is not this session's plan (§2.2: sidechain lines
+    // only contribute file edits). Own keys only, as above.
+    const todo = Object.hasOwn(TODO_TOOLS, tool) ? TODO_TOOLS[tool] : undefined;
+    if (todo && !sidechain) {
       const items = todo(input, this.tasks);
       if (items) {
         this.tasks = items;

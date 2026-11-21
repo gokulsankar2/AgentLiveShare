@@ -22,4 +22,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # Runs the tests and enforces the 80% threshold on packages/core/src.
+      - run: pnpm coverage

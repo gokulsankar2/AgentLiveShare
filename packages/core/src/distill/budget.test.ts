@@ -150,6 +150,31 @@ describe("distill pipeline", () => {
     expect(out.card.intent).toBe("Add refresh-token rotation to the auth middleware.");
   });
 
+  it("never cuts a redaction tag in half at a length cap (the gate would block the card)", () => {
+    const head =
+      "Wire the staging deploy so the service reads its configuration from the vault and stops " +
+      "using the hardcoded values that were checked in last week, and also set the password: ";
+    const out = distillEvents(
+      [
+        {
+          kind: "session_meta",
+          sessionId: "c0ffee00-0000-4000-8000-000000000000",
+          cwd: "/r",
+          ts: at,
+        },
+        {
+          kind: "user_prompt",
+          text: `${head}hunter2hunter2hunter2 for the admin user right away`,
+          sidechain: false,
+          ts: at,
+        },
+      ],
+      { ...opts, now: new Date("2026-11-11T10:01:00Z") },
+    );
+    if (!out.ok) throw new Error(out.reason);
+    expect(out.card.intent).toBe(`${head.trimEnd()}…`);
+  });
+
   it("redacts secrets in prompts and counts them in meta.redactions", () => {
     const events = [
       {

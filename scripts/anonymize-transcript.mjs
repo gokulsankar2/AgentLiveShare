@@ -9,9 +9,36 @@
 //   (drops thinking blocks, usage, request metadata, tool-result payloads);
 // - keeps one stripped sample of every other entry type (format-drift coverage);
 // - rewrites the home dir to /home/dev, the username to "dev", the session id,
-//   and every email to dev@example.com; truncates long strings.
+//   and every email to dev@example.com;
+// - replaces known-format secrets and `<secret-key>=<value>` assignments with
+//   `[REDACTED:<rule>]`, using @als/core's own rules (run `pnpm typecheck`
+//   first so packages/core/dist exists); truncates long strings.
 // Always grep the output before committing.
 import { readFileSync, writeFileSync } from "node:fs";
+
+let core;
+try {
+  core = await import(new URL("../packages/core/dist/index.js", import.meta.url).href);
+} catch {
+  console.error("anonymize-transcript: build @als/core first (pnpm typecheck)");
+  process.exit(2);
+}
+const SECRET_RULES = [...core.KNOWN_FORMAT_RULES, core.KEYWORD_RULE];
+
+/** Same replacement contract as the redactor's applyRule (groups → rule.replace). */
+function redactSecrets(s) {
+  let out = s;
+  for (const rule of SECRET_RULES) {
+    out = out.replace(rule.re, (match, ...args) => {
+      const groups = args
+        .filter((a) => typeof a === "string" || a === undefined)
+        .slice(0, -1)
+        .map((g) => g ?? "");
+      return rule.replace ? rule.replace(core.tag(rule.id), match, groups) : core.tag(rule.id);
+    });
+  }
+  return out;
+}
 
 const [input, output, ...rest] = process.argv.slice(2);
 if (!input || !output) {
@@ -39,9 +66,11 @@ function scrub(s, max) {
   if (opts.session && originalSession) out = out.replaceAll(originalSession, opts.session);
   if (opts.home) out = out.replaceAll(opts.home, "/home/dev");
   out = out.replace(/\/Users\/[^/\s"']+/g, "/home/dev");
+  out = out.replace(/\/home\/(?!dev(?=[/\s"']|$))[^/\s"']+/g, "/home/dev");
   if (opts.name) out = out.replace(new RegExp(escapeRe(opts.name), "gi"), "Dev User");
   if (opts.user) out = out.replace(new RegExp(escapeRe(opts.user), "gi"), "dev");
   out = out.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "dev@example.com");
+  out = redactSecrets(out);
   if (out.length > max) out = `${out.slice(0, max)}…`;
   return out;
 }

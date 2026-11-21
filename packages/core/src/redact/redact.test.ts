@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { AgentCard } from "../schema.js";
 import { classTransitionRate, isHighEntropySecret, shannonEntropy } from "./entropy.js";
-import { globToRegExp, matchesAnyGlob } from "./glob.js";
+import { globMatch, matchesAnyGlob } from "./glob.js";
 import { egressGate, isNeverSyncPath, redactCard, redactText } from "./redact.js";
 
 // docs/ARCHITECTURE.md §2.3. Corpus in fixtures/secrets/{positive,negative}/.
@@ -195,12 +195,50 @@ describe("redact: layer 5 — team config", () => {
     expect(isNeverSyncPath("config/app.local.json", cfg)).toBe(true);
     expect(isNeverSyncPath("config/deep/app.local.json", cfg)).toBe(false);
     expect(isNeverSyncPath("src/env.ts", cfg)).toBe(false);
-    expect(globToRegExp("a/**/b.ts").test("a/b.ts")).toBe(true);
+    expect(globMatch("a/**/b.ts", "a/b.ts")).toBe(true);
     expect(matchesAnyGlob("./x/y.pem", ["*.pem"])).toBe(true);
     expect(isNeverSyncPath("secrets/prod/db.txt", { neverSyncPaths: ["secrets"] })).toBe(true);
     expect(isNeverSyncPath("app/secrets/db.txt", { neverSyncPaths: ["secrets/"] })).toBe(true);
     expect(isNeverSyncPath("APP/.ENV", {})).toBe(true);
     expect(isNeverSyncPath("C:\\p\\id_rsa.pub", {})).toBe(true);
+  });
+
+  it("glob semantics: * and ? stay in a segment, ** crosses, **/ may be empty", () => {
+    expect(globMatch("src/*.ts", "src/a.ts")).toBe(true);
+    expect(globMatch("src/*.ts", "src/a/b.ts")).toBe(false);
+    expect(globMatch("src/**", "src/a/b.ts")).toBe(true);
+    expect(globMatch("src/**.ts", "src/a/b.ts")).toBe(true);
+    expect(globMatch("**/b.ts", "b.ts")).toBe(true);
+    expect(globMatch("**/b.ts", "x/y/b.ts")).toBe(true);
+    expect(globMatch("a/**/b.ts", "a/x/y/b.ts")).toBe(true);
+    expect(globMatch("a/**/b.ts", "ab.ts")).toBe(false);
+    expect(globMatch("?.ts", "a.ts")).toBe(true);
+    expect(globMatch("?.ts", "/.ts")).toBe(false);
+    expect(globMatch("*.PEM", "key.pem")).toBe(true);
+    expect(globMatch("a.b", "aXb")).toBe(false); // "." is literal
+    expect(globMatch("", "")).toBe(true);
+  });
+
+  it("case folding never matches less than the old /i regex (fail-open guard)", () => {
+    expect(globMatch("σ", "ς")).toBe(true); // same upper case, different lower case
+    expect(globMatch("ς", "σ")).toBe(true);
+    expect(globMatch("İ", "İ")).toBe(true); // lower-cases to two UTF-16 units
+    expect(globMatch("İ?", "İx")).toBe(true);
+    expect(isNeverSyncPath("İ/x.txt", { neverSyncPaths: ["İ/"] })).toBe(true);
+  });
+
+  it("team globs can't stall matching (no regex backtracking)", () => {
+    const evil = "*a*a*a*a*a*a*a*a*a*a*a*a*b";
+    const start = performance.now();
+    expect(
+      isNeverSyncPath(`${"a".repeat(400)}/${"a".repeat(400)}`, { neverSyncPaths: [evil] }),
+    ).toBe(false);
+    expect(performance.now() - start).toBeLessThan(250);
+    // Anchored patterns test every ancestor directory in one pass, not one match per prefix.
+    const deep = Array.from({ length: 5000 }, () => "ab").join("/");
+    const t2 = performance.now();
+    expect(isNeverSyncPath(deep, { neverSyncPaths: ["**/a*b*a*b*c/**"] })).toBe(false);
+    expect(performance.now() - t2).toBeLessThan(250);
   });
 });
 

@@ -141,6 +141,63 @@ describe("ClaudeCodeAdapter", () => {
     expect(ofKind(todo, "todos")[0]?.items).toEqual([{ text: "X", state: "done" }]);
   });
 
+  it("ignores todo-tool calls from subagents (sidechain): they aren't this session's plan", () => {
+    const a = new ClaudeCodeAdapter();
+    const todoWrite = (id: string, content: string, isSidechain: boolean) =>
+      a.parseLine(
+        assistant(
+          [
+            {
+              type: "tool_use",
+              id,
+              name: "TodoWrite",
+              input: { todos: [{ content, status: "pending" }] },
+            },
+          ],
+          { isSidechain },
+        ),
+      );
+    expect(ofKind(todoWrite("t1", "Main task", false), "todos")).toHaveLength(1);
+    const side = todoWrite("t2", "Subagent step", true);
+    expect(ofKind(side, "todos")).toEqual([]);
+    expect(ofKind(side, "tool_use")).toHaveLength(1); // still tracked for status
+    const plan = a.parseLine(
+      assistant([
+        {
+          type: "tool_use",
+          id: "t3",
+          name: "mcp__ccd_turn__update_plan",
+          input: { advance: true },
+        },
+      ]),
+    );
+    expect(ofKind(plan, "todos")[0]?.items).toEqual([{ text: "Main task", state: "in_progress" }]);
+  });
+
+  it("doesn't resolve tool names or task states through Object.prototype", () => {
+    const a = new ClaudeCodeAdapter();
+    const ev = a.parseLine(
+      assistant([
+        { type: "tool_use", id: "t1", name: "constructor", input: { foo: 1 } },
+        { type: "tool_use", id: "t2", name: "toString", input: {} },
+        {
+          type: "tool_use",
+          id: "t3",
+          name: "TodoWrite",
+          input: {
+            todos: [
+              { content: "A", status: "constructor" },
+              { content: "B", status: "pending" },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(ofKind(ev, "todos")).toEqual([
+      { kind: "todos", items: [{ text: "B", state: "pending" }], ts: "2026-11-11T10:00:00Z" },
+    ]);
+  });
+
   it("emits turn_end only for main-thread end_turn, and compaction markers", () => {
     const a = new ClaudeCodeAdapter();
     const end = assistant([{ type: "text", text: "done" }]);

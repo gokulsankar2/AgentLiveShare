@@ -110,6 +110,7 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
   - If the card is still over target after the spec's steps, the Budgeter goes on to trim `files.inProgress`, the remaining tasks, `claims`, `blockers`, the rest of `files.modified`, `intent`, and `git.branch`, in that order. That guarantees the cap for any schema-valid card, which a fast-check property test checks.
   - If even the minimal card is over the hard cap, it throws (fail closed).
   - `"+N more"` is a marker entry, not a path: readers such as `check_conflicts` must skip it.
+  - *Week 1 (builder):* a plan with more than 8 tasks keeps its pending and in-progress tasks by dropping the oldest `done` ones first, and the Tier-1 `summary` counts the whole plan. `files.*` list each file once, deduplicated after paths are made repo-relative (`/repo/a.ts` and `a.ts` are the same file).
 - **No field holds raw tool output, code, or command text.** This data minimization is the strongest privacy control. Redaction is the backstop.
 - The schema lives in zod in `core/schema.ts`, with JSON Schema exported for docs.
 
@@ -178,16 +179,16 @@ type AgentEvent =
 - **Intent details (Week 1):**
   - Injected blocks are removed with their content: `system-reminder`, `command-name`/`command-message`, `local-command-*`, `bash-input`/`bash-stdout`/`bash-stderr`, pasted content, `task-notification`. An injected tag that never closes (truncated paste) drops everything after it. `<command-args>` keeps its text, since that's what the user typed.
   - Host-written turns ("The app was quit while you were working…", interrupts) are never intent. A hand-off prompt that starts with "Background (from the session that started this one):" uses its `Task:` section.
-  - "First sentence" skips markdown headings and label lines ending in `:`.
+  - "First sentence" skips markdown headings and label lines ending in `:`, and doesn't stop at `e.g.`, `i.e.`, `etc.`, `vs.` or `cf.`.
   - **New topic:** the prompt has ≥6 content words (≥4 chars, not stopwords) and <15% of them appear in the topic vocabulary (intent prompt, follow-up prompts on that topic, edited path segments).
 - **Acknowledgements:** a prompt that starts with `yes|ok|okay|continue|go|y` is skipped only when ≤30 chars follow the ack word. "Go through src/auth and add rate limiting" is a request.
 - **Known gaps (for the daemon, week 2):**
   - The tailer only detects a rewrite when the file *shrinks*. A same-size or larger rewrite needs a first-line hash in `local.json`.
   - The adapter's tool-id map is in memory. After a restart mid-session, results for calls it never saw are attributed to `unknown` and ignored by the blocker heuristic. They still close nothing, so `status` may read `active` until the next turn ends.
   - Paths are treated as POSIX (no Windows transcripts yet).
-- **Redact before truncating.** Every free-text value goes through the redactor at full length, then gets cut to its cap. A length cap applied first could cut a secret in half and leave a fragment no rule recognizes.
+- **Redact before truncating.** Every free-text value goes through the redactor at full length, then gets cut to its cap. A length cap applied first could cut a secret in half and leave a fragment no rule recognizes. Caps (and the Budgeter's shortening) never cut a `[REDACTED:<rule>]` tag in half either: a partial tag after a keyword reads as an unredacted value, and the egress gate would block the card.
 - **Echo filter:** drop `tool_result`s from `als-mcp` tools. Otherwise your agent reads a teammate's card and your distiller republishes it as your own state.
-- Also ignore `isSidechain` lines (subagents) for `intent`, but keep their file edits.
+- Also ignore `isSidechain` lines (subagents) for `intent` and `tasks` (a subagent's todo list isn't the session's plan), but keep their file edits.
 
 **Tier 2 (optional Haiku, `claude-haiku-5-5`, user's `ANTHROPIC_API_KEY`):**
 - **Trigger:** a new `user_prompt`, a todo change, or 10 new file edits. At most once per 3 min per session. Otherwise reuse the last Tier-2 `summary`/`decisions` and refresh only the Tier-1 fields.
@@ -253,6 +254,7 @@ It runs twice: before Tier 2 (so nothing sensitive goes into the LLM prompt or c
 - *Layer 5:*
   - `allowlist` entries must be ≥8 chars with no whitespace, and they only protect whole tokens. Allowlisting `ghp_` can't disable the GitHub rule.
   - `neverSyncPaths` globs match case-insensitively, treat `\` as `/`, and also match directory prefixes (`secrets` covers `secrets/prod/db.txt`). `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are never synced, whatever the team config says.
+  - Globs are matched by a dynamic program (O(path × glob)), not compiled to a JS regex. Team globs are untrusted, and a regex like `*a*a*a*b` backtracks exponentially. Case is compared one UTF-16 unit at a time (equal if the upper- or lower-case forms agree), so the matcher never accepts less than the old `/i` regex did. A differential fuzz against it found no misses.
   - **`extraPatterns` are a safe regex subset in week 1:** ≤200 chars, no groups or lookarounds, no backreferences, at most one repeating quantifier, and they must not match `""`. That keeps matching at O(n²) at worst. They only run on inputs ≤4 KB. Anything longer skips them, and the egress gate (which scans short card strings) blocks instead of leaking. A pattern outside the subset fails closed. JS regexes have no timeout, and the security review broke two shape-check heuristics. Full regexes wait for RE2 or a worker with a timeout (week 4).
 - *Egress gate:* parses the payload and scans every decoded string and key on its own. Scanning the raw JSON would let escapes (`\n`, `\"`) glue a letter onto a secret, and would let one field act as context for another (`"branch":"feat/auth","head":"<sha>"`). Any hit blocks, PII included, since pass 1 should already have removed it. So do a payload that isn't JSON, a bad team pattern, and any thrown error.
 - *Known gaps (week 4):* random hex keys ≤40 chars with no nearby keyword look like git SHAs and aren't flagged. So do bare AWS secret keys with no `aws` keyword nearby. Passwords under 8 chars in unquoted assignments, a password written as a camelCase phrase after a keyword, and `user:pa/ss@host` URLs (a `/` in the password) are missed.

@@ -88,7 +88,8 @@ export function firstSentence(text: string): string {
     .map((l) => l.replace(/^\s*(?:[-*>]|\d+[.)])\s+/, "").trim())
     .filter(Boolean);
   const line = lines.find((l) => !l.startsWith("#") && !l.endsWith(":")) ?? lines[0] ?? "";
-  const m = line.match(/^.*?[.!?](?=\s|$)/);
+  // "e.g." / "i.e." / "etc." / "vs." / "cf." don't end a sentence.
+  const m = line.match(/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.!?](?=\s|$)/i);
   return (m ? m[0] : line).replace(/\s+/g, " ").trim();
 }
 
@@ -128,11 +129,23 @@ export function isNewTopic(candidate: string, vocabulary: ReadonlySet<string>): 
   return shared / words.size < NEW_TOPIC_MAX_OVERLAP;
 }
 
-/** Truncate to `max` UTF-16 units with an ellipsis, without splitting a surrogate pair. */
+const TAG_OPEN = "[REDACTED:";
+
+/**
+ * Truncate to `max` UTF-16 units with an ellipsis, without splitting a
+ * surrogate pair or a `[REDACTED:<rule>]` tag. A half tag is no longer a tag:
+ * the egress gate would read `password: [REDACTED:sec…` as an unredacted
+ * value and block the whole card.
+ */
 export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
-  let cut = max - 1;
+  let cut = Math.max(0, max - 1);
   const code = text.charCodeAt(cut - 1);
   if (code >= 0xd800 && code <= 0xdbff) cut--;
+  const open = cut > 0 ? text.lastIndexOf(TAG_OPEN, cut - 1) : -1;
+  if (open !== -1) {
+    const close = text.indexOf("]", open);
+    if (close === -1 || close >= cut) cut = open;
+  }
   return `${text.slice(0, cut).trimEnd()}…`;
 }

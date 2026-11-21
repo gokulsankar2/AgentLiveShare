@@ -11,7 +11,7 @@ import {
   truncateWithMarker,
 } from "./card.js";
 import { foldEvents } from "./facts.js";
-import { cleanPrompt, firstSentence, isSubstantive } from "./text.js";
+import { cleanPrompt, firstSentence, isSubstantive, truncate } from "./text.js";
 
 // docs/ARCHITECTURE.md §2.2. Fixtures in fixtures/transcripts/.
 
@@ -119,6 +119,28 @@ describe("distill: Tier 1 — intent", () => {
     expect(c.intent.endsWith("…")).toBe(true);
   });
 
+  it("doesn't end the sentence at e.g. / i.e. / etc. / vs.", () => {
+    expect(firstSentence("Fix the bug in v1.2 e.g. the parser. Then ship.")).toBe(
+      "Fix the bug in v1.2 e.g. the parser.",
+    );
+    expect(firstSentence("Compare REST vs. GraphQL, i.e. pick one. Later.")).toBe(
+      "Compare REST vs. GraphQL, i.e. pick one.",
+    );
+  });
+
+  it("truncate never splits a [REDACTED:<rule>] tag", () => {
+    const s = "set password: [REDACTED:secret_assignment] now";
+    for (let max = 16; max < s.length; max++) {
+      const t = truncate(s, max);
+      expect(t.length).toBeLessThanOrEqual(max);
+      expect(t.includes("[REDACTED:") ? t.includes("[REDACTED:secret_assignment]") : true).toBe(
+        true,
+      );
+    }
+    expect(truncate(s, 30)).toBe("set password:…");
+    expect(truncate(s, 44)).toBe("set password: [REDACTED:secret_assignment]…");
+  });
+
   it("ignores isSidechain (subagent) prompts for intent", () => {
     expect(card([prompt("Subagent: search the whole codebase for usages", 1, true)]).intent).toBe(
       "",
@@ -178,6 +200,33 @@ describe("distill: Tier 1 — tasks and files", () => {
     const c = card([edit("/repo/old.ts", 0), edit("/repo/new.ts", 200)], 400);
     expect(c.files.modified).toEqual(["new.ts", "old.ts"]);
     expect(c.files.inProgress).toEqual(["new.ts"]);
+  });
+
+  it("keeps pending and in-progress tasks when a plan has more than 8, and counts the whole plan", () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      text: `Step ${i + 1}`,
+      state: i < 8 ? ("done" as const) : i === 8 ? ("in_progress" as const) : ("pending" as const),
+    }));
+    const c = card([{ kind: "todos", items, ts: at(1) }]);
+    expect(c.tasks).toHaveLength(8);
+    expect(c.tasks.map((t) => t.text)).toEqual([
+      "Step 5",
+      "Step 6",
+      "Step 7",
+      "Step 8",
+      "Step 9",
+      "Step 10",
+      "Step 11",
+      "Step 12",
+    ]);
+    expect(c.summary).toBe("8/12 tasks done.");
+  });
+
+  it("lists a file once even when it was edited by absolute and relative path", () => {
+    const c = card([edit("/repo/src/a.ts", 1), edit("src/a.ts", 2), edit("./src/a.ts", 3)]);
+    expect(c.files.modified).toEqual(["src/a.ts"]);
+    expect(c.files.inProgress).toEqual(["src/a.ts"]);
+    expect(c.summary).toBe("1 file modified.");
   });
 
   it("caps files.modified at 15 entries with a '+N more' marker", () => {

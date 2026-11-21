@@ -73,7 +73,24 @@ export function statusFrom(facts: SessionFacts, now: Date): AgentStatus {
   return "active";
 }
 
-function summaryFrom(tasks: AgentCard["tasks"], modifiedCount: number): string {
+/**
+ * At most `max` tasks, dropping the oldest *done* ones first: a teammate needs
+ * the pending and in-progress work, which usually sits at the end of a plan.
+ */
+export function selectTasks<T extends { state: string }>(tasks: readonly T[], max: number): T[] {
+  let dropDone = tasks.length - max;
+  const kept = tasks.filter((t) => {
+    if (dropDone > 0 && t.state === "done") {
+      dropDone--;
+      return false;
+    }
+    return true;
+  });
+  return kept.slice(0, max);
+}
+
+/** Counts come from the full plan, not the (capped) list on the card. */
+function summaryFrom(tasks: readonly { state: string }[], modifiedCount: number): string {
   const parts: string[] = [];
   if (tasks.length) {
     const done = tasks.filter((t) => t.state === "done").length;
@@ -92,9 +109,14 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
   const modified: string[] = [];
   const inProgress: string[] = [];
   if (repoRoot) {
+    // Edits are deduped on the raw tool path; "/repo/a.ts" and "a.ts" are the
+    // same file once resolved. Most recent first, so the first one wins.
+    const seen = new Set<string>();
     for (const e of facts.edits) {
       const rel = toRepoRelative(e.path, repoRoot, e.cwd);
-      if (!rel || (ctx.keepPath && !ctx.keepPath(rel))) continue;
+      if (!rel || seen.has(rel)) continue;
+      seen.add(rel);
+      if (ctx.keepPath && !ctx.keepPath(rel)) continue;
       const path = scrub(rel);
       if (path.length > 200) continue;
       modified.push(path);
@@ -102,7 +124,7 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     }
   }
 
-  const tasks = facts.tasks.slice(0, MAX_TASKS).map((t) => ({
+  const tasks = selectTasks(facts.tasks, MAX_TASKS).map((t) => ({
     text: truncate(scrub(t.text), 80),
     state: t.state,
   }));
@@ -122,7 +144,7 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       head: ctx.head,
     },
     intent,
-    summary: truncate(summaryFrom(tasks, modified.length), 400),
+    summary: truncate(summaryFrom(facts.tasks, modified.length), 400),
     tasks,
     files: {
       modified: truncateWithMarker(modified, MAX_FILES),
