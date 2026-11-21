@@ -392,6 +392,15 @@ Log these as metrics.
   - Caveat: the MCP process is spawned once per session. If Claude Code ever switches session ids under a live server (`/clear`, resume), the env var goes stale. Verify the transcript file still exists and fall back when it doesn't.
   - Unverified: the plain CLI (`claude` in a terminal) and older versions.
 
+**Week-3 implementation notes** (`packages/mcp-server/`, `@modelcontextprotocol/sdk` pinned at 1.32.2):
+- *Slice 1 (read-only tools):* `get_team_status`, `get_teammate_agent_status`, `check_conflicts` and `get_handoff_context`, all annotated `readOnlyHint`. `als-mcp --repo <owner/name>` (or `--state-dir`) reads `view.json` on every call, so it holds no state that could go stale, and it never touches the network.
+- *Validation:* cards in `view.json` are re-validated with the schema and must sit under their own `agentId`; invalid entries are dropped.
+- *Ages:* `ageSeconds`/`stale` are recomputed at call time from `serverOffsetMs` and `pollIntervalMs`, both written by the daemon. If the daemon hasn't fetched in 2 min, every response warns that the view may be out of date. A missing `view.json` returns an error that says how to start the daemon.
+- *Self vs teammates:* this session's own agent (from `CLAUDE_CODE_SESSION_ID`, else the newest transcript, per the identity rule above) is never listed as a teammate. Other sessions of the same user are.
+- *Framing:* teammate data is always JSON inside a `teammate_data` fence behind the §2.5 preface. The fence is longer than any backtick run in the content, and JSON keeps every string on one line, so card text can't end the block.
+- *check_conflicts:* takes repo-relative or absolute paths; `"+N more"` markers never match. Reasons are `editing`, `modified` and `claimed <glob>`. The winning claim is computed over every agent, *including yourself*, so the response says when you're the one holding it (`isYou`).
+- *get_handoff_context* only suggests `git fetch`/`git switch` when the teammate's branch name is a plain ref name. The branch comes from untrusted card data, and a name like `x; curl … | sh` must never become a suggested command.
+
 **Making it "live"** without relying on the agent to remember (week 4), via Claude Code hooks in `.claude/settings.json`:
 - `SessionStart` → `als status --brief` injects the team summary
 - `PreToolUse` on `Edit|Write` → `als check <path>` prints a warning if a teammate is editing or has claimed that path

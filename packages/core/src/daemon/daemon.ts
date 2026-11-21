@@ -56,6 +56,8 @@ export interface ViewFile {
   fetchedAt: string | null;
   /** serverDate − local clock, so readers can recompute ages. */
   serverOffsetMs: number;
+  /** Current poll interval, so readers compute `stale` the same way (§2.5). */
+  pollIntervalMs: number;
   /** Agents published from this machine (als-mcp leaves them out of "teammates"). */
   ownAgentIds: string[];
   agents: Record<string, { card: AgentCard; ageSeconds: number; stale: boolean }>;
@@ -268,6 +270,7 @@ export class Daemon {
       repoId: this.opts.repoId,
       fetchedAt: fetchedAt === undefined ? null : new Date(fetchedAt).toISOString(),
       serverOffsetMs: serverNow - this.clock(),
+      pollIntervalMs: this.pollInterval,
       ownAgentIds: [...this.sessions.values()].map((s) => s.agentId).sort(),
       agents,
     };
