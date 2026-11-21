@@ -94,6 +94,8 @@ export class Publisher {
   private firstMedAt: number | undefined;
   private lastStatus: AgentStatus | undefined;
   private forceReason: PushReason | undefined;
+  /** A remote sha that disagreed with ours on the last poll (reconciliation). */
+  private suspect: { sha: string | undefined } | undefined;
   private retryAt = 0;
   private offlineFailures = 0;
   private busy = false;
@@ -140,10 +142,19 @@ export class Publisher {
    */
   reconcile(remoteBlobSha: string | undefined): void {
     if (this.mode !== "ready" || this.lastPushAt === undefined) return;
-    if (remoteBlobSha === this.knownBlobSha) return;
-    // Keep our own sha: a stale read may report an older one. If ours really
-    // is outdated, the CAS write conflicts and push() refetches it.
-    this.forceReason = "reconcile";
+    if (remoteBlobSha === this.knownBlobSha) {
+      this.suspect = undefined;
+      return;
+    }
+    // One mismatching poll may just be a stale read: act on the second in a
+    // row that reports the same remote sha. Keep our own sha either way; if
+    // it really is outdated, the CAS write conflicts and push() refetches it.
+    if (this.suspect && this.suspect.sha === remoteBlobSha) {
+      this.forceReason = "reconcile";
+      this.suspect = undefined;
+    } else {
+      this.suspect = { sha: remoteBlobSha };
+    }
   }
 
   /** Called on a timer (and after events). Pushes at most once. Never throws. */
@@ -240,6 +251,7 @@ export class Publisher {
         this.lastHighAt = undefined;
         this.firstMedAt = undefined;
         this.forceReason = undefined;
+        this.suspect = undefined;
         this.offlineFailures = 0;
         this.metrics.pushes++;
         return { pushed: true as const, reason, seq };

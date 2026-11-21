@@ -332,6 +332,8 @@ describe("sync: Publisher — writes and seq", () => {
     h.remote.remove(agentPath(AGENT)); // e.g. lost to a compaction race
     h.publisher.reconcile(undefined);
     h.at(20);
+    expect((await h.publisher.tick()).pushed).toBe(false); // one poll could be a stale read
+    h.publisher.reconcile(undefined); // second poll agrees
     expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "reconcile", seq: 1 });
     expect(h.remoteSeq()).toBe(1);
     h.publisher.reconcile(h.publisher.blobSha); // matches: nothing to do

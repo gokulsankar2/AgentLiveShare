@@ -82,14 +82,22 @@ export function seqFloor(view: MergedView, agentId: string): number {
   return Math.max(view.agents[agentId]?.card.seq ?? -1, view.tombstones[agentId] ?? -1);
 }
 
-/** LWW-by-seq merge. Returns the same view object when the card is not newer. */
+/**
+ * LWW-by-seq merge. Returns the same view object when the card is not newer.
+ * A live entry needs a strictly greater seq. A tombstone accepts an equal seq:
+ * a stale read that briefly dropped the file must not hide the agent until
+ * its next push, and re-adding the same seq never moves the view backwards.
+ */
 export function mergeCard(
   view: MergedView,
   card: AgentCard,
   blobSha: string,
   receivedAt: number,
 ): { view: MergedView; accepted: boolean } {
-  if (card.seq <= seqFloor(view, card.agentId)) return { view, accepted: false };
+  const cached = view.agents[card.agentId];
+  const tomb = view.tombstones[card.agentId];
+  const stale = cached ? card.seq <= cached.card.seq : tomb !== undefined && card.seq < tomb;
+  if (stale) return { view, accepted: false };
   const { [card.agentId]: _gone, ...tombstones } = view.tombstones;
   return {
     view: { agents: { ...view.agents, [card.agentId]: { card, blobSha, receivedAt } }, tombstones },

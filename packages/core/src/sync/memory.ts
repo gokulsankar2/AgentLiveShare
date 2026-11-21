@@ -87,6 +87,11 @@ export interface MemoryFaults {
   lostResponseRate?: number;
   /** The token can't push: every write throws PushForbiddenError. */
   readOnly?: boolean;
+  /**
+   * Awaited before every call reaches the remote. Simulations pass a random
+   * number of microtask yields so concurrent calls genuinely interleave.
+   */
+  delay?: () => Promise<void>;
 }
 
 export interface CallCounts {
@@ -112,12 +117,17 @@ export class MemoryTransport implements SyncTransport {
     return rate !== undefined && rate > 0 && this.random() < rate;
   }
 
+  private async arrive(): Promise<void> {
+    if (this.faults.delay) await this.faults.delay();
+  }
+
   private maybeOffline(): void {
     if (this.chance(this.faults.unavailableRate)) throw new TransportUnavailableError("offline");
   }
 
   async readIndex(etag?: string): Promise<ReadIndexResult> {
     this.calls.readIndex++;
+    await this.arrive();
     this.maybeOffline();
     const back = this.chance(this.faults.staleReadRate)
       ? 1 + Math.floor(this.random() * (this.faults.maxStaleness ?? 3))
@@ -135,6 +145,7 @@ export class MemoryTransport implements SyncTransport {
 
   async readBlob(blobSha: string): Promise<string> {
     this.calls.readBlob++;
+    await this.arrive();
     this.maybeOffline();
     const content = this.remote.blob(blobSha);
     if (content === undefined) throw new TransportUnavailableError("blob not found");
@@ -143,6 +154,7 @@ export class MemoryTransport implements SyncTransport {
 
   async writeFile(path: string, content: string, expectedBlobSha?: string): Promise<WriteResult> {
     this.calls.writeFile++;
+    await this.arrive();
     if (this.faults.readOnly) throw new PushForbiddenError("read-only token");
     this.maybeOffline();
     if (this.chance(this.faults.spuriousConflictRate)) return { conflict: true };

@@ -117,6 +117,11 @@ describe("sync: Merger", () => {
     expect(v.agents).toEqual({});
     expect(seqFloor(v, "alice--7f3a9c1e")).toBe(7);
     expect(mergeCard(v, card("alice--7f3a9c1e", 6), "s6", T0).accepted).toBe(false);
+    // The same seq may come back (a stale read had briefly dropped the file).
+    const same = mergeCard(v, card("alice--7f3a9c1e", 7), "s7", T0);
+    expect(same.accepted).toBe(true);
+    expect(seqFloor(same.view, "alice--7f3a9c1e")).toBe(7);
+    expect(mergeCard(same.view, card("alice--7f3a9c1e", 7), "s7", T0).accepted).toBe(false);
     const back = mergeCard(v, card("alice--7f3a9c1e", 8), "s8", T0);
     expect(back.accepted).toBe(true);
     expect(back.view.tombstones).toEqual({});

@@ -318,9 +318,13 @@ interface SyncTransport {
 - *Transport additions:* `readIndex` also returns `serverDate` (the `Date` header, for ages), `rateLimit()` also returns `limit` (for the "<10% remaining" rule), and failures are typed errors rather than status codes: `TransportUnavailableError` (offline/5xx), `RateLimitedError { retryAfterMs }`, `PushForbiddenError` (read-only mode). Blob shas are git blob sha-1s, the same ids GitHub reports.
 - *In-memory fake:* `MemoryRemote` (the branch, with commit history) plus a per-client `MemoryTransport` that can inject stale reads, spurious conflicts, unavailability, lost responses, and read-only tokens. All randomness comes from a seeded PRNG.
 - *Untrusted cards:* any collaborator can write any file on the sync branch. A remote card is size-capped (4 KB), parsed, and schema-validated. It must sit at the path its `agentId` names, and its `owner.login` must prefix that `agentId`. Unknown `v` majors are ignored.
-- *Tombstones:* when an agent's file is deleted (GC), the view keeps its highest seq as a floor. Otherwise a stale read that still lists the file would re-add an older card.
+- *Tombstones:* when an agent's file is deleted (GC), the view keeps its highest seq as a floor. Otherwise a stale read that still lists the file would re-add an older card. A tombstone accepts an *equal* seq (a live entry needs a greater one): a stale read that briefly dropped the file must not hide the agent until its next push.
 - *Publisher:* the card is rendered on demand through the full pipeline with the final `seq` and `updatedAt`, so the egress gate scans exactly the pushed bytes, and only the latest card is ever "queued" while offline. A status change counts as a HIGH event. A write that fails with a lost response may still have landed, so its `seq` is consumed and never reused. A conflict means the write did not land, so the same seq is retried. Seq recovery runs before the first push, and nothing is pushed until it succeeds.
-- *Reconciliation* only schedules a re-push. It doesn't adopt the sha a (possibly stale) poll reported; a CAS conflict fixes a stale sha.
+- *Reconciliation* only schedules a re-push, and only after two polls in a row report the same mismatching sha (one could be a stale read). It doesn't adopt the reported sha; a CAS conflict fixes a stale one.
+- *Poller:* one per daemon. It remembers the last blob sha processed per card path, accepted or rejected, so an unchanged or invalid blob is never refetched. Each accepted card is merged as soon as it's fetched, and the etag only advances after the whole index is processed: if a blob fetch fails mid-poll, the next poll re-lists and fetches only what's left. Failures back off from 10s, doubling, capped at 5 min; `retry-after` always wins. `serverNow()` = local clock + the last `Date` offset.
+- *Metrics:* `MeteredTransport` wraps any transport and counts polls, 304s, blobs, writes, conflicts and errors over a sliding hour.
+- *Simulation* (`sync/simulation.test.ts`): 4 daemons, each publishing one agent and polling. Over 30 simulated minutes they run with interleaved calls, 30% stale reads, 10% spurious conflicts, 10% outages and 5% lost responses, checking that no reader's seq ever goes backwards. When the faults stop, every reader converges to every writer's last push within one poll interval.
+- *Rate budget (decided in Week 2):* the 15s floor stays. Freshness matters more here: §5 expects a teammate to see a change within about 20s, and a 60s floor would break that. So writes are **~60/hr per agent typically, 240/hr at most**. A simulated agent changing intent every ~25s pushed ~69/hr. In the worst case three agents at the cap (720/hr) would exceed the 500/hr content-creation limit. GitHub then answers with a secondary rate limit, the Publisher waits out `retry-after`, and since only the latest card is ever queued, nothing is lost but freshness.
 
 **Rate budget per user** (5,000 req/hr primary; about 80 content-creating requests per minute and 500 per hour secondary):
 
@@ -328,7 +332,7 @@ interface SyncTransport {
 |---|---|
 | Polls | 360 (mostly free 304s) |
 | Changed reads | ~120 (≈2 calls × 60 teammate changes) |
-| Writes | ≤60 per active agent (3 agents → 180, under the 500/hr content limit) |
+| Writes | ~60 per active agent typically (3 agents → ~180, under the 500/hr content limit); hard cap 240 per agent from the 15s floor |
 
 Log these as metrics.
 
