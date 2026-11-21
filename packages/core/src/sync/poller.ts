@@ -1,4 +1,11 @@
-import { emptyView, type MergedView, mergeCard, parseRemoteCard, removeAgent } from "./merge.js";
+import {
+  emptyView,
+  MAX_REMOTE_CARD_BYTES,
+  type MergedView,
+  mergeCard,
+  parseRemoteCard,
+  removeAgent,
+} from "./merge.js";
 import { agentIdFromPath, RateLimitedError, type SyncTransport } from "./transport.js";
 
 // Poller — docs/ARCHITECTURE.md §2.4 (Reads). One per daemon (not per agent).
@@ -13,6 +20,12 @@ export const LOW_BUDGET_INTERVAL_MS = 120_000;
 export const LOW_BUDGET_FRACTION = 0.1;
 export const POLL_JITTER = 0.2;
 export const POLL_BACKOFF_MAX_MS = 5 * 60_000;
+/**
+ * Blob downloads per poll. Any collaborator can flood the branch with
+ * card-shaped files; the rest are fetched on later polls instead of burning
+ * the rate budget in one go.
+ */
+export const MAX_BLOBS_PER_POLL = 50;
 
 export interface PollerDeps {
   transport: SyncTransport;
@@ -117,13 +130,26 @@ export class Poller {
     const updated: string[] = [];
     const rejected: Record<string, number> = {};
     const present = new Set<string>();
+    let fetched = 0;
+    let complete = true;
     for (const f of index.files) {
       const agentId = agentIdFromPath(f.path);
       if (!agentId) continue; // .agents/config.json etc. are not cards
       present.add(f.path);
       if (this.seen.get(f.path) === f.blobSha) continue;
+      if (f.size !== undefined && f.size > MAX_REMOTE_CARD_BYTES) {
+        // Untrusted: don't even download a blob that can't be a card.
+        this.seen.set(f.path, f.blobSha);
+        rejected.too_large = (rejected.too_large ?? 0) + 1;
+        continue;
+      }
       // A throw here leaves the etag where it was, so the next poll re-lists;
       // blobs already processed are skipped then via `seen`.
+      if (fetched >= MAX_BLOBS_PER_POLL) {
+        complete = false; // keep the old etag so the next poll lists again
+        continue;
+      }
+      fetched++;
       const content = await transport.readBlob(f.blobSha);
       this.metrics.blobsFetched++;
       this.seen.set(f.path, f.blobSha);
@@ -148,7 +174,7 @@ export class Poller {
       this.currentView = removeAgent(this.currentView, agentId);
     }
 
-    this.etag = index.etag;
+    if (complete) this.etag = index.etag;
     this.succeeded();
 
     if (this.deps.onOwnFile && this.deps.ownAgentIds) {

@@ -5,6 +5,7 @@ import { METRICS_WINDOW_MS, MeteredTransport } from "./metrics.js";
 import {
   FOCUSED_INTERVAL_MS,
   LOW_BUDGET_INTERVAL_MS,
+  MAX_BLOBS_PER_POLL,
   Poller,
   UNFOCUSED_INTERVAL_MS,
 } from "./poller.js";
@@ -138,6 +139,19 @@ describe("sync: Poller", () => {
     expect(await p.poll()).toMatchObject({ ok: true, changed: true });
     expect(Object.keys(p.view.agents).sort()).toEqual([A, B]);
     expect(s.transport.calls.readBlob).toBe(2);
+  });
+
+  it("caps blob downloads per poll and fetches the rest on the next poll", async () => {
+    const s = setup();
+    for (let i = 0; i < MAX_BLOBS_PER_POLL + 10; i++) {
+      s.put(`u${i}--${i.toString(16).padStart(8, "0")}`, 1);
+    }
+    await s.poller.poll();
+    expect(s.transport.calls.readBlob).toBe(MAX_BLOBS_PER_POLL);
+    expect((await s.poller.poll()).ok).toBe(true); // not a 304: the etag didn't advance
+    expect(s.transport.calls.readBlob).toBe(MAX_BLOBS_PER_POLL + 10);
+    expect(Object.keys(s.poller.view.agents)).toHaveLength(MAX_BLOBS_PER_POLL + 10);
+    expect(await s.poller.poll()).toMatchObject({ changed: false });
   });
 
   it("polls every 10s when focused or a local agent is active, 30s otherwise", () => {

@@ -21,6 +21,8 @@ export function agentIdFromPath(path: string): string | undefined {
 export interface IndexEntry {
   path: string;
   blobSha: string;
+  /** Blob size in bytes, when the index reports it (GitHub's tree does). */
+  size?: number;
 }
 
 export type ReadIndexResult =

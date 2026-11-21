@@ -1,3 +1,4 @@
+export * from "./github.js";
 export * from "./memory.js";
 export * from "./merge.js";
 export * from "./metrics.js";
