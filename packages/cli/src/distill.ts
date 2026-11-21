@@ -55,10 +55,10 @@ export const defaultIo: Io = {
   },
 };
 
-const LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
-const SHA_RE = /^[0-9a-f]{7,40}$/;
+export const LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const SHA_RE = /^[0-9a-f]{7,40}$/;
 
-function resolveLogin(flag: string | undefined, io: Io): string | undefined {
+export function resolveLogin(flag: string | undefined, io: Io): string | undefined {
   const candidates = [
     () => flag,
     () => io.env.ALS_LOGIN,
@@ -76,7 +76,7 @@ function resolveLogin(flag: string | undefined, io: Io): string | undefined {
  * The transcript's cwd is untrusted input: git runs there with fsmonitor and
  * other config-driven helpers disabled, so a hostile repo can't run code.
  */
-const SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+export const SAFE_GIT = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 

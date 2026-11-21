@@ -1,0 +1,284 @@
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MemoryRemote, MemoryTransport } from "../sync/memory.js";
+import { agentPath } from "../sync/transport.js";
+import { Daemon, type ViewFile } from "./daemon.js";
+import { isInsideRepo, sid8FromFile } from "./session.js";
+import { claudeProjectSlug, DaemonLock, defaultStateDir, LOCK_STALE_MS } from "./state.js";
+
+// docs/ARCHITECTURE.md §1.1 / §1.3 and the Week-2 deliverable: two daemons
+// (two agentIds) converge within one poll interval. Real temp directories and
+// transcript files; the in-memory remote stands in for GitHub.
+
+const T0 = Date.parse("2026-11-20T10:00:00Z");
+const REPO = "/work/widgets";
+const SID_A = "aaaaaaaa-1111-4111-8111-111111111111";
+const SID_B = "bbbbbbbb-2222-4222-8222-222222222222";
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "als-daemon-"));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const line = (sessionId: string, sec: number, entry: Record<string, unknown>) =>
+  `${JSON.stringify({
+    sessionId,
+    cwd: REPO,
+    gitBranch: "feat/x",
+    timestamp: new Date(T0 + sec * 1000).toISOString(),
+    ...entry,
+  })}\n`;
+const prompt = (sid: string, sec: number, text: string) =>
+  line(sid, sec, { type: "user", message: { role: "user", content: text } });
+const edit = (sid: string, sec: number, id: string, path: string) =>
+  line(sid, sec, {
+    type: "assistant",
+    message: {
+      role: "assistant",
+      stop_reason: "tool_use",
+      content: [{ type: "tool_use", id, name: "Edit", input: { file_path: path } }],
+    },
+  });
+
+function makeDaemon(opts: {
+  login: string;
+  files?: string[];
+  remote: MemoryRemote;
+  now: () => number;
+  dryRun?: boolean;
+  projectsDir?: string;
+}) {
+  const logs: string[] = [];
+  const daemon = new Daemon({
+    repoId: "github.com/acme/widgets",
+    repoRoot: REPO,
+    login: opts.login,
+    transport: new MemoryTransport(opts.remote),
+    stateDir: join(root, `state-${opts.login}`),
+    projectsDir: opts.projectsDir ?? join(root, "projects"),
+    ...(opts.files ? { sessionFiles: opts.files } : {}),
+    head: () => "abc1234",
+    clock: opts.now,
+    random: () => 0.5,
+    sleep: async () => {},
+    log: (m) => logs.push(m),
+    ...(opts.dryRun ? { dryRun: true } : {}),
+  });
+  return { daemon, logs };
+}
+
+describe("daemon: two daemons converge (Week-2 deliverable)", () => {
+  it("each publishes its own session and sees the other's within one poll interval", async () => {
+    let now = T0;
+    const clock = () => now;
+    const remote = new MemoryRemote(clock);
+    const fileA = join(root, `${SID_A}.jsonl`);
+    const fileB = join(root, `${SID_B}.jsonl`);
+    await writeFile(fileA, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    await writeFile(fileB, prompt(SID_B, 0, "Write the API docs for the billing endpoints"));
+    const a = makeDaemon({ login: "alice", files: [fileA], remote, now: clock });
+    const b = makeDaemon({ login: "bob", files: [fileB], remote, now: clock });
+    expect(await a.daemon.start()).toEqual({ ok: true });
+    expect(await b.daemon.start()).toEqual({ ok: true });
+
+    await a.daemon.tick();
+    await b.daemon.tick();
+    expect(remote.read(agentPath("alice--aaaaaaaa"))).toContain("refresh-token rotation");
+    expect(remote.read(agentPath("bob--bbbbbbbb"))).toContain("API docs");
+
+    // Within one poll interval (10s, ±20%), both views hold both agents.
+    for (let s = 1; s <= 12; s++) {
+      now = T0 + s * 1000;
+      await a.daemon.tick();
+      await b.daemon.tick();
+    }
+    for (const d of [a, b]) {
+      const view = JSON.parse(await readFile(d.daemon.viewPath, "utf8")) as ViewFile;
+      expect(Object.keys(view.agents).sort()).toEqual(["alice--aaaaaaaa", "bob--bbbbbbbb"]);
+    }
+
+    // Alice edits a file; Bob sees it after her debounce/max-wait plus one poll.
+    await appendFile(fileA, edit(SID_A, 13, "t1", `${REPO}/src/auth/refresh.ts`));
+    let seenAt: number | undefined;
+    for (let s = 13; s <= 13 + 60 + 15; s++) {
+      now = T0 + s * 1000;
+      await a.daemon.tick();
+      await b.daemon.tick();
+      const card = b.daemon.poller.view.agents["alice--aaaaaaaa"]?.card;
+      if (card?.files.modified.includes("src/auth/refresh.ts")) {
+        seenAt ??= now;
+        break;
+      }
+    }
+    expect(seenAt).toBeDefined();
+    const pushedAt = a.daemon.trackedSessions[0]?.publisher.lastPushedAt as number;
+    expect((seenAt as number) - pushedAt).toBeLessThanOrEqual(12_000);
+
+    const view = JSON.parse(await readFile(b.daemon.viewPath, "utf8")) as ViewFile;
+    expect(view.ownAgentIds).toEqual(["bob--bbbbbbbb"]);
+    expect(view.agents["alice--aaaaaaaa"]).toMatchObject({ stale: false });
+    expect(b.daemon.callsPerHour().poll).toBeGreaterThan(0);
+    await a.daemon.stop();
+    await b.daemon.stop();
+  });
+});
+
+describe("daemon: sessions", () => {
+  it("discovers this repo's transcripts (slug dir and subdirectories) and skips sibling repos", async () => {
+    const now = T0;
+    const remote = new MemoryRemote(() => now);
+    const projects = join(root, "projects");
+    const own = join(projects, claudeProjectSlug(REPO));
+    const sub = join(projects, `${claudeProjectSlug(REPO)}-packages-core`);
+    const sibling = join(projects, `${claudeProjectSlug(REPO)}-old`); // /work/widgets-old
+    for (const d of [own, sub, sibling]) await mkdir(d, { recursive: true });
+    await writeFile(
+      join(own, `${SID_A}.jsonl`),
+      prompt(SID_A, 0, "Add refresh-token rotation please"),
+    );
+    await writeFile(
+      join(sub, `${SID_B}.jsonl`),
+      line(SID_B, 0, {
+        type: "user",
+        cwd: `${REPO}/packages/core`,
+        message: { role: "user", content: "Refactor the core package exports" },
+      }),
+    );
+    const SID_C = "cccccccc-3333-4333-8333-333333333333";
+    await writeFile(
+      join(sibling, `${SID_C}.jsonl`),
+      line(SID_C, 0, {
+        type: "user",
+        cwd: "/work/widgets-old",
+        message: { role: "user", content: "Work in the old repository copy" },
+      }),
+    );
+    await writeFile(join(own, "not-a-session.jsonl"), "{}\n");
+    const { daemon } = makeDaemon({
+      login: "alice",
+      remote,
+      now: () => now,
+      projectsDir: projects,
+    });
+    await daemon.start();
+    await daemon.tick();
+    expect(daemon.trackedSessions.map((s) => s.agentId).sort()).toEqual([
+      "alice--aaaaaaaa",
+      "alice--bbbbbbbb",
+    ]);
+    await daemon.stop();
+  });
+
+  it("ignores transcripts not modified in the last 30 minutes", async () => {
+    const projects = join(root, "projects");
+    const own = join(projects, claudeProjectSlug(REPO));
+    await mkdir(own, { recursive: true });
+    const file = join(own, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation please"));
+    const mtime = (await stat(file)).mtimeMs;
+    const remote = new MemoryRemote(() => mtime);
+    const { daemon } = makeDaemon({
+      login: "alice",
+      remote,
+      now: () => mtime + 31 * 60_000,
+      projectsDir: projects,
+    });
+    await daemon.start();
+    await daemon.tick();
+    expect(daemon.trackedSessions).toHaveLength(0);
+    await daemon.stop();
+  });
+
+  it("rebuilds a session's facts when its transcript is truncated", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick();
+    await writeFile(file, prompt(SID_A, 1, "Short new topic about billing docs"));
+    now += 1000;
+    await daemon.tick();
+    expect(daemon.trackedSessions[0]?.currentFacts.intentPrompt).toBe(
+      "Short new topic about billing docs",
+    );
+    await daemon.stop();
+  });
+
+  it("dry run renders cards but never pushes", async () => {
+    const remote = new MemoryRemote(() => T0);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon, logs } = makeDaemon({
+      login: "alice",
+      files: [file],
+      remote,
+      now: () => T0,
+      dryRun: true,
+    });
+    await daemon.start();
+    await daemon.tick();
+    expect(remote.writes).toHaveLength(0);
+    expect(logs.some((l) => l.startsWith("dry run, would push alice--aaaaaaaa"))).toBe(true);
+    await daemon.stop();
+  });
+
+  it("maps file names and cwds", () => {
+    expect(sid8FromFile(`/x/${SID_A}.jsonl`)).toBe("aaaaaaaa");
+    expect(sid8FromFile("/x/notes.jsonl")).toBeUndefined();
+    expect(isInsideRepo(REPO, REPO)).toBe(true);
+    expect(isInsideRepo(`${REPO}/a/b`, REPO)).toBe(true);
+    expect(isInsideRepo("/work/widgets-old", REPO)).toBe(false);
+    expect(claudeProjectSlug("/Users/dev/B.T.O. app")).toBe("-Users-dev-B-T-O--app");
+    expect(defaultStateDir("github.com/acme/widgets", "/home/dev")).toBe(
+      "/home/dev/.agent-live-share/github.com/acme/widgets",
+    );
+  });
+});
+
+describe("daemon: lock and local state", () => {
+  it("allows one daemon per repo, and takes over a stale lock", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const first = makeDaemon({ login: "alice", files: [], remote, now: () => now });
+    expect(await first.daemon.start()).toEqual({ ok: true });
+    const second = makeDaemon({ login: "alice", files: [], remote, now: () => now });
+    const refused = await second.daemon.start();
+    expect(refused.ok).toBe(false);
+    // The first daemon stops heartbeating (e.g. the laptop slept and it hung).
+    now += LOCK_STALE_MS + 1;
+    expect(await second.daemon.start()).toEqual({ ok: true });
+    await expect(first.daemon.tick()).rejects.toThrow("lock lost");
+    await second.daemon.stop();
+  });
+
+  it("releases the lock on stop, and only its own", async () => {
+    const dir = join(root, "lockdir");
+    await mkdir(dir);
+    const a = await DaemonLock.acquire(dir);
+    if (!a.ok) throw new Error("expected lock");
+    await a.lock.release();
+    const b = await DaemonLock.acquire(dir);
+    expect(b.ok).toBe(true);
+  });
+
+  it("writes view.json and local.json atomically with private permissions", async () => {
+    const remote = new MemoryRemote(() => T0);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon } = makeDaemon({ login: "alice", files: [file], remote, now: () => T0 });
+    await daemon.start();
+    await daemon.tick();
+    const local = JSON.parse(await readFile(daemon.localPath, "utf8"));
+    expect(local.sessions["alice--aaaaaaaa"]).toMatchObject({ transcript: file, seq: 1 });
+    expect((await stat(daemon.viewPath)).mode & 0o777).toBe(0o600);
+    expect((await stat(join(root, "state-alice"))).mode & 0o777).toBe(0o700);
+    await daemon.stop();
+  });
+});

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 import { MAX_CARD_BYTES } from "@als/core";
-import { DISTILL_USAGE, distillCommand } from "./distill.js";
+import { DAEMON_USAGE, daemonCommand } from "./daemon.js";
+import { DISTILL_USAGE, defaultIo, distillCommand } from "./distill.js";
 
 const USAGE = `Usage: als <command> [args]
 
 Commands:
   distill <transcript.jsonl>   Print the redacted card for a Claude Code transcript (≤${MAX_CARD_BYTES} bytes)
+  daemon --repo <owner/name>   Sync this repo's sessions with teammates via the agent-sync branch
   check <path>                 Warn if a teammate's agent is editing or has claimed <path>
 
-Run "als distill --help" for distill options.
+Run "als distill --help" or "als daemon --help" for options.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -20,6 +22,15 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       return distillCommand(rest);
+    case "daemon": {
+      if (rest.includes("-h") || rest.includes("--help")) {
+        process.stdout.write(DAEMON_USAGE);
+        return 0;
+      }
+      const controller = new AbortController();
+      for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => controller.abort());
+      return daemonCommand(rest, { ...defaultIo, signal: controller.signal });
+    }
     case "check":
       if (!rest[0]) {
         process.stderr.write(USAGE);

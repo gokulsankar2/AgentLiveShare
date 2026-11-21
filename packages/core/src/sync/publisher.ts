@@ -124,6 +124,11 @@ export class Publisher {
     return this.knownBlobSha;
   }
 
+  /** Local time of our last successful push. */
+  get lastPushedAt(): number | undefined {
+    return this.lastPushAt;
+  }
+
   /** Exact bytes of our last successful push (for reconciliation). */
   get lastPushed(): string | undefined {
     return this.lastPushedJson;
