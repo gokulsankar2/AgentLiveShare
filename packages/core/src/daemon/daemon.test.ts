@@ -123,6 +123,8 @@ describe("daemon: two daemons converge (Week-2 deliverable)", () => {
     expect(view.ownAgentIds).toEqual(["bob--bbbbbbbb"]);
     expect(view.agents["alice--aaaaaaaa"]).toMatchObject({ stale: false });
     expect(b.daemon.callsPerHour().poll).toBeGreaterThan(0);
+    expect(b.logs).toContain("teammate update: alice--aaaaaaaa");
+    expect(b.logs).not.toContain("teammate update: bob--bbbbbbbb"); // own card isn't news
     await a.daemon.stop();
     await b.daemon.stop();
   });

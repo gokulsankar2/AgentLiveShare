@@ -165,8 +165,10 @@ export class Daemon {
       const r = await this.poller.poll();
       if (r.ok && r.changed) {
         this.viewDirty = true;
-        for (const id of r.updated) this.log(`teammate update: ${id}`);
-        for (const id of r.removed) this.log(`teammate removed: ${id}`);
+        // Our own cards come back through the poll too; only teammates are news.
+        const own = new Set([...this.sessions.values()].map((s) => s.agentId));
+        for (const id of r.updated) if (!own.has(id)) this.log(`teammate update: ${id}`);
+        for (const id of r.removed) if (!own.has(id)) this.log(`teammate removed: ${id}`);
       } else if (!r.ok && r.why !== "backoff") {
         this.log(`poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
       }

@@ -96,7 +96,9 @@ describe("als daemon", () => {
     const log = err.join("");
     expect(log).toContain("syncing /work/widgets as alice → acme/widgets:agent-sync");
     expect(log).toContain("pushed alice--aaaaaaaa seq 0 (first)");
-    expect(log).toMatch(/calls in the last hour: \d+ polls/);
+    expect(log).toMatch(
+      /calls in the last hour: \d+ polls .*~\d+ rate-limited requests, GitHub limit 5000\/5000 left/,
+    );
     expect(log).not.toContain(TOKEN);
   });
 
