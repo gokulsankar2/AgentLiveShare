@@ -1,15 +1,17 @@
+import { join } from "node:path";
+import { MAX_CLAIM_TTL_MINUTES, writeOutboxEntry } from "@als/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { currentSid8, type IdentityDeps, selfAgentId } from "./identity.js";
 import {
   checkConflicts,
   handoffContext,
-  type ToolContext,
   type ToolResult,
   teammateStatus,
   teamStatus,
 } from "./tools.js";
 import { loadView } from "./view.js";
+import { claimPaths, postNote, releasePaths, type WriteContext } from "./writes.js";
 
 // als-mcp — docs/ARCHITECTURE.md §2.5. A stdio MCP server, one per Claude
 // Code session. It reads the daemon's view.json on every call (always fresh,
@@ -19,7 +21,8 @@ export const SERVER_NAME = "als";
 export const SERVER_VERSION = "0.1.0";
 
 export interface ServerDeps extends IdentityDeps {
-  viewPath: string;
+  /** The daemon's state dir: view.json is read from it, outbox entries written into it. */
+  stateDir: string;
   repoRoot: string;
   clock?: () => number;
 }
@@ -36,15 +39,19 @@ export function createServer(deps: ServerDeps): McpServer {
     },
   );
 
-  const context = async (): Promise<ToolContext> => {
+  const context = async (): Promise<WriteContext> => {
     const now = clock();
-    const view = await loadView(deps.viewPath, now);
+    const view = await loadView(join(deps.stateDir, "view.json"), now);
     const sid8 = await currentSid8(deps);
     return {
       view,
       self: view.ok ? selfAgentId(view.ownAgentIds, sid8) : undefined,
       now,
       repoRoot: deps.repoRoot,
+      sid8,
+      write: async (entry) => {
+        await writeOutboxEntry(deps.stateDir, entry);
+      },
     };
   };
   const reply = (r: ToolResult) => ({
@@ -107,6 +114,63 @@ export function createServer(deps: ServerDeps): McpServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ agentId }) => reply(handoffContext(await context(), agentId)),
+  );
+
+  // --- tools that change your own card (via the daemon's outbox) ---
+  const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
+
+  server.registerTool(
+    "claim_paths",
+    {
+      title: "Claim paths",
+      description:
+        "Tell teammates' agents you're working on these files for a while (advisory: they get a warning, not a block). Globs are repo-relative, e.g. src/auth/**. At most 5 claims per session.",
+      inputSchema: {
+        globs: z.array(z.string().min(1).max(200)).min(1).max(5).describe("Repo-relative globs"),
+        ttlMinutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_CLAIM_TTL_MINUTES)
+          .optional()
+          .describe("How long the claim lasts (default 60, max 120)"),
+      },
+      annotations: { ...writes, idempotentHint: true },
+    },
+    async ({ globs, ttlMinutes }) =>
+      reply(await claimPaths(await context(), globs, ttlMinutes ?? 60)),
+  );
+
+  server.registerTool(
+    "release_paths",
+    {
+      title: "Release claims",
+      description: "Remove your claims on these globs, or all your claims if none are given.",
+      inputSchema: {
+        globs: z.array(z.string().min(1).max(200)).max(5).optional().describe("Globs to release"),
+      },
+      annotations: { ...writes, idempotentHint: true },
+    },
+    async ({ globs }) => reply(await releasePaths(await context(), globs)),
+  );
+
+  server.registerTool(
+    "post_note",
+    {
+      title: "Post a note to teammates",
+      description:
+        'Add a short note (≤200 chars) to your card for all teammates or one GitHub login, e.g. "Don\'t touch session.ts, refactoring". Everyone with repo access can read it; secrets and personal data are redacted.',
+      inputSchema: {
+        text: z.string().min(1).max(200).describe("The note"),
+        to: z
+          .string()
+          .max(39)
+          .optional()
+          .describe('A teammate\'s GitHub login, or "*" for everyone (default)'),
+      },
+      annotations: { ...writes, idempotentHint: false },
+    },
+    async ({ text, to }) => reply(await postNote(await context(), text, to)),
   );
 
   return server;

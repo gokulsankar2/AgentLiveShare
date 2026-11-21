@@ -59,7 +59,7 @@ function main(): number | undefined {
     }
   }
   const server = createServer({
-    viewPath: join(stateDir, "view.json"),
+    stateDir,
     repoRoot: resolve(repoRoot),
     env: process.env,
     projectDir,

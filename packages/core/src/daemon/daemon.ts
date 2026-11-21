@@ -1,17 +1,25 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { RedactConfig } from "../redact/redact.js";
-import type { AgentCard } from "../schema.js";
+import {
+  type AgentCard,
+  type Claim,
+  Claim as ClaimSchema,
+  type Note,
+  Note as NoteSchema,
+} from "../schema.js";
 import { ageSeconds, isStale } from "../sync/merge.js";
 import { type CallsPerHour, MeteredTransport } from "../sync/metrics.js";
 import { Poller } from "../sync/poller.js";
 import type { SyncTransport } from "../sync/transport.js";
+import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
 import { SessionTracker, sid8FromFile } from "./session.js";
 import {
   claudeProjectSlug,
   DaemonLock,
   ensureStateDir,
   type LockInfo,
+  readJson,
   writeJsonAtomic,
 } from "./state.js";
 
@@ -65,7 +73,17 @@ export interface ViewFile {
 
 interface LocalFile {
   v: 1;
-  sessions: Record<string, { transcript: string; seq: number; lastPushedAt: string | null }>;
+  sessions: Record<
+    string,
+    {
+      transcript: string;
+      seq: number;
+      lastPushedAt: string | null;
+      /** Outbox-made claims and notes, restored on restart. */
+      claims?: Claim[];
+      notes?: Note[];
+    }
+  >;
 }
 
 export class Daemon {
@@ -83,6 +101,8 @@ export class Daemon {
   private readonly clock: () => number;
   private readonly log: (msg: string) => void;
   private readonly lastPreview = new Map<string, string>();
+  /** Overlays saved by a previous run, restored when their session is tracked again. */
+  private savedOverlays = new Map<string, Overlay>();
 
   constructor(private readonly opts: DaemonOptions) {
     this.clock = opts.clock ?? Date.now;
@@ -117,6 +137,23 @@ export class Daemon {
     const got = await DaemonLock.acquire(this.opts.stateDir, this.clock);
     if (!got.ok) return got;
     this.lock = got.lock;
+    const saved = (await readJson(this.localPath)) as LocalFile | undefined;
+    if (saved?.v === 1 && saved.sessions && typeof saved.sessions === "object") {
+      for (const [id, s] of Object.entries(saved.sessions)) {
+        if (Array.isArray(s?.claims) && Array.isArray(s?.notes)) {
+          // A file on disk: one bad entry must not block the card forever.
+          const claims = s.claims.flatMap((c) => {
+            const r = ClaimSchema.safeParse(c);
+            return r.success ? [r.data] : [];
+          });
+          const notes = s.notes.flatMap((n) => {
+            const r = NoteSchema.safeParse(n);
+            return r.success ? [r.data] : [];
+          });
+          this.savedOverlays.set(id, { claims, notes });
+        }
+      }
+    }
     return { ok: true };
   }
 
@@ -140,6 +177,7 @@ export class Daemon {
       this.nextScanAt = now + SCAN_INTERVAL_MS;
       await this.scan();
     }
+    await this.drainOutbox();
 
     let localActive = false;
     for (const s of this.sessions.values()) {
@@ -207,6 +245,8 @@ export class Daemon {
         this.skipped.add(file);
         continue;
       }
+      const saved = this.savedOverlays.get(tracker.agentId);
+      if (saved) tracker.overlay = saved;
       this.sessions.set(file, tracker);
       this.log(`tracking ${tracker.agentId}`);
     }
@@ -291,9 +331,40 @@ export class Daemon {
           s.publisher.lastPushedAt === undefined
             ? null
             : new Date(s.publisher.lastPushedAt).toISOString(),
+        claims: s.overlay.claims,
+        notes: s.overlay.notes,
       };
     }
     await writeJsonAtomic(this.localPath, local);
+  }
+
+  /**
+   * Fold als-mcp's outbox entries into their session's overlay (§2.5:
+   * claim_paths / release_paths / post_note), then push as a HIGH event.
+   * Entries for a session we don't track yet wait, up to ORPHAN_ENTRY_MS.
+   */
+  private async drainOutbox(): Promise<void> {
+    const { entries, rejected } = await readOutbox(this.opts.stateDir);
+    if (rejected)
+      this.log(`outbox: dropped ${rejected} invalid entr${rejected === 1 ? "y" : "ies"}`);
+    const now = this.clock();
+    for (const { file, entry } of entries) {
+      const session = [...this.sessions.values()].find((s) =>
+        s.agentId.endsWith(`--${entry.sid8}`),
+      );
+      if (!session) {
+        if (now - Date.parse(entry.at) > ORPHAN_ENTRY_MS) {
+          this.log(`outbox: dropped a ${entry.op} for an untracked session`);
+          await rm(file, { force: true });
+        }
+        continue;
+      }
+      session.overlay = applyEntry(session.overlay, entry, now);
+      session.publisher.mark("HIGH", now);
+      this.viewDirty = true; // local.json carries the overlay
+      await rm(file, { force: true });
+      this.log(`outbox: ${entry.op} applied to ${session.agentId}`);
+    }
   }
 
   /** Calls in the last hour, for the status line. */

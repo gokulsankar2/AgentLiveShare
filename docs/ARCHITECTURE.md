@@ -401,6 +401,14 @@ Log these as metrics.
 - *check_conflicts:* takes repo-relative or absolute paths; `"+N more"` markers never match. Reasons are `editing`, `modified` and `claimed <glob>`. The winning claim is computed over every agent, *including yourself*, so the response says when you're the one holding it (`isYou`).
 - *get_handoff_context* only suggests `git fetch`/`git switch` when the teammate's branch name is a plain ref name. The branch comes from untrusted card data, and a name like `x; curl … | sh` must never become a suggested command.
 
+- *Slice 2 (outbox):* `claim_paths {globs ≤5, ttlMinutes 1–120, default 60}`, `release_paths {globs?}` and `post_note {text ≤200, to?}` each write one JSON file to `<stateDir>/outbox/`. The write is atomic and the file is named for its write order. These tools never push.
+  - *Addressing:* an entry carries the session's 8-hex id, not an agentId, so a claim from a brand-new session works before the daemon tracks it. The daemon applies entries oldest first. Entries for an untracked session wait up to 10 min, then are dropped.
+  - *Validation on both sides:* globs must be repo-relative (no absolute paths, `..`, empty segments, backslashes or spaces), and the MCP tools check the 5-claim limit against your current card. The daemon re-validates every entry with zod and a 4 KB cap, and deletes invalid files.
+  - *Claims:* renewing a glob extends `until` but keeps `since`, so a renewal never loses its place in the claim order. Beyond 5, the claims expiring soonest go. Expired claims are pruned at render time.
+  - *Notes:* the newest 3 are kept. Note text and claim globs go through the same scrub as every other card field, then the Budgeter and the egress gate (an email in a note is published as `[REDACTED:email]`). Applying an entry counts as a HIGH event.
+  - *Restarts:* the overlay (claims + notes) is persisted in `local.json` and restored on restart. Restored entries are re-validated with the schema, so one corrupt entry can't block the card forever.
+  - *Trust boundary:* any process running as the same user can write the outbox (it's in the user's 0700 state dir), including entries for that user's other sessions. That's the same trust level as the transcripts the daemon already reads.
+
 **Making it "live"** without relying on the agent to remember (week 4), via Claude Code hooks in `.claude/settings.json`:
 - `SessionStart` → `als status --brief` injects the team summary
 - `PreToolUse` on `Edit|Write` → `als check <path>` prints a warning if a teammate is editing or has claimed that path

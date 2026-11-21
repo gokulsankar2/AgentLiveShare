@@ -7,6 +7,7 @@ import type { SyncTransport } from "../sync/transport.js";
 import { ClaudeCodeAdapter, parseTranscriptLines } from "../transcript/claude-code.js";
 import type { AgentEvent } from "../transcript/events.js";
 import { initialTailState, readNewLines, type TailState } from "../transcript/tailer.js";
+import { emptyOverlay, type Overlay, pruneOverlay } from "./outbox.js";
 
 // One tracked Claude Code session: transcript tail → adapter → Tier-1 facts
 // → Publisher. docs/ARCHITECTURE.md §1.1 (the daemon's per-session pipeline).
@@ -66,6 +67,8 @@ export class SessionTracker {
   private sessionId: string;
   /** Last time the transcript grew (local clock). */
   lastGrowthAt: number;
+  /** Claims and notes added through als-mcp (the outbox). */
+  overlay: Overlay = emptyOverlay();
 
   constructor(private readonly opts: SessionOptions) {
     const sid8 = sid8FromFile(opts.file);
@@ -131,6 +134,7 @@ export class SessionTracker {
       now,
       seq,
       ...(this.opts.redact ? { redact: this.opts.redact } : {}),
+      ...pruneOverlay(this.overlay, now.getTime()),
     });
     return out.ok ? { ok: true, card: out.card, json: out.json } : out;
   }

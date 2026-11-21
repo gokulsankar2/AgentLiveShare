@@ -1,5 +1,11 @@
 import { posix } from "node:path";
-import { type AgentCard, type AgentStatus, SCHEMA_VERSION } from "../schema.js";
+import {
+  type AgentCard,
+  type AgentStatus,
+  type Claim,
+  type Note,
+  SCHEMA_VERSION,
+} from "../schema.js";
 import { blockersFrom, type SessionFacts } from "./facts.js";
 import { firstSentence, truncate } from "./text.js";
 
@@ -28,6 +34,10 @@ export interface CardContext {
   scrub?: (text: string) => string;
   /** Repo-relative paths for which this returns false are left out entirely (neverSyncPaths). */
   keepPath?: (repoRelative: string) => boolean;
+  /** Claims made through als-mcp (claim_paths). Expired ones are left out. */
+  claims?: readonly Claim[];
+  /** Notes posted through als-mcp (post_note); the newest 3 are kept. */
+  notes?: readonly Note[];
 }
 
 /** Marker entry appended when a file list is truncated: `+N more`. */
@@ -150,12 +160,16 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       modified: truncateWithMarker(modified, MAX_FILES),
       inProgress: inProgress.slice(0, MAX_FILES),
     },
-    claims: [],
+    claims: (ctx.claims ?? [])
+      .filter((c) => Date.parse(c.until) > ctx.now.getTime())
+      .slice(0, 5)
+      .map((c) => ({ ...c, glob: scrub(c.glob) }))
+      .filter((c) => c.glob.length <= 200),
     decisions: [],
     blockers: blockersFrom(facts)
       .slice(0, 3)
       .map((b) => truncate(scrub(b), 120)),
-    notes: [],
+    notes: (ctx.notes ?? []).slice(-3).map((n) => ({ ...n, text: truncate(scrub(n.text), 200) })),
     meta: { distillTier: 1, redactions: 0, engine: ENGINE_VERSION },
   };
 }

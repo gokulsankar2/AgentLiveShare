@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MemoryRemote, MemoryTransport } from "../sync/memory.js";
 import { agentPath } from "../sync/transport.js";
 import { Daemon, type ViewFile } from "./daemon.js";
+import { writeOutboxEntry } from "./outbox.js";
 import { isInsideRepo, sid8FromFile } from "./session.js";
 import { claudeProjectSlug, DaemonLock, defaultStateDir, LOCK_STALE_MS } from "./state.js";
 
@@ -281,6 +282,122 @@ describe("daemon: lock and local state", () => {
     expect(local.sessions["alice--aaaaaaaa"]).toMatchObject({ transcript: file, seq: 1 });
     expect((await stat(daemon.viewPath)).mode & 0o777).toBe(0o600);
     expect((await stat(join(root, "state-alice"))).mode & 0o777).toBe(0o700);
+    await daemon.stop();
+  });
+});
+
+describe("daemon: outbox (claims and notes from als-mcp)", () => {
+  const entryBase = (sid8: string, sec: number) => ({
+    v: 1 as const,
+    sid8,
+    at: new Date(T0 + sec * 1000).toISOString(),
+  });
+
+  it("folds claims and notes into the session's card, redacts the note, and pushes", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick(); // first push, no claims yet
+    const stateDir = join(root, "state-alice");
+    await writeOutboxEntry(stateDir, {
+      ...entryBase("aaaaaaaa", 1),
+      op: "claim",
+      globs: ["src/auth/**"],
+      ttlMinutes: 60,
+    });
+    await writeOutboxEntry(stateDir, {
+      ...entryBase("aaaaaaaa", 1),
+      op: "note",
+      text: "Refactoring session.ts, ping ops@example.com first",
+      to: "*",
+    });
+    for (let s = 1; s <= 20; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    const pushed = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
+    expect(pushed.claims).toEqual([
+      {
+        glob: "src/auth/**",
+        since: new Date(T0 + 1000).toISOString(),
+        until: new Date(T0 + 1000 + 3_600_000).toISOString(),
+      },
+    ]);
+    expect(pushed.notes).toEqual([
+      {
+        to: "*",
+        text: "Refactoring session.ts, ping [REDACTED:email] first",
+        at: new Date(T0 + 1000).toISOString(),
+      },
+    ]);
+    expect(pushed.meta.redactions).toBeGreaterThanOrEqual(1);
+    expect(logs).toContain("outbox: claim applied to alice--aaaaaaaa");
+    expect(await readFile(join(stateDir, "local.json"), "utf8")).toContain("src/auth/**");
+    await daemon.stop();
+  });
+
+  it("keeps an entry for an untracked session for 10 minutes, then drops it", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [], remote, now: () => now });
+    await daemon.start();
+    const stateDir = join(root, "state-alice");
+    await writeOutboxEntry(stateDir, { ...entryBase("cccccccc", 0), op: "release" });
+    now = T0 + 9 * 60_000;
+    await daemon.tick();
+    expect(logs.some((l) => l.includes("untracked session"))).toBe(false);
+    now = T0 + 11 * 60_000;
+    await daemon.tick();
+    expect(logs).toContain("outbox: dropped a release for an untracked session");
+    await daemon.stop();
+  });
+
+  it("restores claims and notes after a restart, dropping invalid ones", async () => {
+    const now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const stateDir = join(root, "state-alice");
+    await mkdir(stateDir, { recursive: true });
+    const good = {
+      glob: "src/**",
+      since: new Date(T0).toISOString(),
+      until: new Date(T0 + 3_600_000).toISOString(),
+    };
+    const bad = {
+      glob: "x/**",
+      since: new Date(T0).toISOString(),
+      until: new Date(T0 - 1).toISOString(),
+    };
+    await writeFile(
+      join(stateDir, "local.json"),
+      JSON.stringify({
+        v: 1,
+        sessions: {
+          "alice--aaaaaaaa": {
+            transcript: file,
+            seq: 4,
+            lastPushedAt: null,
+            claims: [good, bad],
+            notes: [
+              { to: "*", text: "hi", at: new Date(T0).toISOString() },
+              { to: "*", text: "" },
+            ],
+          },
+        },
+      }),
+    );
+    const { daemon } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick();
+    expect(daemon.trackedSessions[0]?.overlay).toEqual({
+      claims: [good],
+      notes: [{ to: "*", text: "hi", at: new Date(T0).toISOString() }],
+    });
+    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").claims).toEqual([good]);
     await daemon.stop();
   });
 });

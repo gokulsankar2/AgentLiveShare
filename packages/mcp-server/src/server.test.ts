@@ -82,7 +82,7 @@ async function setup(
   if (view === null) await rm(viewPath, { force: true });
   else await writeFile(viewPath, JSON.stringify(view));
   const server = createServer({
-    viewPath,
+    stateDir: root,
     repoRoot: REPO,
     env: opts.env ?? { CLAUDE_CODE_SESSION_ID: SELF_SID },
     projectDir: REPO,
@@ -110,16 +110,20 @@ function fenced(text: string): unknown {
 }
 
 describe("als-mcp: tools", () => {
-  it("lists the read-only tools", async () => {
+  it("lists the tools, with only the outbox ones marked as writes", async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "check_conflicts",
+      "claim_paths",
       "get_handoff_context",
       "get_team_status",
       "get_teammate_agent_status",
+      "post_note",
+      "release_paths",
     ]);
-    for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
+    const writes = ["claim_paths", "post_note", "release_paths"];
+    for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(!writes.includes(t.name));
   });
 
   it("get_team_status lists teammates (not this session), framed as untrusted data", async () => {
