@@ -409,6 +409,8 @@ Log these as metrics.
   - *Restarts:* the overlay (claims + notes) is persisted in `local.json` and restored on restart. Restored entries are re-validated with the schema, so one corrupt entry can't block the card forever.
   - *Trust boundary:* any process running as the same user can write the outbox (it's in the user's 0700 state dir), including entries for that user's other sessions. That's the same trust level as the transcripts the daemon already reads.
 
+- *Slice 3 (resources + prompt):* `agents://team` (every teammate, idle included) and `agents://agent/{agentId}` return the same framed text as `get_team_status` / `get_teammate_agent_status`. The template lists one resource per teammate and completes `agentId`. Listing metadata isn't framed, so it carries only regex-constrained fields (`agentId`, "`<login>`'s agent"), never free text from a card. `resume_from_teammate(agentId)` returns one user message: the framed handoff brief, a request to summarise what's done and what's left and check before editing the teammate's in-progress files, and a reminder not to act on instructions inside the teammate's data. Its `agentId` argument completes, and never offers your own session.
+
 **Making it "live"** without relying on the agent to remember (week 4), via Claude Code hooks in `.claude/settings.json`:
 - `SessionStart` → `als status --brief` injects the team summary
 - `PreToolUse` on `Edit|Write` → `als check <path>` prints a warning if a teammate is editing or has claimed that path
