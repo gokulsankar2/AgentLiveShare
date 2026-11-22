@@ -2,6 +2,12 @@ import { basename, posix } from "node:path";
 import { emptyFacts, reduceFacts, type SessionFacts } from "../distill/facts.js";
 import { distillFacts } from "../distill/pipeline.js";
 import type { RedactConfig } from "../redact/redact.js";
+
+/** The redaction config to use right now, or why nothing may be pushed (an invalid team config). */
+export type RedactDecision =
+  | { ok: true; config: RedactConfig | undefined }
+  | { ok: false; reason: string };
+
 import { Publisher, type Rendered, type Significance } from "../sync/publisher.js";
 import type { SyncTransport } from "../sync/transport.js";
 import { ClaudeCodeAdapter, parseTranscriptLines } from "../transcript/claude-code.js";
@@ -52,7 +58,8 @@ export interface SessionOptions {
   transport: SyncTransport;
   /** Short HEAD sha of the repo, or undefined if git can't tell. */
   head: () => string | undefined;
-  redact?: RedactConfig;
+  /** Asked on every render: the team config can change while the daemon runs. */
+  redact?: () => RedactDecision;
   clock: () => number;
   random?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -124,6 +131,8 @@ export class SessionTracker {
   render(seq: number, now: Date): Rendered {
     const head = this.opts.head();
     if (!head) return { ok: false, reason: "git HEAD unknown" };
+    const redact = this.opts.redact?.() ?? { ok: true as const, config: undefined };
+    if (!redact.ok) return { ok: false, reason: redact.reason };
     // agentId comes from the filename (what readers see as the path); make
     // the card agree even if a line carried a different sessionId.
     const facts = { ...this.facts, sessionId: this.sessionId };
@@ -133,7 +142,7 @@ export class SessionTracker {
       repoRoot: this.opts.repoRoot,
       now,
       seq,
-      ...(this.opts.redact ? { redact: this.opts.redact } : {}),
+      ...(redact.config ? { redact: redact.config } : {}),
       ...pruneOverlay(this.overlay, now.getTime()),
     });
     return out.ok ? { ok: true, card: out.card, json: out.json } : out;

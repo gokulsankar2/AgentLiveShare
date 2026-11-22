@@ -223,7 +223,13 @@ describe("sync: in-memory transport", () => {
     expect(again.serverDate).toBe(T0);
     remote.commit(agentPath("alice--7f3a9c1e"), "{}");
     expect((await t.readIndex(first.etag)).notModified).toBeFalsy();
-    expect(t.calls).toEqual({ readIndex: 3, notModified: 1, readBlob: 0, writeFile: 0 });
+    expect(t.calls).toEqual({
+      readIndex: 3,
+      notModified: 1,
+      readBlob: 0,
+      writeFile: 0,
+      deleteFile: 0,
+    });
   });
 
   it("enforces compare-and-swap on writes", async () => {

@@ -37,6 +37,7 @@ export type ReadIndexResult =
     };
 
 export type WriteResult = { blobSha: string } | { conflict: true };
+export type DeleteResult = { deleted: true } | { conflict: true };
 
 export interface RateLimitInfo {
   remaining: number;
@@ -54,6 +55,11 @@ export interface SyncTransport {
    * the sha the caller last saw, or undefined to create a new file.
    */
   writeFile(path: string, content: string, expectedBlobSha?: string): Promise<WriteResult>;
+  /**
+   * Delete `path` if it still holds `expectedBlobSha` (GC, §2.4). A file
+   * that's already gone counts as deleted. Optional: GC is skipped without it.
+   */
+  deleteFile?(path: string, expectedBlobSha: string): Promise<DeleteResult>;
   rateLimit(): RateLimitInfo;
 }
 

@@ -1,5 +1,6 @@
 import { Octokit } from "@octokit/core";
 import {
+  type DeleteResult,
   type IndexEntry,
   PushForbiddenError,
   RateLimitedError,
@@ -346,6 +347,31 @@ export class GitHubTransport implements SyncTransport {
       throw this.mapError(err, true);
     }
     this.branchMissing = false;
+  }
+
+  async deleteFile(path: string, expectedBlobSha: string): Promise<DeleteResult> {
+    try {
+      const res = await this.octokit.request(
+        `DELETE /repos/{owner}/{repo}/contents/${encodePath(path)}`,
+        {
+          ...this.repoParams,
+          message: `als: remove ${path}`,
+          sha: expectedBlobSha,
+          branch: this.branch,
+        },
+      );
+      this.noteHeaders(res.headers);
+      return { deleted: true };
+    } catch (err) {
+      const e = asHttpError(err);
+      if (e?.status === 409 || e?.status === 422) {
+        this.noteHeaders(e.headers);
+        return { conflict: true };
+      }
+      // Already gone (or the branch is): nothing left to delete.
+      if (e?.status === 404 && (await this.repoReadable())) return { deleted: true };
+      throw this.mapError(err, true);
+    }
   }
 
   rateLimit(): RateLimitInfo {

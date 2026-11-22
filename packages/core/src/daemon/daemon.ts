@@ -8,12 +8,14 @@ import {
   type Note,
   Note as NoteSchema,
 } from "../schema.js";
+import { planGc } from "../sync/gc.js";
 import { ageSeconds, isStale } from "../sync/merge.js";
 import { type CallsPerHour, MeteredTransport } from "../sync/metrics.js";
 import { Poller } from "../sync/poller.js";
+import { mergeRedactConfig } from "../sync/teamconfig.js";
 import type { SyncTransport } from "../sync/transport.js";
 import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
-import { SessionTracker, sid8FromFile } from "./session.js";
+import { type RedactDecision, SessionTracker, sid8FromFile } from "./session.js";
 import {
   claudeProjectSlug,
   DaemonLock,
@@ -36,6 +38,9 @@ export const SCAN_INTERVAL_MS = 5_000;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
 /** Rewrite view.json at least this often, so ageSeconds stays roughly current. */
 export const VIEW_REFRESH_MS = 30_000;
+/** First GC run this long after start, then every GC_INTERVAL_MS (§2.4). */
+export const GC_FIRST_DELAY_MS = 60_000;
+export const GC_INTERVAL_MS = 60 * 60_000;
 
 export interface DaemonOptions {
   repoId: string;
@@ -100,6 +105,9 @@ export class Daemon {
   private lastViewAt = 0;
   private viewDirty = true;
   private pollInterval = 10_000;
+  private nextGcAt = Number.POSITIVE_INFINITY;
+  private loggedConfig = "";
+  private loggedWaiting = false;
   private readonly clock: () => number;
   private readonly log: (msg: string) => void;
   private readonly lastPreview = new Map<string, string>();
@@ -139,6 +147,7 @@ export class Daemon {
     const got = await DaemonLock.acquire(this.opts.stateDir, this.clock);
     if (!got.ok) return got;
     this.lock = got.lock;
+    this.nextGcAt = this.clock() + GC_FIRST_DELAY_MS;
     const saved = (await readJson(this.localPath)) as LocalFile | undefined;
     if (saved?.v === 1 && saved.sessions && typeof saved.sessions === "object") {
       for (const [id, s] of Object.entries(saved.sessions)) {
@@ -181,6 +190,29 @@ export class Daemon {
     }
     await this.drainOutbox();
 
+    // Poll before publishing: the team config (.agents/config.json) comes
+    // with the branch, and no card may go out before it's known.
+    let polled = false;
+    if (this.clock() >= this.nextPollAt) {
+      polled = true;
+      const r = await this.poller.poll();
+      if (r.ok && r.changed) {
+        this.viewDirty = true;
+        // Our own cards come back through the poll too; only teammates are news.
+        const own = new Set([...this.sessions.values()].map((s) => s.agentId));
+        for (const id of r.updated) if (!own.has(id)) this.log(`teammate update: ${id}`);
+        for (const id of r.removed) if (!own.has(id)) this.log(`teammate removed: ${id}`);
+      } else if (!r.ok && r.why !== "backoff") {
+        this.log(`poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
+      }
+      this.logTeamConfig();
+    }
+    const mayPush = this.poller.configKnown || this.opts.dryRun === true;
+    if (!mayPush && !this.loggedWaiting && this.sessions.size) {
+      this.loggedWaiting = true;
+      this.log("waiting for the first read of the sync branch (team config) before pushing");
+    }
+
     let localActive = false;
     for (const s of this.sessions.values()) {
       try {
@@ -194,6 +226,7 @@ export class Daemon {
         this.preview(s);
         continue;
       }
+      if (!mayPush) continue;
       const r = await s.publisher.tick();
       if (r.pushed) {
         this.viewDirty = true;
@@ -203,22 +236,76 @@ export class Daemon {
       }
     }
 
-    if (this.clock() >= this.nextPollAt) {
-      const r = await this.poller.poll();
-      if (r.ok && r.changed) {
-        this.viewDirty = true;
-        // Our own cards come back through the poll too; only teammates are news.
-        const own = new Set([...this.sessions.values()].map((s) => s.agentId));
-        for (const id of r.updated) if (!own.has(id)) this.log(`teammate update: ${id}`);
-        for (const id of r.removed) if (!own.has(id)) this.log(`teammate removed: ${id}`);
-      } else if (!r.ok && r.why !== "backoff") {
-        this.log(`poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
-      }
+    if (polled) {
       const ctx = { focused: this.opts.focused?.() ?? false, localActive };
-      this.pollInterval = this.poller.nextDelay({ ...ctx });
+      this.pollInterval = this.poller.nextDelay(ctx);
       this.nextPollAt = this.clock() + this.pollInterval;
     }
+    if (mayPush && !this.opts.dryRun && this.clock() >= this.nextGcAt) {
+      this.nextGcAt = this.clock() + GC_INTERVAL_MS;
+      await this.runGc();
+    }
     await this.writeFiles(false);
+  }
+
+  /** What redaction to use, merging the team's `.agents/config.json`; an invalid one blocks every push. */
+  private redactDecision(): RedactDecision {
+    const team = this.poller.teamConfig;
+    if (team.kind === "invalid") {
+      return {
+        ok: false,
+        reason: `team config .agents/config.json is invalid (${team.reason}); nothing is pushed until it's fixed`,
+      };
+    }
+    return {
+      ok: true,
+      config:
+        team.kind === "ok" ? mergeRedactConfig(this.opts.redact, team.config) : this.opts.redact,
+    };
+  }
+
+  private logTeamConfig(): void {
+    const t = this.poller.teamConfig;
+    const key = t.kind === "none" ? "none" : `${t.kind}:${t.blobSha}`;
+    if (key === this.loggedConfig) return;
+    if (this.loggedConfig || t.kind !== "none") {
+      this.log(
+        t.kind === "none"
+          ? "team config: none"
+          : t.kind === "ok"
+            ? `team config: loaded (${t.config.extraPatterns?.length ?? 0} patterns, ${t.config.allowlist?.length ?? 0} allowlisted, ${t.config.neverSyncPaths?.length ?? 0} never-sync paths)`
+            : `team config: INVALID (${t.reason}); pushing nothing until it's fixed`,
+      );
+    }
+    this.loggedConfig = key;
+  }
+
+  /**
+   * GC (§2.4): delete our login's `ended` cards after 7 days and anyone's
+   * after 30 days without an update, with CAS deletes (a card that changed
+   * since we read it is alive and is left alone). Never the sessions we track.
+   */
+  private async runGc(): Promise<void> {
+    const del = this.metered.deleteFile;
+    if (!del) return;
+    const plan = planGc(this.poller.view, {
+      login: this.opts.login,
+      serverNow: this.poller.serverNow(),
+      protect: new Set([...this.sessions.values()].map((s) => s.agentId)),
+    });
+    for (const c of plan) {
+      try {
+        const r = await del(c.path, c.blobSha);
+        this.log(
+          "deleted" in r
+            ? `gc: removed ${c.agentId} (${c.reason === "own_ended" ? "ended over 7 days ago" : "no update for 30 days"})`
+            : `gc: ${c.agentId} changed since it was read; left alone`,
+        );
+      } catch (err) {
+        this.log(`gc: stopped (${err instanceof Error ? err.name : "error"})`);
+        return;
+      }
+    }
   }
 
   /** Find this repo's transcripts: the repo's slug dir and its subdirectories' (`<slug>-…`). */
@@ -233,7 +320,7 @@ export class Daemon {
         transport: this.metered,
         head: this.opts.head,
         clock: this.clock,
-        ...(this.opts.redact ? { redact: this.opts.redact } : {}),
+        redact: () => this.redactDecision(),
         ...(this.opts.random ? { random: this.opts.random } : {}),
         ...(this.opts.sleep ? { sleep: this.opts.sleep } : {}),
       });

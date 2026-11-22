@@ -259,6 +259,12 @@ It runs twice: before Tier 2 (so nothing sensitive goes into the LLM prompt or c
   - Globs are matched by a dynamic program (O(path × glob)), not compiled to a JS regex. Team globs are untrusted, and a regex like `*a*a*a*b` backtracks exponentially. Case is compared one UTF-16 unit at a time (equal if the upper- or lower-case forms agree), so the matcher never accepts less than the old `/i` regex did. A differential fuzz against it found no misses.
   - **`extraPatterns` are a safe regex subset in week 1:** ≤200 chars, no groups or lookarounds, no backreferences, at most one repeating quantifier, and they must not match `""`. That keeps matching at O(n²) at worst. They only run on inputs ≤4 KB. Anything longer skips them, and the egress gate (which scans short card strings) blocks instead of leaking. A pattern outside the subset fails closed. JS regexes have no timeout, and the security review broke two shape-check heuristics. Full regexes wait for RE2 or a worker with a timeout (week 4).
 - *Egress gate:* parses the payload and scans every decoded string and key on its own. Scanning the raw JSON would let escapes (`\n`, `\"`) glue a letter onto a secret, and would let one field act as context for another (`"branch":"feat/auth","head":"<sha>"`). Any hit blocks, PII included, since pass 1 should already have removed it. So do a payload that isn't JSON, a bad team pattern, and any thrown error.
+- **Week-4 team config** (`sync/teamconfig.ts`): the poller reads `.agents/config.json` with the branch, and fetches it again only when its blob changes. It's untrusted: capped at 16 KB, schema-checked (`v` 1, at most 50 `extraPatterns`, 200 `allowlist` and 200 `neverSyncPaths` entries, unknown keys ignored), and every pattern must be in the safe subset above. The team lists are added to the local ones.
+  - **An invalid config fails closed:** every card is blocked, with the reason logged, until it's fixed.
+  - The daemon now **polls before publishing** and pushes nothing until the first full read of the branch has completed, so a session's first card can't go out ahead of a team `neverSyncPaths` rule.
+  - *Stale-read guard:* once a config has been seen, a read that doesn't list it is only believed after a second read in a row agrees.
+  - *Known gap:* a stale read showing an *older* version of the config applies that version for one poll.
+  - `als distill` and Preview Card render without the team config, since neither reads the branch.
 - *Known gaps (week 4):* random hex keys ≤40 chars with no nearby keyword look like git SHAs and aren't flagged. So do bare AWS secret keys with no `aws` keyword nearby. Passwords under 8 chars in unquoted assignments, a password written as a camelCase phrase after a keyword, and `user:pa/ss@host` URLs (a `/` in the password) are missed.
 
 **Quality bar:**
@@ -349,6 +355,12 @@ interface SyncTransport {
   - *Fixed from the run:* daemons logged their own cards coming back from a poll as "teammate update". And the calls/hr line counted transport operations, while a changed poll costs 2 GitHub requests (ref + tree); it now also shows an estimate of rate-limited requests and GitHub's remaining limit.
   - *Not covered:* real Claude Code transcripts (the transcript path is covered by the Week-1 goldens) and two separate machines.
 - *Rate budget (decided in Week 2):* the 15s floor stays. Freshness matters more here: §5 expects a teammate to see a change within about 20s, and a 60s floor would break that. So writes are **~60/hr per agent typically, 240/hr at most**. A simulated agent changing intent every ~25s pushed ~69/hr. In the worst case three agents at the cap (720/hr) would exceed the 500/hr content-creation limit. GitHub then answers with a secondary rate limit, the Publisher waits out `retry-after`, and since only the latest card is ever queued, nothing is lost but freshness.
+
+**Week-4 GC** (`sync/gc.ts`): after the first read and a minute's delay, then hourly, the daemon deletes (with `deleteFile`, CAS on the blob sha it read):
+- its login's `ended` cards after 7 days;
+- anyone's cards with no update for 30 days.
+
+Ages use the server clock minus the ±2 min skew tolerance. Sessions the daemon is tracking are never touched, there are at most 10 deletes per run (each is a commit), and none in dry-run. A card that changed since it was read conflicts and is left alone, since its agent is alive. A file that's already gone counts as deleted. GitHub: `DELETE contents/<path>` with `sha`, where 409/422 means conflict. The calls/hr metrics gain a `delete` kind. `deleteFile` is optional on the transport, and GC is skipped without it. Readers drop deleted agents through the existing tombstones.
 
 **Rate budget per user** (5,000 req/hr primary; about 80 content-creating requests per minute and 500 per hour secondary):
 

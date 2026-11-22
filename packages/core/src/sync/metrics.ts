@@ -1,4 +1,10 @@
-import type { RateLimitInfo, ReadIndexResult, SyncTransport, WriteResult } from "./transport.js";
+import type {
+  DeleteResult,
+  RateLimitInfo,
+  ReadIndexResult,
+  SyncTransport,
+  WriteResult,
+} from "./transport.js";
 
 // Rate-budget metrics — docs/ARCHITECTURE.md §2.4 ("Log these as metrics")
 // and the Week-2 deliverable ("Metrics show calls/hr"). Wraps any transport
@@ -6,11 +12,19 @@ import type { RateLimitInfo, ReadIndexResult, SyncTransport, WriteResult } from 
 
 export const METRICS_WINDOW_MS = 60 * 60_000;
 
-export type CallKind = "poll" | "poll304" | "blob" | "write" | "conflict" | "error";
+export type CallKind = "poll" | "poll304" | "blob" | "write" | "delete" | "conflict" | "error";
 
 export type CallsPerHour = Record<CallKind, number>;
 
-const KINDS: readonly CallKind[] = ["poll", "poll304", "blob", "write", "conflict", "error"];
+const KINDS: readonly CallKind[] = [
+  "poll",
+  "poll304",
+  "blob",
+  "write",
+  "delete",
+  "conflict",
+  "error",
+];
 
 export class MeteredTransport implements SyncTransport {
   private readonly events: Record<CallKind, number[]> = {
@@ -18,6 +32,7 @@ export class MeteredTransport implements SyncTransport {
     poll304: [],
     blob: [],
     write: [],
+    delete: [],
     conflict: [],
     error: [],
   };
@@ -59,6 +74,17 @@ export class MeteredTransport implements SyncTransport {
     const r = await this.call("write", () => this.inner.writeFile(path, content, expectedBlobSha));
     if ("conflict" in r) this.record("conflict");
     return r;
+  }
+
+  /** Present only when the wrapped transport can delete. */
+  get deleteFile(): ((path: string, expectedBlobSha: string) => Promise<DeleteResult>) | undefined {
+    const del = this.inner.deleteFile?.bind(this.inner);
+    if (!del) return undefined;
+    return async (path, sha) => {
+      const r = await this.call("delete", () => del(path, sha));
+      if ("conflict" in r) this.record("conflict");
+      return r;
+    };
   }
 
   rateLimit(): RateLimitInfo {

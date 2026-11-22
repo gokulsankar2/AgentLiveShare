@@ -157,6 +157,17 @@ class FakeGitHub {
       this.branchHead = this.commitFiles(files, [this.branchHead]);
       return { status: current ? 200 : 201, body: { content: { sha, path: file } } };
     }
+    if (method === "DELETE" && tail.startsWith("/contents/")) {
+      const file = decodeURIComponent(tail.slice("/contents/".length));
+      const files = this.filesAt(this.branchHead);
+      const current = files.get(file);
+      if (!current) return { status: 404, body: { message: "Not Found" } };
+      if (body?.sha !== current.sha)
+        return { status: 409, body: { message: "sha does not match" } };
+      files.delete(file);
+      this.branchHead = this.commitFiles(files, [this.branchHead as string]);
+      return { status: 200, body: { commit: {} } };
+    }
     if (method === "POST" && tail === "/git/trees") {
       if (this.emptyRepo) return { status: 409, body: { message: "Git Repository is empty." } };
       const files: Files = new Map();
@@ -314,6 +325,22 @@ describe("sync: GitHub transport — writes", () => {
     await expect(transport(gh).writeFile(agentPath(AGENT), "{}")).rejects.toBeInstanceOf(
       EmptyRepositoryError,
     );
+  });
+});
+
+describe("sync: GitHub transport — deletes (GC)", () => {
+  it("deletes with the blob sha as CAS guard; a changed file conflicts, a missing one counts as deleted", async () => {
+    const gh = new FakeGitHub();
+    const t = transport(gh);
+    const w = await t.writeFile(agentPath(AGENT), "1");
+    if (!("blobSha" in w)) throw new Error("expected write");
+    expect(await t.deleteFile(agentPath(AGENT), "f".repeat(40))).toEqual({ conflict: true });
+    expect(await t.deleteFile(agentPath(AGENT), w.blobSha)).toEqual({ deleted: true });
+    expect(gh.read(agentPath(AGENT))).toBeUndefined();
+    expect(await t.deleteFile(agentPath(AGENT), w.blobSha)).toEqual({ deleted: true });
+    const del = gh.requests.find((r) => r.method === "DELETE");
+    expect(del?.url).toBe(`/repos/acme/widgets/contents/.agents/sessions/${AGENT}.json`);
+    expect(del?.body).toMatchObject({ sha: "f".repeat(40), branch: "agent-sync" });
   });
 });
 

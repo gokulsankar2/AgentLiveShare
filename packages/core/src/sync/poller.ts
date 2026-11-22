@@ -6,6 +6,12 @@ import {
   parseRemoteCard,
   removeAgent,
 } from "./merge.js";
+import {
+  MAX_TEAM_CONFIG_BYTES,
+  parseTeamConfig,
+  TEAM_CONFIG_PATH,
+  type TeamConfigState,
+} from "./teamconfig.js";
 import { agentIdFromPath, RateLimitedError, type SyncTransport } from "./transport.js";
 
 // Poller — docs/ARCHITECTURE.md §2.4 (Reads). One per daemon (not per agent).
@@ -77,6 +83,10 @@ export class Poller {
   /** serverDate − local clock, from the last response that carried a Date header. */
   private serverOffset = 0;
   private lastFetchedAt: number | undefined;
+  private config: TeamConfigState = { kind: "none" };
+  private fullReadDone = false;
+  /** Consecutive full reads that didn't list a config we'd seen (stale-read guard). */
+  private configMissingReads = 0;
   private retryAt = 0;
   private failures = 0;
   private busy = false;
@@ -93,6 +103,20 @@ export class Poller {
   }
 
   /** Local time of the last successful poll (304 included). */
+  /** The team redaction config from `.agents/config.json`, as of the last full read. */
+  get teamConfig(): TeamConfigState {
+    return this.config;
+  }
+
+  /**
+   * At least one full read of the branch has completed, so teamConfig is
+   * known. The daemon pushes nothing before this: a first card must not go
+   * out ahead of a team never-sync rule.
+   */
+  get configKnown(): boolean {
+    return this.fullReadDone;
+  }
+
   get fetchedAt(): number | undefined {
     return this.lastFetchedAt;
   }
@@ -130,6 +154,7 @@ export class Poller {
     const updated: string[] = [];
     const rejected: Record<string, number> = {};
     const present = new Set<string>();
+    await this.readTeamConfig(index.files);
     let fetched = 0;
     let complete = true;
     for (const f of index.files) {
@@ -175,6 +200,7 @@ export class Poller {
     }
 
     if (complete) this.etag = index.etag;
+    this.fullReadDone = true;
     this.succeeded();
 
     if (this.deps.onOwnFile && this.deps.ownAgentIds) {
@@ -182,6 +208,31 @@ export class Poller {
       for (const id of this.deps.ownAgentIds()) this.deps.onOwnFile(id, byPath.get(id));
     }
     return { ok: true, changed: true, updated, removed, rejected };
+  }
+
+  /** Fetch `.agents/config.json` when its blob changed. A failed fetch throws (the etag stays put). */
+  private async readTeamConfig(files: readonly { path: string; blobSha: string; size?: number }[]) {
+    const f = files.find((x) => x.path === TEAM_CONFIG_PATH);
+    if (!f) {
+      // A stale read can briefly miss a config that exists, and dropping it
+      // would lift the team's rules for a push. Once one has been seen, only
+      // believe it's gone when two reads in a row agree.
+      if (this.config.kind !== "none" && ++this.configMissingReads < 2) return;
+      this.config = { kind: "none" };
+      return;
+    }
+    this.configMissingReads = 0;
+    if (this.config.kind !== "none" && this.config.blobSha === f.blobSha) return;
+    if (f.size !== undefined && f.size > MAX_TEAM_CONFIG_BYTES) {
+      this.config = { kind: "invalid", reason: "too large", blobSha: f.blobSha };
+      return;
+    }
+    const content = await this.deps.transport.readBlob(f.blobSha);
+    this.metrics.blobsFetched++;
+    const parsed = parseTeamConfig(content);
+    this.config = parsed.ok
+      ? { kind: "ok", config: parsed.config, blobSha: f.blobSha }
+      : { kind: "invalid", reason: parsed.reason, blobSha: f.blobSha };
   }
 
   private succeeded(): void {

@@ -100,7 +100,9 @@ describe("sync: Poller", () => {
     });
     s.put(C, 1);
     await s.poller.poll();
-    expect(s.transport.calls.readBlob).toBe(3); // A and B weren't fetched again
+    // A and B weren't fetched again; the 4th blob is .agents/config.json (the team config, read once).
+    expect(s.transport.calls.readBlob).toBe(4);
+    expect(s.poller.teamConfig.kind).toBe("ok");
     expect(Object.keys(s.poller.view.agents)).toEqual([C]);
   });
 
@@ -240,8 +242,24 @@ describe("sync: rate-budget metrics", () => {
     await m.writeFile(agentPath(A), "{}"); // conflict: no sha
     if ("blobSha" in w) await m.readBlob(w.blobSha);
     await expect(m.readBlob("0".repeat(40))).rejects.toThrow();
-    expect(m.perHour()).toEqual({ poll: 2, poll304: 1, blob: 2, write: 2, conflict: 1, error: 1 });
+    expect(m.perHour()).toEqual({
+      poll: 2,
+      poll304: 1,
+      blob: 2,
+      write: 2,
+      delete: 0,
+      conflict: 1,
+      error: 1,
+    });
     now += METRICS_WINDOW_MS;
-    expect(m.perHour()).toEqual({ poll: 0, poll304: 0, blob: 0, write: 0, conflict: 0, error: 0 });
+    expect(m.perHour()).toEqual({
+      poll: 0,
+      poll304: 0,
+      blob: 0,
+      write: 0,
+      delete: 0,
+      conflict: 0,
+      error: 0,
+    });
   });
 });

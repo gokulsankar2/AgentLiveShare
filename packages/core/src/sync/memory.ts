@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type DeleteResult,
   gitBlobSha,
   type IndexEntry,
   PushForbiddenError,
@@ -61,6 +62,15 @@ export class MemoryRemote {
     return blobSha;
   }
 
+  /** CAS delete. Returns false on a sha mismatch; a missing file counts as deleted. */
+  removeIf(path: string, expectedBlobSha: string): boolean {
+    const current = this.head.files.get(path);
+    if (current === undefined) return true;
+    if (current !== expectedBlobSha) return false;
+    this.remove(path);
+    return true;
+  }
+
   /** Delete a file (GC), outside any client. */
   remove(path: string): void {
     if (!this.head.files.has(path)) return;
@@ -99,10 +109,17 @@ export interface CallCounts {
   notModified: number;
   readBlob: number;
   writeFile: number;
+  deleteFile: number;
 }
 
 export class MemoryTransport implements SyncTransport {
-  readonly calls: CallCounts = { readIndex: 0, notModified: 0, readBlob: 0, writeFile: 0 };
+  readonly calls: CallCounts = {
+    readIndex: 0,
+    notModified: 0,
+    readBlob: 0,
+    writeFile: 0,
+    deleteFile: 0,
+  };
   faults: MemoryFaults;
 
   constructor(
@@ -164,6 +181,14 @@ export class MemoryTransport implements SyncTransport {
       throw new TransportUnavailableError("response lost");
     }
     return { blobSha };
+  }
+
+  async deleteFile(path: string, expectedBlobSha: string): Promise<DeleteResult> {
+    this.calls.deleteFile++;
+    await this.arrive();
+    if (this.faults.readOnly) throw new PushForbiddenError("read-only token");
+    this.maybeOffline();
+    return this.remote.removeIf(path, expectedBlobSha) ? { deleted: true } : { conflict: true };
   }
 
   rateLimit(): RateLimitInfo {

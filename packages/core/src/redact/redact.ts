@@ -172,6 +172,15 @@ export function createScrubber(config: RedactConfig = {}) {
   return { scrub, totals };
 }
 
+/**
+ * Throws RedactionError if any team pattern is outside the safe subset. Used
+ * when loading `.agents/config.json`, so a bad config is caught (and blocks
+ * pushes) when it arrives rather than on the first card.
+ */
+export function assertValidRedactConfig(config: RedactConfig): void {
+  for (const p of config.extraPatterns ?? []) compileExtraPattern(p);
+}
+
 export function isNeverSyncPath(path: string, config: RedactConfig = {}): boolean {
   return matchesAnyGlob(path, [...DEFAULT_NEVER_SYNC_PATHS, ...(config.neverSyncPaths ?? [])]);
 }

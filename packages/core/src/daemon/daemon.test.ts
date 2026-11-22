@@ -401,3 +401,129 @@ describe("daemon: outbox (claims and notes from als-mcp)", () => {
     await daemon.stop();
   });
 });
+
+describe("daemon: team config and GC (Week 4)", () => {
+  const editLine = (sec: number, path: string) => edit(SID_A, sec, `t${sec}`, path);
+
+  it("pushes nothing before the first read of the branch, then honours the team's neverSyncPaths", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    remote.commit(".agents/config.json", JSON.stringify({ neverSyncPaths: ["internal/**"] }));
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(
+      file,
+      prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware") +
+        editLine(1, `${REPO}/internal/keys.ts`) +
+        editLine(2, `${REPO}/src/auth/refresh.ts`),
+    );
+    const transport = new MemoryTransport(remote, { unavailableRate: 1 });
+    const logs: string[] = [];
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport,
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      clock: () => now,
+      random: () => 0.5,
+      sleep: async () => {},
+      log: (m) => logs.push(m),
+    });
+    await daemon.start();
+    await daemon.tick(); // offline: the config can't be read, so nothing is pushed
+    expect(transport.calls.writeFile).toBe(0);
+    expect(logs).toContain(
+      "waiting for the first read of the sync branch (team config) before pushing",
+    );
+
+    transport.faults = {};
+    now += 60_000;
+    await daemon.tick();
+    const pushed = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
+    expect(pushed.files.modified).toEqual(["src/auth/refresh.ts"]); // internal/keys.ts never left the machine
+    expect(
+      logs.some((l) =>
+        l.startsWith("team config: loaded (0 patterns, 0 allowlisted, 1 never-sync paths)"),
+      ),
+    ).toBe(true);
+    await daemon.stop();
+  });
+
+  it("fails closed on an invalid team config, and resumes once it's fixed", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const bad = remote.commit(".agents/config.json", JSON.stringify({ extraPatterns: ["(a+)+"] }));
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick();
+    expect(remote.read(agentPath("alice--aaaaaaaa"))).toBeUndefined();
+    expect(logs.some((l) => l.includes("team config: INVALID"))).toBe(true);
+    expect(
+      logs.some((l) =>
+        l.includes(
+          "not pushing alice--aaaaaaaa: blocked (team config .agents/config.json is invalid",
+        ),
+      ),
+    ).toBe(true);
+
+    remote.commit(".agents/config.json", JSON.stringify({ extraPatterns: ["ACME-[0-9]+"] }), bad);
+    for (let s = 1; s <= 15; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    expect(remote.read(agentPath("alice--aaaaaaaa"))).toContain("refresh-token rotation");
+    await daemon.stop();
+  });
+
+  it("GCs our old ended cards and abandoned ones, but never a tracked session or a changed card", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const old = (agentId: string, ageDays: number, status: string) =>
+      JSON.stringify({
+        v: 1,
+        agentId,
+        owner: { login: agentId.split("--")[0] },
+        tool: "claude-code",
+        seq: 1,
+        updatedAt: new Date(T0 - ageDays * 86_400_000).toISOString(),
+        status,
+        git: { branch: "main", head: "abc1234" },
+        intent: "",
+        summary: "",
+        tasks: [],
+        files: { modified: [], inProgress: [] },
+        claims: [],
+        decisions: [],
+        blockers: [],
+        notes: [],
+        meta: { distillTier: 1, redactions: 0, engine: "0.1.0" },
+      });
+    remote.commit(agentPath("alice--00000001"), old("alice--00000001", 8, "ended"));
+    remote.commit(agentPath("bob--00000002"), old("bob--00000002", 8, "ended"));
+    remote.commit(agentPath("carol--00000003"), old("carol--00000003", 31, "active"));
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick(); // first poll; GC waits a minute after start
+    expect(remote.head.files.size).toBe(3);
+    // A live agent rewrites its card between our read and the delete: CAS leaves it alone.
+    remote.commit(
+      agentPath("carol--00000003"),
+      old("carol--00000003", 0, "active"),
+      remote.head.files.get(agentPath("carol--00000003")),
+    );
+    now += 61_000;
+    await daemon.tick();
+    expect(remote.read(agentPath("alice--00000001"))).toBeUndefined(); // ours, ended 8 days ago
+    expect(remote.read(agentPath("bob--00000002"))).toBeDefined(); // someone else's: only after 30 days
+    expect(remote.read(agentPath("carol--00000003"))).toBeDefined(); // changed since we read it
+    expect(logs).toContain("gc: removed alice--00000001 (ended over 7 days ago)");
+    expect(logs).toContain("gc: carol--00000003 changed since it was read; left alone");
+    expect(daemon.callsPerHour().delete).toBe(2);
+    await daemon.stop();
+  });
+});
