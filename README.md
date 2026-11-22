@@ -159,7 +159,7 @@ pnpm coverage
 | 4    | Hooks, team config, GC, Tier-2 Haiku summaries                                                           | ✅ verified live           |
 | 4    | Dogfood with 2+ users for 3+ days; demo GIF of two agents avoiding a conflict                            | ⏳ to do                   |
 
-Known gaps are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), mainly under each "Known gaps" heading.
+To take part in dogfooding, follow [docs/DOGFOODING.md](docs/DOGFOODING.md). Known gaps are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), mainly under each "Known gaps" heading.
 
 ## License
 
