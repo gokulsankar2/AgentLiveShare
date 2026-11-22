@@ -38,7 +38,7 @@ describe("distill: Budgeter", () => {
     expect(r.steps).toEqual([]);
   });
 
-  it("drops content in order: notes → decisions → files.modified tail → done tasks → summary", () => {
+  it("drops content in order: decisions → files.modified tail → done tasks → summary → notes", () => {
     const card: AgentCard = {
       ...base(),
       summary: long(300, "s"),
@@ -56,20 +56,44 @@ describe("distill: Budgeter", () => {
     };
     const r = budgetCard(card);
     expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
-    expect(r.steps.slice(0, 3)).toEqual(["notes", "decisions", "files.modified"]);
-    expect(r.card.notes).toEqual([]);
+    expect(r.steps.slice(0, 3)).toEqual(["decisions", "files.modified", "tasks.done"]);
     expect(r.card.decisions).toEqual([]);
+    expect(r.steps.indexOf("summary")).toBeLessThan(r.steps.indexOf("notes"));
 
-    // Only as much as needed: a card a little over budget loses only (some) notes.
+    // Only as much as needed: a card a little over budget loses only (some) decisions.
     const slightly: AgentCard = {
       ...base(),
-      notes: card.notes,
-      decisions: card.decisions.slice(0, 1),
+      notes: card.notes.slice(0, 1),
+      decisions: card.decisions,
     };
-    const s = budgetCard(slightly);
-    expect(s.steps).toEqual(["notes"]);
-    expect(s.card.decisions).toHaveLength(1);
-    expect(s.card.notes.length).toBeGreaterThan(0);
+    const s = budgetCard(slightly, { target: serializedCardBytes(slightly) - 20 });
+    expect(s.steps).toEqual(["decisions"]);
+    expect(s.card.notes).toHaveLength(1);
+  });
+
+  it("keeps a posted note over finished tasks (Week-3 run: claim + note went over target)", () => {
+    const tasks = Array.from({ length: 8 }, (_, i) => ({
+      text: `Step ${i} of the end-to-end test plan`,
+      state: i < 5 ? ("done" as const) : ("pending" as const),
+    }));
+    const card: AgentCard = {
+      ...base(),
+      summary: "5/9 tasks done (8 listed).",
+      tasks,
+      claims: [{ glob: "docs/**", since: at, until: "2026-11-11T11:00:00Z" }],
+      notes: [{ to: "*", text: "Week-3 test note, please ignore", at }],
+    };
+    const r = budgetCard(card, { target: serializedCardBytes(card) - 40 });
+    expect(r.steps).toEqual(["tasks.done"]);
+    expect(r.card.notes).toEqual(card.notes);
+  });
+
+  it("drops the oldest note first", () => {
+    const notes = [1, 2, 3].map((i) => ({ to: "*" as const, text: `note ${i} ${long(100)}`, at }));
+    const card: AgentCard = { ...base(), summary: "", notes };
+    const r = budgetCard(card, { target: serializedCardBytes(card) - 50 });
+    expect(r.steps).toEqual(["notes"]);
+    expect(r.card.notes.map((n) => n.text.slice(0, 6))).toEqual(["note 2", "note 3"]);
   });
 
   it("appends a '+N more' marker when it truncates files.modified", () => {

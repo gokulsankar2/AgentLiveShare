@@ -99,12 +99,20 @@ export function selectTasks<T extends { state: string }>(tasks: readonly T[], ma
   return kept.slice(0, max);
 }
 
-/** Counts come from the full plan, not the (capped) list on the card. */
-function summaryFrom(tasks: readonly { state: string }[], modifiedCount: number): string {
+/**
+ * Counts come from the full plan, not the (capped) list on the card; when
+ * the list is shorter, say so, or "6/9 done" next to 8 tasks reads as a bug.
+ */
+function summaryFrom(
+  tasks: readonly { state: string }[],
+  listed: number,
+  modifiedCount: number,
+): string {
   const parts: string[] = [];
   if (tasks.length) {
     const done = tasks.filter((t) => t.state === "done").length;
-    parts.push(`${done}/${tasks.length} tasks done`);
+    const shown = listed < tasks.length ? ` (${listed} listed)` : "";
+    parts.push(`${done}/${tasks.length} tasks done${shown}`);
   }
   if (modifiedCount) parts.push(`${modifiedCount} file${modifiedCount === 1 ? "" : "s"} modified`);
   return parts.length ? `${parts.join(", ")}.` : "";
@@ -154,7 +162,7 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       head: ctx.head,
     },
     intent,
-    summary: truncate(summaryFrom(facts.tasks, modified.length), 400),
+    summary: truncate(summaryFrom(facts.tasks, tasks.length, modified.length), 400),
     tasks,
     files: {
       modified: truncateWithMarker(modified, MAX_FILES),

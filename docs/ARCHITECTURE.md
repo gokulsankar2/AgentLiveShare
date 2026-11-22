@@ -105,7 +105,8 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
 }
 ```
 
-- **Size:** target ≤1024 bytes serialized, hard cap 1536. The Budgeter drops content in this order: `notes` → `decisions` → `files.modified` tail (adds `"+N more"`) → `tasks.done` → shortens `summary`.
+- **Size:** target ≤1024 bytes serialized, hard cap 1536. The Budgeter drops content in this order: `decisions` → `files.modified` tail (adds `"+N more"`) → `tasks.done` → shortens `summary` → `notes` (oldest first).
+  - *Revised in Week 3:* `notes` used to go first. In the Week-3 end-to-end run a claim plus a note took the card to 1,048 bytes, and the note the user had just posted was silently dropped while finished tasks stayed. Notes are deliberate messages to teammates, so they now outlast finished tasks and the summary.
   - *Week 1:* the `files.modified` step keeps the 3 most recent files. A bare `"+N more"` tells a teammate nothing, and on real sessions it was being emptied while every pending task survived.
   - If the card is still over target after the spec's steps, the Budgeter goes on to trim `files.inProgress`, the remaining tasks, `claims`, `blockers`, the rest of `files.modified`, `intent`, and `git.branch`, in that order. That guarantees the cap for any schema-valid card, which a fast-check property test checks.
   - If even the minimal card is over the hard cap, it throws (fail closed).
@@ -177,7 +178,8 @@ type AgentEvent =
 | `git` | `gitBranch` from transcript lines. HEAD comes from `git rev-parse` run by the daemon. |
 
 - **Intent details (Week 1):**
-  - Injected blocks are removed with their content: `system-reminder`, `command-name`/`command-message`, `local-command-*`, `bash-input`/`bash-stdout`/`bash-stderr`, pasted content, `task-notification`. An injected tag that never closes (truncated paste) drops everything after it. `<command-args>` keeps its text, since that's what the user typed.
+  - Injected blocks are removed with their content: `system-reminder`, `command-name`/`command-message`, `local-command-*`, `bash-input`/`bash-stdout`/`bash-stderr`, pasted content, `task-notification`. An injected tag that never closes (truncated paste) drops everything after it. Closing tags may carry attributes (the desktop app writes `</pasted_content id="…">`). `<command-args>` keeps its text, since that's what the user typed.
+  - *Pasted prompts (Week 3):* when nothing substantive is left once injected blocks are stripped (a message that's only a paste, or "ok" + a paste), the pasted text is used instead, cleaned the same way. It still goes through redaction and the first-sentence/200-char cut.
   - Host-written turns ("The app was quit while you were working…", interrupts) are never intent. A hand-off prompt that starts with "Background (from the session that started this one):" uses its `Task:` section.
   - "First sentence" skips markdown headings and label lines ending in `:`, and doesn't stop at `e.g.`, `i.e.`, `etc.`, `vs.` or `cf.`.
   - **New topic:** the prompt has ≥6 content words (≥4 chars, not stopwords) and <15% of them appear in the topic vocabulary (intent prompt, follow-up prompts on that topic, edited path segments).
@@ -418,6 +420,16 @@ Log these as metrics.
   - *UI:* an Explorer **Teammates** view lists live teammates first, never your own agents or ended ones, with branch, in-progress files and next tasks under each. Stale cards say "no update N min ago". The status bar shows `👥 N active` (working or waiting on its user, not stale), or `off` / `paused` / `sign in`. Card text there is shown to the human only; agents get it through als-mcp's framing.
   - ***Set up MCP*, a spec deviation (decided in Week 3):** the packages aren't on npm, so a committed `.mcp.json` would need a path that only exists on one machine. Instead the command runs `claude mcp add als --scope local -- node <extension>/dist/mcp.js --repo <owner/name>` in the repo root, after removing any previous `als` entry. If `claude` isn't on PATH, or the command fails, it shows the exact command with a Copy button. A committed `.mcp.json` waits for a published package. It needs `node` ≥20 on PATH.
   - *Packaging:* `pnpm --filter agent-live-share package` runs esbuild, then `pnpm dlx @vscode/vsce@4.1.0 package --no-dependencies`. vsce is used through dlx, not installed, to keep its dependency tree out of the workspace.
+
+- **Week-3 end-to-end result (2026-11-22, throwaway repo):** the VS Code extension ran the daemon for the user's workspace, an `als daemon` played teammate `als-bob`, and a separate Claude Code session ran the checks through `als-mcp`. ✅ Deliverable met: `get_team_status` returned Bob's live intent, branch and in-progress file about 21 s after his push (limited by the test's 10 s retries), and `check_conflicts` flagged `src/billing/invoice.ts` as being edited by Bob. Claim → visible to Bob took ~14 s, and release → cleared ~14 s. All teammate payloads were framed as untrusted, and no card on the branch contained a home path, an email or a secret.
+  - *Fixed from the run:*
+    1. The Budgeter dropped a just-posted note first (see §1.4).
+    2. A session whose first prompt was a paste got an empty intent, because closing tags with attributes weren't recognised and nothing fell back to the pasted text (§2.2).
+    3. `get_team_status` called stale agents "active"; the header now says how many are stale.
+    4. The summary now says "(N listed)" when the plan is longer than the card's task list.
+    5. The extension now passes VS Code window focus to the daemon, so polls are every 10s when focused (§2.4).
+    6. `als check` is labelled as Week 4. The calls/hr line says the GitHub limit is the token's, shared with anything else using it.
+  - *Observed, not changed:* a card's `files.modified` includes an edit as soon as the tool call is made (§2.2 heuristic). The task list updates with the next push, not instantly (debounce). A restarted teammate continues from its remote seq (seq recovery).
 
 **Making it "live"** without relying on the agent to remember (week 4), via Claude Code hooks in `.claude/settings.json`:
 - `SessionStart` → `als status --brief` injects the team summary

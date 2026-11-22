@@ -51,11 +51,7 @@ function shrinkModified(c: AgentCard, keep: number): AgentCard | undefined {
 }
 
 const STEPS: readonly Step[] = [
-  // --- spec order (§1.4) ---
-  {
-    name: "notes",
-    apply: (c) => (c.notes.length ? { ...c, notes: c.notes.slice(0, -1) } : undefined),
-  },
+  // --- spec order (§1.4, revised in Week 3: notes moved after summary) ---
   {
     name: "decisions",
     apply: (c) => (c.decisions.length ? { ...c, decisions: c.decisions.slice(0, -1) } : undefined),
@@ -78,6 +74,12 @@ const STEPS: readonly Step[] = [
       const s = shorten(c.summary);
       return s === undefined ? undefined : { ...c, summary: s };
     },
+  },
+  {
+    // A note is something the user explicitly posted for teammates (post_note),
+    // so it outlasts finished tasks and the summary. Oldest goes first.
+    name: "notes",
+    apply: (c) => (c.notes.length ? { ...c, notes: c.notes.slice(1) } : undefined),
   },
   // --- beyond spec: guarantee the hard cap ---
   {

@@ -56,6 +56,8 @@ export interface Host {
   projectsDir: string;
   readView(path: string): Promise<ViewFile | undefined>;
   every(ms: number, fn: () => void): Disposable;
+  /** The editor window has focus (polls faster, §2.4). */
+  focused(): boolean;
   clock(): number;
   log(msg: string): void;
 }
@@ -165,6 +167,7 @@ export class Controller {
       stateDir: this.host.stateDir(repo.repoId),
       projectsDir: this.host.projectsDir,
       head: () => this.head,
+      focused: () => this.host.focused(),
       clock: () => this.host.clock(),
       log: (m) => this.host.log(m),
       ...(dryRun ? { dryRun: true } : {}),

@@ -89,8 +89,25 @@ export function teamStatus(ctx: ToolContext, includeIdle = false): ToolResult {
       ? includeIdle
         ? "No teammate agents are active in this repo."
         : "No teammate agents are active in this repo (pass includeIdle to include idle ones)."
-      : `${n} teammate agent${n === 1 ? "" : "s"} ${includeIdle ? "active or idle" : "active"} in this repo.`;
+      : staleSummary(n, rows.filter((r) => r.stale).length, includeIdle);
   return { text: n ? `${header(ctx, summary)}\n${teammateData(rows)}` : header(ctx, summary) };
+}
+
+/**
+ * A card's self-reported status can be hours old (a laptop that went to
+ * sleep still says "active"), so the header never calls stale agents active.
+ */
+function staleSummary(n: number, stale: number, includeIdle: boolean): string {
+  const agents = `${n} teammate agent${n === 1 ? "" : "s"}`;
+  const kind = includeIdle ? "active or idle" : "active";
+  if (stale === 0) return `${agents} ${kind} in this repo.`;
+  const which =
+    stale === n
+      ? n === 1
+        ? "it is"
+        : "all are"
+      : `${stale} of them ${stale === 1 ? "is" : "are"}`;
+  return `${agents} in this repo, but ${which} stale: no update for over 10 minutes, so the reported status may be out of date.`;
 }
 
 function withAge({ card, ageSeconds, stale }: AgentView) {

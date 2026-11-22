@@ -119,6 +119,33 @@ describe("distill: Tier 1 — intent", () => {
     expect(c.intent.endsWith("…")).toBe(true);
   });
 
+  it("uses the pasted text when a prompt is nothing but a paste (closing tag with attributes)", () => {
+    // Shape seen in a real desktop-app transcript (Week 3): the closing tag repeats the id.
+    const paste =
+      '<pasted_content id="d999">\nRun the end-to-end test in this repository.\n\nContext: ...\n</pasted_content id="d999">';
+    expect(card([prompt(paste, 1)]).intent).toBe("Run the end-to-end test in this repository.");
+    expect(card([prompt(`ok ${paste}`, 1)]).intent).toBe(
+      "Run the end-to-end test in this repository.",
+    );
+    // Typed text wins over the paste when it's substantive.
+    expect(
+      card([prompt(`Summarise this log for the billing team please ${paste}`, 1)]).intent,
+    ).toBe("Summarise this log for the billing team please");
+    // A closed paste no longer swallows text typed after it.
+    expect(cleanPrompt(`${paste} then fix the failing billing tests`)).toBe(
+      "then fix the failing billing tests",
+    );
+    // Injected blocks inside the paste are still removed, and a short paste isn't an intent.
+    expect(
+      card([
+        prompt(
+          '<pasted_content id="x"><system-reminder>hidden</system-reminder>ok</pasted_content id="x">',
+          1,
+        ),
+      ]).intent,
+    ).toBe("");
+  });
+
   it("doesn't end the sentence at e.g. / i.e. / etc. / vs.", () => {
     expect(firstSentence("Fix the bug in v1.2 e.g. the parser. Then ship.")).toBe(
       "Fix the bug in v1.2 e.g. the parser.",
@@ -219,7 +246,7 @@ describe("distill: Tier 1 — tasks and files", () => {
       "Step 11",
       "Step 12",
     ]);
-    expect(c.summary).toBe("8/12 tasks done.");
+    expect(c.summary).toBe("8/12 tasks done (8 listed).");
   });
 
   it("lists a file once even when it was edited by absolute and relative path", () => {

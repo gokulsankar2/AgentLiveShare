@@ -24,14 +24,19 @@ const INJECTED_BLOCKS = [
   "agent-message",
   "ci-monitor-event",
 ];
+// Closing tags may carry attributes too: the desktop app writes
+// `</pasted_content id="…">` (seen in a real transcript, Week 3).
 const INJECTED_RE = new RegExp(
-  `<(${INJECTED_BLOCKS.join("|")})(?:\\s[^>]*)?>[\\s\\S]*?</\\1>`,
+  `<(${INJECTED_BLOCKS.join("|")})(?:\\s[^>]*)?>[\\s\\S]*?</\\1(?:\\s[^>]*)?>`,
   "gi",
 );
 /** An opening tag that never closes (truncated paste): drop it and everything after. */
 const UNCLOSED_RE = new RegExp(`<(?:${INJECTED_BLOCKS.join("|")})(?:\\s[^>]*)?>[\\s\\S]*$`, "i");
 /** Stray closing tags. */
-const STRAY_CLOSE_RE = new RegExp(`</(?:${INJECTED_BLOCKS.join("|")})>`, "gi");
+const STRAY_CLOSE_RE = new RegExp(`</(?:${INJECTED_BLOCKS.join("|")})(?:\\s[^>]*)?>`, "gi");
+/** Pasted blocks: what the user pasted, closed or (truncated) not. */
+const PASTED_RE =
+  /<(pasted_content|pasted-content)(?:\s[^>]*)?>([\s\S]*?)(?:<\/\1(?:\s[^>]*)?>|$)/gi;
 /** Slash-command args are what the user actually typed: keep the text, drop the tags. */
 const COMMAND_ARGS_RE = /<\/?command-args>/gi;
 
@@ -60,6 +65,16 @@ export function cleanPrompt(text: string): string {
     if (task?.[1]) out = task[1].trim();
   }
   return out;
+}
+
+/**
+ * The text the user pasted, cleaned like a prompt. When a message is nothing
+ * but a paste, the paste *is* the request; cleanPrompt drops it with the
+ * other injected blocks, so callers fall back to this.
+ */
+export function pastedText(text: string): string {
+  const parts = [...text.matchAll(PASTED_RE)].map((m) => cleanPrompt(m[2] ?? ""));
+  return parts.filter(Boolean).join("\n").trim();
 }
 
 const ACK_RE = /^(yes|ok|okay|continue|go|y)\b/i;

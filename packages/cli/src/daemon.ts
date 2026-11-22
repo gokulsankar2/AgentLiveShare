@@ -158,7 +158,7 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     log(
       `calls in the last hour: ${h.poll} polls (${h.poll304} free 304s), ${h.blob} blobs, ` +
         `${h.write} writes (${h.conflict} conflicts), ${h.error} errors; ` +
-        `~${billable} rate-limited requests, GitHub limit ${rl.remaining}/${rl.limit} left`,
+        `~${billable} rate-limited requests by this daemon; GitHub limit ${rl.remaining}/${rl.limit} left for the token (shared with anything else using it)`,
     );
   };
   let nextMetricsAt = clock() + METRICS_EVERY_MS;

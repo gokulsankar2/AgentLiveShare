@@ -72,6 +72,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const t = setInterval(fn, ms);
       return { dispose: () => clearInterval(t) };
     },
+    focused: () => vscode.window.state.focused,
     clock: Date.now,
     log: (m) => output.appendLine(`[${new Date().toISOString().slice(11, 19)}] ${m}`),
   };

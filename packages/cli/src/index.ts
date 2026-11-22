@@ -8,7 +8,7 @@ const USAGE = `Usage: als <command> [args]
 Commands:
   distill <transcript.jsonl>   Print the redacted card for a Claude Code transcript (≤${MAX_CARD_BYTES} bytes)
   daemon --repo <owner/name>   Sync this repo's sessions with teammates via the agent-sync branch
-  check <path>                 Warn if a teammate's agent is editing or has claimed <path>
+  check <path>                 (Week 4, not implemented yet) Warn if a teammate's agent is editing or has claimed <path>
 
 Run "als distill --help" or "als daemon --help" for options.
 `;
@@ -36,7 +36,9 @@ async function main(argv: string[]): Promise<number> {
         process.stderr.write(USAGE);
         return 2;
       }
-      process.stderr.write("als check: not implemented yet\n");
+      process.stderr.write(
+        "als check: not implemented yet (planned for Week 4; use the check_conflicts MCP tool meanwhile)\n",
+      );
       return 1;
     case undefined:
     case "-h":

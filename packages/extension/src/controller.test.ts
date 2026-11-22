@@ -46,6 +46,7 @@ function fakeHost(opts: {
   origin?: string | undefined;
   workspace?: string | undefined;
   global?: Map<string, unknown>;
+  focused?: boolean;
   now: () => number;
 }) {
   const workspaceState = new Map<string, unknown>();
@@ -90,6 +91,7 @@ function fakeHost(opts: {
       timers.push(t);
       return { dispose: () => (t.disposed = true) };
     },
+    focused: () => opts.focused ?? false,
     clock: opts.now,
     log: (m) => logs.push(m),
   };
@@ -209,6 +211,27 @@ describe("extension: repository and opt-in", () => {
     const d = new Controller(signedOut.host);
     await d.init();
     expect(d.mode).toEqual({ kind: "needs-sign-in" });
+  });
+
+  it("polls every 10s while the window is focused, 30s otherwise (no local session)", async () => {
+    for (const [focused, lo, hi] of [
+      [true, 8_000, 12_000],
+      [false, 24_000, 36_000],
+    ] as const) {
+      const f = fakeHost({
+        remote: new MemoryRemote(() => T0),
+        account: ALICE,
+        focused,
+        now: () => T0,
+      });
+      f.workspaceState.set(ENABLED_KEY, true);
+      const c = new Controller(f.host);
+      await c.init();
+      expect(c.view?.pollIntervalMs).toBeGreaterThanOrEqual(lo);
+      expect(c.view?.pollIntervalMs).toBeLessThanOrEqual(hi);
+      await c.stop();
+      await rm(join(root, "state"), { recursive: true, force: true });
+    }
   });
 
   it("disabling stops syncing and forgets the opt-in", async () => {

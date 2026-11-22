@@ -154,10 +154,11 @@ describe("als-mcp: tools", () => {
         card("asleep--00000003", { status: "active", updatedAt: old }),
       ],
     });
-    const active = fenced((await call("get_team_status")).text) as {
-      agentId: string;
-      stale: boolean;
-    }[];
+    const r = await call("get_team_status");
+    expect(r.text).toMatch(
+      /^1 teammate agent in this repo, but it is stale: no update for over 10 minutes/,
+    );
+    const active = fenced(r.text) as { agentId: string; stale: boolean }[];
     expect(active).toEqual([expect.objectContaining({ agentId: "asleep--00000003", stale: true })]);
     const all = fenced((await call("get_team_status", { includeIdle: true })).text) as {
       agentId: string;

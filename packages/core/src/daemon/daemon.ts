@@ -51,6 +51,8 @@ export interface DaemonOptions {
   redact?: RedactConfig;
   /** Build cards and poll, but never push. */
   dryRun?: boolean;
+  /** The editor window is focused: poll every 10s even with no active local session (§2.4). */
+  focused?: () => boolean;
   clock?: () => number;
   random?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -212,7 +214,7 @@ export class Daemon {
       } else if (!r.ok && r.why !== "backoff") {
         this.log(`poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
       }
-      const ctx = { focused: false, localActive };
+      const ctx = { focused: this.opts.focused?.() ?? false, localActive };
       this.pollInterval = this.poller.nextDelay({ ...ctx });
       this.nextPollAt = this.clock() + this.pollInterval;
     }

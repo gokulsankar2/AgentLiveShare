@@ -1,5 +1,5 @@
 import type { AgentEvent, TaskItem } from "../transcript/events.js";
-import { cleanPrompt, contentWords, isNewTopic, isSubstantive } from "./text.js";
+import { cleanPrompt, contentWords, isNewTopic, isSubstantive, pastedText } from "./text.js";
 
 // Tier-1 reducer — docs/ARCHITECTURE.md §2.2. Folds AgentEvents into
 // SessionFacts. Pure and incremental: the daemon can keep one SessionFacts per
@@ -86,8 +86,13 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
       // Subagent prompts are written by the parent agent, not the human.
       if (event.sidechain) break;
       f.awaitingUser = false;
-      const cleaned = cleanPrompt(event.text);
-      if (!isSubstantive(cleaned)) break;
+      let cleaned = cleanPrompt(event.text);
+      if (!isSubstantive(cleaned)) {
+        // A message that's only a paste (or "ok" + a paste) asks for the paste.
+        const pasted = pastedText(event.text);
+        if (!isSubstantive(pasted)) break;
+        cleaned = pasted;
+      }
       f.recentPrompts = [...f.recentPrompts, cleaned].slice(-3);
       const vocab = new Set(f.topicWords);
       if (!f.intentPrompt || isNewTopic(cleaned, vocab)) {
