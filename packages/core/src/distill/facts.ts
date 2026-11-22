@@ -21,8 +21,14 @@ export interface SessionFacts {
   intentPrompt: string | undefined;
   /** Content words of the current topic, for new-topic detection. */
   topicWords: string[];
-  /** Last 3 cleaned main-thread prompts (Tier-2 input later). */
+  /** Last 3 cleaned main-thread prompts (Tier-2 input). */
   recentPrompts: string[];
+  /** Last 2 main-thread assistant replies (Tier-2 input; redacted before use). */
+  recentReplies: string[];
+  /** Counters that decide when Tier 2 runs again (§2.2 trigger). */
+  promptCount: number;
+  editCount: number;
+  todosVersion: number;
   tasks: TaskItem[];
   /** One entry per distinct path, most recent edit first. */
   edits: FileEdit[];
@@ -46,6 +52,10 @@ export function emptyFacts(): SessionFacts {
     intentPrompt: undefined,
     topicWords: [],
     recentPrompts: [],
+    recentReplies: [],
+    promptCount: 0,
+    editCount: 0,
+    todosVersion: 0,
     tasks: [],
     edits: [],
     pendingTools: [],
@@ -94,6 +104,7 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
         cleaned = pasted;
       }
       f.recentPrompts = [...f.recentPrompts, cleaned].slice(-3);
+      f.promptCount++;
       const vocab = new Set(f.topicWords);
       if (!f.intentPrompt || isNewTopic(cleaned, vocab)) {
         f.intentPrompt = cleaned;
@@ -118,12 +129,18 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
       // Sidechain edits are kept: a subagent's edits are this session's edits.
       const edit: FileEdit = { path: event.path, cwd: f.cwd, ts: event.ts };
       f.edits = [edit, ...f.edits.filter((e) => e.path !== event.path)];
+      f.editCount++;
       f.topicWords = [...new Set([...f.topicWords, ...pathWords(event.path)])];
       break;
     }
 
     case "todos":
       f.tasks = event.items;
+      f.todosVersion++;
+      break;
+
+    case "assistant_text":
+      if (!event.sidechain) f.recentReplies = [...f.recentReplies, event.text.trim()].slice(-2);
       break;
 
     case "turn_end":
@@ -132,7 +149,6 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
       break;
 
     case "compaction":
-    case "assistant_text":
     case "file_read":
     case "command":
       break;

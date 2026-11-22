@@ -1,5 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { type Tier2Summarizer, tier2CostUsd } from "../distill/tier2.js";
 import type { RedactConfig } from "../redact/redact.js";
 import {
   type AgentCard,
@@ -15,7 +16,7 @@ import { Poller } from "../sync/poller.js";
 import { mergeRedactConfig } from "../sync/teamconfig.js";
 import type { SyncTransport } from "../sync/transport.js";
 import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
-import { type RedactDecision, SessionTracker, sid8FromFile } from "./session.js";
+import { type RedactDecision, SessionTracker, sid8FromFile, type Tier2Attempt } from "./session.js";
 import {
   claudeProjectSlug,
   DaemonLock,
@@ -58,6 +59,8 @@ export interface DaemonOptions {
   dryRun?: boolean;
   /** The editor window is focused: poll every 10s even with no active local session (§2.4). */
   focused?: () => boolean;
+  /** Opt-in Tier-2 (Haiku) summaries (Week-4 decision: off unless the user turns them on). */
+  tier2?: Tier2Summarizer;
   clock?: () => number;
   random?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -108,6 +111,7 @@ export class Daemon {
   private nextGcAt = Number.POSITIVE_INFINITY;
   private loggedConfig = "";
   private loggedWaiting = false;
+  private readonly tier2Stats = { calls: 0, failures: 0, inputTokens: 0, outputTokens: 0 };
   private readonly clock: () => number;
   private readonly log: (msg: string) => void;
   private readonly lastPreview = new Map<string, string>();
@@ -321,6 +325,25 @@ export class Daemon {
         head: this.opts.head,
         clock: this.clock,
         redact: () => this.redactDecision(),
+        ...(this.opts.tier2
+          ? {
+              tier2: this.opts.tier2,
+              // Nothing goes to the API before the team's redaction rules are known.
+              tier2Allowed: () => this.poller.configKnown && this.redactDecision().ok,
+              onTier2: (r: Tier2Attempt) => {
+                this.tier2Stats.calls++;
+                if (r.ok) {
+                  this.tier2Stats.inputTokens += r.inputTokens;
+                  this.tier2Stats.outputTokens += r.outputTokens;
+                } else {
+                  this.tier2Stats.failures++;
+                  this.log(
+                    `tier-2: ${r.agentId} failed (${r.error}); keeping the previous summary or Tier 1`,
+                  );
+                }
+              },
+            }
+          : {}),
         ...(this.opts.random ? { random: this.opts.random } : {}),
         ...(this.opts.sleep ? { sleep: this.opts.sleep } : {}),
       });
@@ -482,6 +505,12 @@ export class Daemon {
       await rm(file, { force: true });
       this.log(`outbox: ${entry.op} applied to ${session.agentId}`);
     }
+  }
+
+  /** Tier-2 calls since start, with token totals and cost at Haiku list prices. */
+  tier2Metrics() {
+    const s = this.tier2Stats;
+    return { ...s, costUsd: tier2CostUsd(s.inputTokens, s.outputTokens) };
   }
 
   /** Calls in the last hour, for the status line. */

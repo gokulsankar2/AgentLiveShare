@@ -8,6 +8,7 @@ import {
 } from "../schema.js";
 import { blockersFrom, type SessionFacts } from "./facts.js";
 import { firstSentence, truncate } from "./text.js";
+import type { Tier2Output } from "./tier2.js";
 
 // Tier-1 card builder — docs/ARCHITECTURE.md §1.4, §2.2.
 
@@ -38,6 +39,11 @@ export interface CardContext {
   claims?: readonly Claim[];
   /** Notes posted through als-mcp (post_note); the newest 3 are kept. */
   notes?: readonly Note[];
+  /**
+   * The latest Tier-2 (Haiku) rewrite of intent/summary/decisions/blockers.
+   * Untrusted model output: scrubbed and length-capped like everything else.
+   */
+  tier2?: Tier2Output;
 }
 
 /** Marker entry appended when a file list is truncated: `+N more`. */
@@ -147,7 +153,22 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     state: t.state,
   }));
 
-  const intent = facts.intentPrompt ? truncate(firstSentence(scrub(facts.intentPrompt)), 200) : "";
+  const tier1Intent = facts.intentPrompt
+    ? truncate(firstSentence(scrub(facts.intentPrompt)), 200)
+    : "";
+  const t2 = ctx.tier2;
+  const t2Intent = t2?.intent.trim() ? truncate(firstSentence(scrub(t2.intent.trim())), 200) : "";
+  const intent = t2Intent || tier1Intent;
+  const capList = (items: readonly string[]) =>
+    items
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => truncate(scrub(s), 120))
+      .filter(Boolean);
+  const tier1Blockers = blockersFrom(facts).map((b) => truncate(scrub(b), 120));
+  const blockers = [...new Set([...tier1Blockers, ...capList(t2?.blockers ?? [])])].slice(0, 3);
+  const tier1Summary = summaryFrom(facts.tasks, tasks.length, modified.length);
+  const summary = truncate(t2?.summary.trim() ? scrub(t2.summary.trim()) : tier1Summary, 400);
 
   return {
     v: SCHEMA_VERSION,
@@ -162,7 +183,7 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       head: ctx.head,
     },
     intent,
-    summary: truncate(summaryFrom(facts.tasks, tasks.length, modified.length), 400),
+    summary,
     tasks,
     files: {
       modified: truncateWithMarker(modified, MAX_FILES),
@@ -173,11 +194,9 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       .slice(0, 5)
       .map((c) => ({ ...c, glob: scrub(c.glob) }))
       .filter((c) => c.glob.length <= 200),
-    decisions: [],
-    blockers: blockersFrom(facts)
-      .slice(0, 3)
-      .map((b) => truncate(scrub(b), 120)),
+    decisions: capList(t2?.decisions ?? []).slice(0, 3),
+    blockers,
     notes: (ctx.notes ?? []).slice(-3).map((n) => ({ ...n, text: truncate(scrub(n.text), 200) })),
-    meta: { distillTier: 1, redactions: 0, engine: ENGINE_VERSION },
+    meta: { distillTier: t2 ? 2 : 1, redactions: 0, engine: ENGINE_VERSION },
   };
 }

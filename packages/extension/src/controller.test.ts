@@ -92,6 +92,7 @@ function fakeHost(opts: {
       return { dispose: () => (t.disposed = true) };
     },
     focused: () => opts.focused ?? false,
+    tier2: () => undefined,
     clock: opts.now,
     log: (m) => logs.push(m),
   };

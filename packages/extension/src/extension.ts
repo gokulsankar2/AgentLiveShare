@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   alsHookCommands,
+  anthropicSummarizer,
   defaultStateDir,
   GitHubTransport,
   installHooks,
@@ -79,6 +80,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return { dispose: () => clearInterval(t) };
     },
     focused: () => vscode.window.state.focused,
+    tier2: () => {
+      if (!vscode.workspace.getConfiguration("agentLiveShare").get<boolean>("tier2.enabled"))
+        return undefined;
+      try {
+        return anthropicSummarizer();
+      } catch {
+        void vscode.window.showWarningMessage(
+          "Agent Live Share: Tier-2 summaries are on but no Anthropic credentials were found (ANTHROPIC_API_KEY or 'ant auth login'). Cards stay Tier 1.",
+        );
+        return undefined;
+      }
+    },
     clock: Date.now,
     log: (m) => output.appendLine(`[${new Date().toISOString().slice(11, 19)}] ${m}`),
   };

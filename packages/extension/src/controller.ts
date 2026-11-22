@@ -5,6 +5,7 @@ import {
   parseGitHubRemote,
   type RateLimitInfo,
   type SyncTransport,
+  type Tier2Summarizer,
   TransportUnavailableError,
   type ViewFile,
 } from "@als/core";
@@ -58,6 +59,8 @@ export interface Host {
   every(ms: number, fn: () => void): Disposable;
   /** The editor window has focus (polls faster, §2.4). */
   focused(): boolean;
+  /** The opt-in Tier-2 summarizer, or undefined when it's off or has no credentials. */
+  tier2(): Tier2Summarizer | undefined;
   clock(): number;
   log(msg: string): void;
 }
@@ -103,7 +106,8 @@ export class Controller {
   private daemon: Daemon | undefined;
   private timers: Disposable[] = [];
   private head: string | undefined;
-  private busy = false;
+  /** The tick in progress, if any: stop() waits for it so nothing writes state after stopping. */
+  private ticking: Promise<void> | undefined;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly host: Host) {}
@@ -168,10 +172,16 @@ export class Controller {
       projectsDir: this.host.projectsDir,
       head: () => this.head,
       focused: () => this.host.focused(),
+      ...(dryRun ? {} : this.tier2Option()),
       clock: () => this.host.clock(),
       log: (m) => this.host.log(m),
       ...(dryRun ? { dryRun: true } : {}),
     });
+  }
+
+  private tier2Option(): { tier2?: Tier2Summarizer } {
+    const t = this.host.tier2();
+    return t ? { tier2: t } : {};
   }
 
   /**
@@ -256,21 +266,28 @@ export class Controller {
   }
 
   private async tick(): Promise<void> {
-    if (!this.daemon || this.busy) return;
-    this.busy = true;
+    if (!this.daemon || this.ticking) return;
+    const run = this.tickOnce(this.daemon);
+    this.ticking = run;
     try {
-      await this.daemon.tick();
-      this.view = this.daemon.buildView();
+      await run;
+    } finally {
+      this.ticking = undefined;
+    }
+  }
+
+  private async tickOnce(daemon: Daemon): Promise<void> {
+    try {
+      await daemon.tick();
+      this.view = daemon.buildView();
       this.changed();
     } catch {
       // The only thing tick() throws for is losing the lock to another daemon.
+      // halt(), not stop(): stop() waits for this very tick.
       this.host.log("another daemon took over this repo; following it");
-      this.daemon = undefined;
       const account = await this.host.githubAccount(false);
-      await this.stop();
+      await this.halt();
       if (account) await this.elect(account);
-    } finally {
-      this.busy = false;
     }
   }
 
@@ -287,7 +304,19 @@ export class Controller {
     this.changed();
   }
 
+  /**
+   * Stop syncing. Timers go first (no new ticks), then any tick in progress is
+   * waited for, so no state file is written after this returns or after the
+   * lock is released for another window to take over.
+   */
   async stop(): Promise<void> {
+    for (const t of this.timers) t.dispose();
+    this.timers = [];
+    await this.ticking?.catch(() => {});
+    await this.halt();
+  }
+
+  private async halt(): Promise<void> {
     for (const t of this.timers) t.dispose();
     this.timers = [];
     const d = this.daemon;

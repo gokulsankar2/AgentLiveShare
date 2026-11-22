@@ -140,3 +140,54 @@ describe("als daemon", () => {
     expect(await running).toBe(0);
   });
 });
+
+describe("als daemon --tier2", () => {
+  it("refuses to start without Anthropic credentials", async () => {
+    const { io, err } = fakeIo();
+    io.makeTier2 = () => {
+      throw new Error("no credentials");
+    };
+    expect(
+      await daemonCommand(
+        ["--repo", "acme/widgets", "--login", "alice", "--state-dir", join(root, "s"), "--tier2"],
+        io,
+      ),
+    ).toBe(2);
+    expect(err.join("")).toContain("--tier2 needs Anthropic credentials");
+  });
+
+  it("reports Tier-2 calls and cost on the metrics line", async () => {
+    const file = join(root, `${SID}.jsonl`);
+    await writeFile(
+      file,
+      `${JSON.stringify({ type: "user", sessionId: SID, cwd: "/work/widgets", gitBranch: "main", timestamp: new Date(T0).toISOString(), message: { role: "user", content: "Add refresh-token rotation to the auth middleware" } })}\n`,
+    );
+    const { io, err } = fakeIo({ ticks: 5 });
+    io.makeTier2 = () => ({
+      summarize: async () => ({
+        output: { intent: "Rotate tokens.", summary: "", decisions: [], blockers: [] },
+        inputTokens: 1000,
+        outputTokens: 100,
+      }),
+    });
+    expect(
+      await daemonCommand(
+        [
+          "--repo",
+          "acme/widgets",
+          "--login",
+          "alice",
+          "--state-dir",
+          join(root, "s"),
+          "--session",
+          file,
+          "--tier2",
+        ],
+        io,
+      ),
+    ).toBe(0);
+    expect(err.join("")).toMatch(
+      /tier-2 since start: 1 calls \(0 failed\), 1000 in \/ 100 out tokens, ~\$0\.0001/,
+    );
+  });
+});

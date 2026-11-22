@@ -1,7 +1,14 @@
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Daemon, defaultStateDir, GitHubTransport, type SyncTransport } from "@als/core";
+import {
+  anthropicSummarizer,
+  Daemon,
+  defaultStateDir,
+  GitHubTransport,
+  type SyncTransport,
+  type Tier2Summarizer,
+} from "@als/core";
 import { defaultIo, type Io, LOGIN_RE, resolveLogin, SAFE_GIT, SHA_RE } from "./distill.js";
 
 // `als daemon` — the Week-2 sync daemon (ARCHITECTURE.md §1.1, §3). Tails
@@ -27,10 +34,15 @@ Options:
   --projects-dir <dir>    Claude Code transcripts (default: ~/.claude/projects)
   --session <file.jsonl>  Track only this transcript (repeatable)
   --dry-run               Build cards and poll, but never push
+  --tier2                 Opt in to Tier-2 summaries by Claude Haiku (claude-haiku-5-5), using your own
+                          ANTHROPIC_API_KEY (or an 'ant auth login' profile). Redacted excerpts of your
+                          sessions are sent to the Anthropic API, at most once per 3 min per session.
   --tick <ms>             Loop interval (default 1000)
 `;
 
 export interface DaemonIo extends Io {
+  /** Build the Tier-2 summarizer (tests inject a fake). Throws when no credentials are configured. */
+  makeTier2?: () => Tier2Summarizer;
   makeTransport?: (opts: { owner: string; repo: string; token: string }) => SyncTransport;
   /** Stops the loop when aborted (SIGINT/SIGTERM in the real CLI). */
   signal?: AbortSignal;
@@ -55,6 +67,7 @@ function parse(argv: string[]) {
       "projects-dir": { type: "string" },
       session: { type: "string", multiple: true },
       "dry-run": { type: "boolean" },
+      tier2: { type: "boolean" },
       tick: { type: "string" },
     },
   });
@@ -119,6 +132,17 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     : new GitHubTransport({ owner, repo, token });
   const stateDir = values["state-dir"] ? resolve(values["state-dir"]) : defaultStateDir(repoId);
   const sessions = values.session?.map((f) => (isAbsolute(f) ? f : resolve(f)));
+  let tier2: Tier2Summarizer | undefined;
+  if (values.tier2) {
+    try {
+      tier2 = (io.makeTier2 ?? (() => anthropicSummarizer()))();
+    } catch {
+      io.stderr(
+        "als daemon: --tier2 needs Anthropic credentials: set ANTHROPIC_API_KEY or run 'ant auth login'\n",
+      );
+      return 2;
+    }
+  }
   const stamp = () => new Date(clock()).toISOString().slice(11, 19);
   const log = (m: string) => io.stderr(`[${stamp()}] ${m}\n`);
 
@@ -134,6 +158,7 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     ...(sessions ? { sessionFiles: sessions } : {}),
     head: headNow,
     ...(values["dry-run"] ? { dryRun: true } : {}),
+    ...(tier2 ? { tier2 } : {}),
     clock,
     log,
   });
@@ -160,6 +185,12 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
         `${h.write} writes (${h.conflict} conflicts), ${h.error} errors; ` +
         `~${billable} rate-limited requests by this daemon; GitHub limit ${rl.remaining}/${rl.limit} left for the token (shared with anything else using it)`,
     );
+    if (tier2) {
+      const t = daemon.tier2Metrics();
+      log(
+        `tier-2 since start: ${t.calls} calls (${t.failures} failed), ${t.inputTokens} in / ${t.outputTokens} out tokens, ~$${t.costUsd.toFixed(4)}`,
+      );
+    }
   };
   let nextMetricsAt = clock() + METRICS_EVERY_MS;
   let code = 0;

@@ -72,6 +72,16 @@
           "group": "navigation"
         }
       ]
+    },
+    "configuration": {
+      "title": "Agent Live Share",
+      "properties": {
+        "agentLiveShare.tier2.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Opt in to Tier-2 card summaries by Claude Haiku (`claude-haiku-5-5`), billed to your own Anthropic API key (`ANTHROPIC_API_KEY` in VS Code's environment, or an `ant auth login` profile). Redacted excerpts of your sessions are sent to the Anthropic API, at most once per 3 minutes per session. Takes effect when sync (re)starts."
+        }
+      }
     }
   },
   "scripts": {

@@ -527,3 +527,133 @@ describe("daemon: team config and GC (Week 4)", () => {
     await daemon.stop();
   });
 });
+
+describe("daemon: Tier 2 (opt-in Haiku summaries)", () => {
+  function withTier2(summarize: (input: unknown) => Promise<unknown>) {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      tier2: {
+        summarize: async (input: unknown) => {
+          calls.push(input);
+          return summarize(input) as never;
+        },
+      },
+    };
+  }
+
+  async function run(
+    tier2: { summarize: (input: never) => Promise<never> },
+    remote: MemoryRemote,
+    clock: { now: number },
+    file: string,
+  ) {
+    const logs: string[] = [];
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport: new MemoryTransport(remote),
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      clock: () => clock.now,
+      random: () => 0.5,
+      sleep: async () => {},
+      log: (m) => logs.push(m),
+      tier2,
+    });
+    await daemon.start();
+    return { daemon, logs };
+  }
+
+  it("publishes the Haiku summary (scrubbed) as a distillTier-2 card, and counts its cost", async () => {
+    const clock = { now: T0 };
+    const remote = new MemoryRemote(() => clock.now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const t = withTier2(async () => ({
+      output: {
+        intent: "Rotate refresh tokens in the auth middleware.",
+        summary: "Rotation written; ping ops@example.com about deploy.",
+        decisions: ["Sliding expiry"],
+        blockers: [],
+      },
+      inputTokens: 2000,
+      outputTokens: 200,
+    }));
+    const { daemon } = await run(t.tier2 as never, remote, clock, file);
+    await daemon.tick(); // first push (Tier 1) while Tier 2 runs in the background
+    await daemon.trackedSessions[0]?.tier2Settled();
+    for (let s = 1; s <= 20; s++) {
+      clock.now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    const card = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
+    expect(card.meta.distillTier).toBe(2);
+    expect(card.intent).toBe("Rotate refresh tokens in the auth middleware.");
+    expect(card.summary).toBe("Rotation written; ping [REDACTED:email] about deploy.");
+    expect(card.decisions).toEqual(["Sliding expiry"]);
+    expect(t.calls).toHaveLength(1); // nothing new to summarise since
+    expect(daemon.tier2Metrics()).toMatchObject({
+      calls: 1,
+      failures: 0,
+      inputTokens: 2000,
+      outputTokens: 200,
+    });
+    expect(daemon.tier2Metrics().costUsd).toBeCloseTo(0.0003);
+    await daemon.stop();
+  });
+
+  it("stays on Tier 1 when Haiku fails, and logs only the error class", async () => {
+    const clock = { now: T0 };
+    const remote = new MemoryRemote(() => clock.now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    class TimeoutLike extends Error {
+      override name = "APIConnectionTimeoutError";
+    }
+    const t = withTier2(async () => {
+      throw new TimeoutLike("secret session text should never be logged");
+    });
+    const { daemon, logs } = await run(t.tier2 as never, remote, clock, file);
+    await daemon.tick();
+    await daemon.trackedSessions[0]?.tier2Settled();
+    clock.now += 20_000;
+    await daemon.tick();
+    const card = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
+    expect(card.meta.distillTier).toBe(1);
+    expect(logs).toContain(
+      "tier-2: alice--aaaaaaaa failed (APIConnectionTimeoutError); keeping the previous summary or Tier 1",
+    );
+    expect(logs.join("\n")).not.toContain("secret session text");
+    expect(daemon.tier2Metrics()).toMatchObject({ calls: 1, failures: 1 });
+    await daemon.stop();
+  });
+
+  it("sends nothing to the API while the team config is invalid", async () => {
+    const clock = { now: T0 };
+    const remote = new MemoryRemote(() => clock.now);
+    remote.commit(".agents/config.json", JSON.stringify({ extraPatterns: ["(a+)+"] }));
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const t = withTier2(async () => ({
+      output: { intent: "", summary: "", decisions: [], blockers: [] },
+      inputTokens: 0,
+      outputTokens: 0,
+    }));
+    const { daemon } = await run(t.tier2 as never, remote, clock, file);
+    for (let s = 0; s < 5; s++) {
+      clock.now = T0 + s * 1000;
+      await daemon.tick();
+      // New prompt each time: Tier 2 would be due if it were allowed.
+      await appendFile(
+        file,
+        prompt(SID_A, s + 1, `Another substantive request number ${s} about billing`),
+      );
+    }
+    expect(t.calls).toHaveLength(0);
+    await daemon.stop();
+  });
+});
