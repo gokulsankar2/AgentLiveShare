@@ -25,6 +25,8 @@ export const FOLLOW_MS = 5_000;
 /** …and tries to take over the lock this often (a dead holder goes stale after 30s). */
 export const ELECTION_MS = 30_000;
 export const HEAD_REFRESH_MS = 30_000;
+/** How often the syncing window writes calls/hr (and Tier-2 cost) to the Output channel. */
+export const METRICS_LOG_MS = 10 * 60_000;
 
 export const ENABLED_KEY = "agentLiveShare.enabled";
 export const PAUSED_KEY = "agentLiveShare.paused";
@@ -249,6 +251,7 @@ export class Controller {
       this.daemon = daemon;
       this.host.log(`syncing ${this.repoRoot} → ${this.repo?.owner}/${this.repo?.repo}:agent-sync`);
       this.timers.push(this.host.every(TICK_MS, () => void this.tick()));
+      this.timers.push(this.host.every(METRICS_LOG_MS, () => this.logMetrics()));
       this.setMode({ kind: "running" });
       await this.tick();
       return;
@@ -313,6 +316,7 @@ export class Controller {
     for (const t of this.timers) t.dispose();
     this.timers = [];
     await this.ticking?.catch(() => {});
+    this.logMetrics(); // final totals for the session's log
     await this.halt();
   }
 
@@ -322,6 +326,11 @@ export class Controller {
     const d = this.daemon;
     this.daemon = undefined;
     if (d) await d.stop();
+  }
+
+  /** Write the daemon's calls/hr (and Tier-2 cost) lines to the log, when this window is the one syncing. */
+  private logMetrics(): void {
+    for (const line of this.daemon?.metricsLines() ?? []) this.host.log(line);
   }
 
   callsPerHour() {

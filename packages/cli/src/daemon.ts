@@ -176,21 +176,7 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
 
   const sleep = io.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const metrics = () => {
-    const h = daemon.callsPerHour();
-    const rl = daemon.metered.rateLimit();
-    // A poll that finds a change costs 2 requests on GitHub (ref + tree); 304s are free.
-    const billable = (h.poll - h.poll304) * 2 + h.blob + h.write;
-    log(
-      `calls in the last hour: ${h.poll} polls (${h.poll304} free 304s), ${h.blob} blobs, ` +
-        `${h.write} writes (${h.conflict} conflicts), ${h.error} errors; ` +
-        `~${billable} rate-limited requests by this daemon; GitHub limit ${rl.remaining}/${rl.limit} left for the token (shared with anything else using it)`,
-    );
-    if (tier2) {
-      const t = daemon.tier2Metrics();
-      log(
-        `tier-2 since start: ${t.calls} calls (${t.failures} failed), ${t.inputTokens} in / ${t.outputTokens} out tokens, ~$${t.costUsd.toFixed(4)}`,
-      );
-    }
+    for (const line of daemon.metricsLines()) log(line);
   };
   let nextMetricsAt = clock() + METRICS_EVERY_MS;
   let code = 0;

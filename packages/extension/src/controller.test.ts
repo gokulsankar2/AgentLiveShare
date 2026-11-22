@@ -15,6 +15,7 @@ import {
   ENABLED_KEY,
   type GitHubAccount,
   type Host,
+  METRICS_LOG_MS,
   PAUSED_KEY,
   TICK_MS,
 } from "./controller.js";
@@ -303,5 +304,43 @@ describe("extension: pause and lock election", () => {
       timeout: 5_000,
     });
     await b.stop();
+  });
+});
+
+describe("extension: calls/hr in the Output channel", () => {
+  it("logs the daemon's metrics every 10 minutes while syncing, and once more on stop", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const f = fakeHost({ remote, account: ALICE, now: () => now });
+    f.workspaceState.set(ENABLED_KEY, true);
+    const c = new Controller(f.host);
+    await c.init();
+    expect(f.logs.some((l) => l.startsWith("calls in the last hour:"))).toBe(false);
+    now += METRICS_LOG_MS;
+    await f.fire(METRICS_LOG_MS);
+    const line = f.logs.find((l) => l.startsWith("calls in the last hour:"));
+    expect(line).toMatch(
+      /^calls in the last hour: \d+ polls \(\d+ free 304s\), \d+ blobs, \d+ writes \(\d+ conflicts\), \d+ deletes, \d+ errors; ~\d+ rate-limited requests by this daemon/,
+    );
+    const before = f.logs.filter((l) => l.startsWith("calls in the last hour:")).length;
+    await c.stop();
+    expect(f.logs.filter((l) => l.startsWith("calls in the last hour:")).length).toBe(before + 1);
+    expect(f.logs.join("\n")).not.toContain(ALICE.token);
+  });
+
+  it("a follower window logs nothing (the leader does)", async () => {
+    const remote = new MemoryRemote(() => T0);
+    const leader = fakeHost({ remote, account: ALICE, now: () => T0 });
+    leader.workspaceState.set(ENABLED_KEY, true);
+    const a = new Controller(leader.host);
+    await a.init();
+    const follower = fakeHost({ remote, account: ALICE, now: () => T0 });
+    follower.workspaceState.set(ENABLED_KEY, true);
+    const b = new Controller(follower.host);
+    await b.init();
+    await follower.fire(METRICS_LOG_MS);
+    await b.stop();
+    expect(follower.logs.some((l) => l.startsWith("calls in the last hour:"))).toBe(false);
+    await a.stop();
   });
 });

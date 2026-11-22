@@ -507,6 +507,30 @@ export class Daemon {
     }
   }
 
+  /**
+   * The rate-budget and cost lines both the CLI and the extension log (the
+   * "metrics show calls/hr" deliverable). A poll that finds a change costs 2
+   * GitHub requests (ref + tree); 304s are free. The remaining-limit figure is
+   * the token's, which other tools may share.
+   */
+  metricsLines(): string[] {
+    const h = this.callsPerHour();
+    const rl = this.metered.rateLimit();
+    const billable = (h.poll - h.poll304) * 2 + h.blob + h.write + h.delete;
+    const lines = [
+      `calls in the last hour: ${h.poll} polls (${h.poll304} free 304s), ${h.blob} blobs, ` +
+        `${h.write} writes (${h.conflict} conflicts), ${h.delete} deletes, ${h.error} errors; ` +
+        `~${billable} rate-limited requests by this daemon; GitHub limit ${rl.remaining}/${rl.limit} left for the token (shared with anything else using it)`,
+    ];
+    if (this.opts.tier2) {
+      const t = this.tier2Metrics();
+      lines.push(
+        `tier-2 since start: ${t.calls} calls (${t.failures} failed), ${t.inputTokens} in / ${t.outputTokens} out tokens, ~$${t.costUsd.toFixed(4)}`,
+      );
+    }
+    return lines;
+  }
+
   /** Tier-2 calls since start, with token totals and cost at Haiku list prices. */
   tier2Metrics() {
     const s = this.tier2Stats;

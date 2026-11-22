@@ -110,7 +110,7 @@ For the metrics table, one person runs this at the end of the dogfood to record 
 for p in $(gh api "repos/<owner>/<repo>/git/trees/agent-sync?recursive=1" --jq '.tree[] | select(.path|test("^\\.agents/sessions/.*\\.json$")) | .path'); do gh api "repos/<owner>/<repo>/contents/$p?ref=agent-sync" --jq .content | base64 -d | wc -c; done
 ```
 
-Calls per hour aren't in the extension's log yet. Until they are, one participant can run `als daemon` from a terminal instead of the extension for an afternoon (see the README), since it logs calls/hr every minute.
+Calls per hour come from the same Output log: the window doing the syncing writes a `calls in the last hour: …` line every 10 minutes and once more when it stops, plus a `tier-2 since start: …` cost line if Tier 2 is on.
 
 ## Recording the demo GIF
 
