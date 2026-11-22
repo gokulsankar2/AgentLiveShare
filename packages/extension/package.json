@@ -1,0 +1,85 @@
+{
+  "name": "agent-live-share",
+  "displayName": "Agent Live Share",
+  "description": "See what teammates' coding agents are working on, synced through your repo's agent-sync branch.",
+  "version": "0.1.0",
+  "publisher": "agent-live-share",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentLiveShare.previewCard",
+        "title": "Preview Card",
+        "category": "Agent Live Share"
+      },
+      {
+        "command": "agentLiveShare.disableSync",
+        "title": "Disable Sync for This Workspace",
+        "category": "Agent Live Share"
+      },
+      {
+        "command": "agentLiveShare.pause",
+        "title": "Pause Sync",
+        "category": "Agent Live Share"
+      },
+      {
+        "command": "agentLiveShare.resume",
+        "title": "Resume Sync",
+        "category": "Agent Live Share"
+      },
+      {
+        "command": "agentLiveShare.setupMcp",
+        "title": "Set up MCP for Claude Code",
+        "category": "Agent Live Share"
+      },
+      {
+        "command": "agentLiveShare.refresh",
+        "title": "Refresh Teammates",
+        "category": "Agent Live Share",
+        "icon": "$(refresh)"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "agentLiveShare.teammates",
+          "name": "Teammates"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "agentLiveShare.refresh",
+          "when": "view == agentLiveShare.teammates",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "test": "vitest run",
+    "package": "node esbuild.mjs && pnpm dlx @vscode/vsce@4.1.0 package --no-dependencies --allow-missing-repository --skip-license -o agent-live-share.vsix"
+  },
+  "dependencies": {
+    "@als/core": "workspace:*",
+    "@als/mcp-server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.95.0",
+    "esbuild": "0.28.2"
+  }
+}

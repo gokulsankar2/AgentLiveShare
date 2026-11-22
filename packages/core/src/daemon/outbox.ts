@@ -22,6 +22,8 @@ export const MAX_CLAIMS = 5;
 export const MAX_NOTES = 3;
 export const MAX_CLAIM_TTL_MINUTES = 120;
 
+let writeSeq = 0;
+
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 /** A claim glob: repo-relative, no `..` segments, nothing that escapes the repo. */
@@ -114,8 +116,11 @@ export function applyEntry(overlay: Overlay, entry: OutboxEntry, now: number): O
 export async function writeOutboxEntry(stateDir: string, entry: OutboxEntry): Promise<string> {
   const dir = join(stateDir, OUTBOX_DIR);
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  // Sortable name: entries apply in the order they were written.
-  const name = `${Date.now().toString().padStart(15, "0")}-${randomBytes(4).toString("hex")}.json`;
+  // Sortable name: entries apply in the order they were written. The
+  // per-process sequence keeps two writes in the same millisecond in order
+  // (a claim immediately followed by a release must not apply reversed).
+  const seq = (writeSeq++).toString().padStart(9, "0");
+  const name = `${Date.now().toString().padStart(15, "0")}-${seq}-${randomBytes(4).toString("hex")}.json`;
   const path = join(dir, name);
   await writeJsonAtomic(path, OutboxEntry.parse(entry));
   return path;

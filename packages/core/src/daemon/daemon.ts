@@ -294,6 +294,34 @@ export class Daemon {
     this.log(`dry run, would push ${s.agentId}: ${text}`);
   }
 
+  /**
+   * The exact cards this daemon would push right now, without pushing:
+   * "Preview what will be pushed" (§2.3), the consent step before sync is
+   * enabled. Each card has been through the full pipeline (redaction,
+   * Budgeter, egress gate); a blocked card comes back with its reason.
+   */
+  async previewCards(): Promise<
+    { agentId: string; transcript: string; json?: string; reason?: string }[]
+  > {
+    await this.scan();
+    const out: { agentId: string; transcript: string; json?: string; reason?: string }[] = [];
+    for (const s of this.sessions.values()) {
+      try {
+        await s.update();
+      } catch {
+        continue;
+      }
+      if (s.inRepo !== true) continue;
+      const r = s.render(s.publisher.seq, new Date(this.clock()));
+      out.push({
+        agentId: s.agentId,
+        transcript: s.file,
+        ...(r.ok ? { json: r.json } : { reason: r.reason }),
+      });
+    }
+    return out;
+  }
+
   buildView(): ViewFile {
     const serverNow = this.poller.serverNow();
     const agents: ViewFile["agents"] = {};

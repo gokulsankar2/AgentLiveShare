@@ -108,6 +108,16 @@ describe("outbox: files", () => {
     expect(read.map((r) => r.entry.op)).toEqual(["claim", "note"]);
   });
 
+  it("keeps many writes in the same millisecond in order", async () => {
+    for (let i = 0; i < 30; i++) {
+      await writeOutboxEntry(root, { ...base, op: "note", text: `n${i}`, to: "*" });
+    }
+    const { entries } = await readOutbox(root);
+    expect(entries.map((e) => (e.entry.op === "note" ? e.entry.text : ""))).toEqual(
+      Array.from({ length: 30 }, (_, i) => `n${i}`),
+    );
+  });
+
   it("refuses to write an invalid entry", async () => {
     await expect(
       writeOutboxEntry(root, { ...base, op: "claim", globs: ["/etc/passwd"], ttlMinutes: 60 }),
