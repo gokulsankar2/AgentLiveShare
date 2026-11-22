@@ -1,13 +1,19 @@
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AgentCard, claudeProjectSlug } from "@als/core";
+import {
+  type AgentCard,
+  claudeProjectSlug,
+  isSafeBranchName,
+  normalizeRepoPath,
+  teammateData,
+  UNTRUSTED_PREFACE,
+} from "@als/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { currentSid8 } from "./identity.js";
 import { createServer } from "./server.js";
-import { isSafeBranchName, normalizeRepoPath, teammateData, UNTRUSTED_PREFACE } from "./tools.js";
 
 // docs/ARCHITECTURE.md §2.5 and the Week-3 deliverable: driven through a
 // real MCP client over the SDK's in-memory transport.

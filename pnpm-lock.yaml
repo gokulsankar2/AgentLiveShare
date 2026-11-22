@@ -206,6 +206,9 @@ importers:
 
   packages/extension:
     dependencies:
+      '@als/cli':
+        specifier: workspace:*
+        version: link:../cli
       '@als/core':
         specifier: workspace:*
         version: link:../core

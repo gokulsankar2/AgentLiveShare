@@ -17,6 +17,16 @@ await build({
   format: "cjs",
   external: ["vscode"],
 });
+// The CLI, for the Claude Code hooks (`als status --brief`, `als check`).
+await build({
+  ...common,
+  entryPoints: ["../cli/src/index.ts"],
+  outfile: "dist/als.js",
+  format: "esm",
+  banner: {
+    js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
+  },
+});
 await build({
   ...common,
   entryPoints: ["../mcp-server/src/index.ts"],

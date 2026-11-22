@@ -1,8 +1,10 @@
 import { posix } from "node:path";
-import { claimsOn, emptyView, MORE_MARKER, mergeCard } from "@als/core";
+import { MORE_MARKER } from "../distill/card.js";
+import { claimsOn, emptyView, mergeCard } from "../sync/merge.js";
 import type { AgentView, LoadedView } from "./view.js";
 
-// The read-only als-mcp tools — docs/ARCHITECTURE.md §2.5. Pure functions
+// The read-only team views behind the als-mcp tools and the Claude Code
+// hooks — docs/ARCHITECTURE.md §2.5. Shared so both frame teammate data identically. Pure functions
 // from (view, now, self) to a tool result, so they're testable without a
 // server. Every result that carries teammate text goes through
 // teammateData(): a fenced `teammate_data` block behind the untrusted-data
@@ -35,6 +37,11 @@ export interface ToolContext {
 export interface ToolResult {
   text: string;
   isError?: boolean;
+  /**
+   * How many things are worth a teammate's attention (agents listed, or paths
+   * with a teammate on them), so callers like the hooks can stay silent at 0.
+   */
+  matches?: number;
 }
 
 function header(ctx: ToolContext, summary: string): string {
@@ -90,7 +97,10 @@ export function teamStatus(ctx: ToolContext, includeIdle = false): ToolResult {
         ? "No teammate agents are active in this repo."
         : "No teammate agents are active in this repo (pass includeIdle to include idle ones)."
       : staleSummary(n, rows.filter((r) => r.stale).length, includeIdle);
-  return { text: n ? `${header(ctx, summary)}\n${teammateData(rows)}` : header(ctx, summary) };
+  return {
+    text: n ? `${header(ctx, summary)}\n${teammateData(rows)}` : header(ctx, summary),
+    matches: n,
+  };
 }
 
 /**
@@ -202,8 +212,13 @@ export function checkConflicts(ctx: ToolContext, paths: readonly string[]): Tool
   const summary = hits.length
     ? `Possible conflicts on ${hits.length} of ${paths.length} path${paths.length === 1 ? "" : "s"}. Advisory only: coordinate before editing.`
     : `No teammate is editing or has claimed ${paths.length === 1 ? "that path" : "those paths"}.`;
+  // A path counts when a teammate is on it, or someone else holds the winning claim.
+  const teammateHits = results.filter(
+    (r) => "agents" in r && (r.agents.length > 0 || (r.winningClaim && !r.winningClaim.isYou)),
+  ).length;
   return {
     text: hits.length ? `${header(ctx, summary)}\n${teammateData(results)}` : header(ctx, summary),
+    matches: teammateHits,
   };
 }
 

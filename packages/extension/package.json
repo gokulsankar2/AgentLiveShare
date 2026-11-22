@@ -45,6 +45,11 @@
         "category": "Agent Live Share"
       },
       {
+        "command": "agentLiveShare.setupHooks",
+        "title": "Set up Hooks for Claude Code",
+        "category": "Agent Live Share"
+      },
+      {
         "command": "agentLiveShare.refresh",
         "title": "Refresh Teammates",
         "category": "Agent Live Share",
@@ -75,6 +80,7 @@
     "package": "node esbuild.mjs && pnpm dlx @vscode/vsce@4.1.0 package --no-dependencies --allow-missing-repository --skip-license -o agent-live-share.vsix"
   },
   "dependencies": {
+    "@als/cli": "workspace:*",
     "@als/core": "workspace:*",
     "@als/mcp-server": "workspace:*"
   },

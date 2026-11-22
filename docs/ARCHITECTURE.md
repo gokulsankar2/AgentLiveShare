@@ -435,6 +435,14 @@ Log these as metrics.
 - `SessionStart` → `als status --brief` injects the team summary
 - `PreToolUse` on `Edit|Write` → `als check <path>` prints a warning if a teammate is editing or has claimed that path
 
+**Week-4 implementation notes (hooks):**
+- *Where (decided in Week 4):* the hooks go into `.claude/settings.local.json` (per user, not shared), not the committed `.claude/settings.json`. The CLI isn't published, so its path only exists on one machine. `als hooks install --repo <owner/name>` writes them (pointing at the CLI's `dist/index.js`), and so does the extension's **Set up Hooks for Claude Code** (pointing at its bundled `dist/als.js`). Installing merges: every other setting and hook is left as it was, our entries are recognised by an `--als-hook` marker and replaced on re-install, `als hooks uninstall` removes only them, and a settings file that isn't valid JSON is refused rather than overwritten. Both warn when `.claude/settings.local.json` isn't gitignored.
+- *SessionStart* (matcher `startup|resume|clear|compact`, timeout 15 s) → `als status --brief`: the active teammates in the same framed `teammate_data` block as `get_team_status`, as `hookSpecificOutput.additionalContext`. It excludes this session (by stdin `session_id`) and stays silent when there's no view or no live teammate. Past 8,000 chars it falls back to a count, so the framed block is never cut.
+- *PreToolUse* (matcher `Edit|Write|MultiEdit|NotebookEdit`, timeout 10 s) → `als check`: reads `tool_input.file_path` (or `notebook_path`) from stdin, and when a teammate is editing, recently modified, or holds the winning claim on that file, returns a framed heads-up as `additionalContext`. **It never sets `permissionDecision`**: per the docs `"allow"` skips the user's permission prompt, and a conflict warning must never approve an edit. Claude Code 2.1.312's output schema has `permissionDecision` and `additionalContext` as independent optional fields, so the edit goes through the normal permission flow. Your own claims don't trigger it.
+- *Failure:* in hook mode both commands always exit 0 and print nothing on any problem (no view, bad stdin, git missing). A hook must never break session start or block an edit. Run by hand (no hook stdin), they print the human-readable team summary or conflict check.
+- The read-only views (`loadView`, `teamStatus`, `checkConflicts`, framing) moved from `mcp-server` to `core/src/teamview`, so the hooks and als-mcp produce identical framed text. Measured: ~75–100 ms per hook run, Node startup included.
+- *Not yet verified:* that Claude Code shows the PreToolUse `additionalContext` to the model when no `permissionDecision` is set (the schema allows it). The Week-4 dogfood run should confirm it.
+
 ---
 
 ## 3. Implementation Plan (4 weeks)

@@ -1,5 +1,5 @@
+import type { ToolContext, ToolResult } from "@als/core";
 import { isValidClaimGlob, MAX_CLAIMS, type OutboxEntry } from "@als/core";
-import type { ToolContext, ToolResult } from "./tools.js";
 
 // The als-mcp tools that change your own card — docs/ARCHITECTURE.md §2.5.
 // They never push: each drops one entry in the daemon's outbox, and the

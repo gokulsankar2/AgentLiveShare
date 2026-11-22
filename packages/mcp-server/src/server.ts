@@ -1,17 +1,18 @@
 import { join } from "node:path";
-import { MAX_CLAIM_TTL_MINUTES, writeOutboxEntry } from "@als/core";
+import {
+  checkConflicts,
+  handoffContext,
+  loadView,
+  MAX_CLAIM_TTL_MINUTES,
+  type ToolResult,
+  teammateStatus,
+  teamStatus,
+  writeOutboxEntry,
+} from "@als/core";
 import { completable } from "@modelcontextprotocol/sdk/server/completable.js";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { currentSid8, type IdentityDeps, selfAgentId } from "./identity.js";
-import {
-  checkConflicts,
-  handoffContext,
-  type ToolResult,
-  teammateStatus,
-  teamStatus,
-} from "./tools.js";
-import { loadView } from "./view.js";
 import { claimPaths, postNote, releasePaths, type WriteContext } from "./writes.js";
 
 // als-mcp — docs/ARCHITECTURE.md §2.5. A stdio MCP server, one per Claude

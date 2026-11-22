@@ -2,15 +2,25 @@
 import { MAX_CARD_BYTES } from "@als/core";
 import { DAEMON_USAGE, daemonCommand } from "./daemon.js";
 import { DISTILL_USAGE, defaultIo, distillCommand } from "./distill.js";
+import {
+  CHECK_USAGE,
+  checkCommand,
+  HOOKS_USAGE,
+  hooksCommand,
+  STATUS_USAGE,
+  statusCommand,
+} from "./hooks.js";
 
 const USAGE = `Usage: als <command> [args]
 
 Commands:
   distill <transcript.jsonl>   Print the redacted card for a Claude Code transcript (≤${MAX_CARD_BYTES} bytes)
   daemon --repo <owner/name>   Sync this repo's sessions with teammates via the agent-sync branch
-  check <path>                 (Week 4, not implemented yet) Warn if a teammate's agent is editing or has claimed <path>
+  status --repo <owner/name>   What teammates' agents are doing (SessionStart hook with --brief)
+  check <path> --repo <o/n>    Warn if a teammate's agent is editing or has claimed <path> (PreToolUse hook)
+  hooks install --repo <o/n>   Add the status/check hooks to .claude/settings.local.json
 
-Run "als distill --help" or "als daemon --help" for options.
+Run "als <command> --help" for options.
 `;
 
 async function main(argv: string[]): Promise<number> {
@@ -31,15 +41,24 @@ async function main(argv: string[]): Promise<number> {
       for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => controller.abort());
       return daemonCommand(rest, { ...defaultIo, signal: controller.signal });
     }
-    case "check":
-      if (!rest[0]) {
-        process.stderr.write(USAGE);
-        return 2;
+    case "status":
+      if (rest.includes("-h") || rest.includes("--help")) {
+        process.stdout.write(STATUS_USAGE);
+        return 0;
       }
-      process.stderr.write(
-        "als check: not implemented yet (planned for Week 4; use the check_conflicts MCP tool meanwhile)\n",
-      );
-      return 1;
+      return statusCommand(rest);
+    case "check":
+      if (rest.includes("-h") || rest.includes("--help")) {
+        process.stdout.write(CHECK_USAGE);
+        return 0;
+      }
+      return checkCommand(rest);
+    case "hooks":
+      if (rest.includes("-h") || rest.includes("--help")) {
+        process.stdout.write(HOOKS_USAGE);
+        return 0;
+      }
+      return hooksCommand(rest);
     case undefined:
     case "-h":
     case "--help":

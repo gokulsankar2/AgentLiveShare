@@ -1,0 +1,236 @@
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import {
+  alsHookCommands,
+  checkConflicts,
+  defaultStateDir,
+  HOOK_MARKER,
+  type HookInput,
+  hookOutput,
+  installHooks,
+  loadView,
+  parseHookInput,
+  preToolUseContext,
+  sessionStartContext,
+  teamStatus,
+  uninstallHooks,
+} from "@als/core";
+import { defaultIo, type Io, SAFE_GIT } from "./distill.js";
+
+// `als status`, `als check` and `als hooks` — docs/ARCHITECTURE.md §2.5
+// "Making it live" (Week 4). The first two run as Claude Code hooks (JSON on
+// stdin, `hookSpecificOutput` on stdout) or by hand in a terminal.
+// In hook mode they never fail the session: any problem means print nothing
+// and exit 0.
+
+export interface HookIo extends Io {
+  /** All of stdin, or undefined when it's a terminal. */
+  stdin: () => Promise<string | undefined>;
+  clock?: () => number;
+}
+
+const MAX_STDIN = 1024 * 1024;
+
+export const hookIo: HookIo = {
+  ...defaultIo,
+  stdin: async () => {
+    if (process.stdin.isTTY) return undefined;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of process.stdin) {
+      size += (chunk as Buffer).length;
+      if (size > MAX_STDIN) return undefined;
+      chunks.push(chunk as Buffer);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  },
+};
+
+const REPO_RE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
+const common = {
+  repo: { type: "string" },
+  "state-dir": { type: "string" },
+  [HOOK_MARKER.slice(2)]: { type: "boolean" },
+} as const;
+
+function stateDirFrom(values: {
+  repo?: string | undefined;
+  "state-dir"?: string | undefined;
+}): string | undefined {
+  if (values["state-dir"]) return resolve(values["state-dir"]);
+  if (values.repo && REPO_RE.test(values.repo))
+    return defaultStateDir(`github.com/${values.repo}`.toLowerCase());
+  return undefined;
+}
+
+async function readHookInput(io: HookIo): Promise<HookInput | undefined> {
+  const raw = await io.stdin();
+  return raw ? parseHookInput(raw) : undefined;
+}
+
+function repoRootFor(io: HookIo, cwd: string | undefined): string {
+  const start = cwd ?? io.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+  return io.exec("git", [...SAFE_GIT, "rev-parse", "--show-toplevel"], start) ?? start;
+}
+
+export const STATUS_USAGE =
+  "Usage: als status [--brief] (--repo <owner/name> | --state-dir <dir>)\n";
+export const CHECK_USAGE = "Usage: als check [<path>] (--repo <owner/name> | --state-dir <dir>)\n";
+
+/** `als status --brief`: the SessionStart hook (or a team summary in a terminal). */
+export async function statusCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
+  let values: Record<string, unknown>;
+  try {
+    values = parseArgs({
+      args: argv,
+      strict: true,
+      options: { ...common, brief: { type: "boolean" } },
+    }).values;
+  } catch {
+    io.stderr(STATUS_USAGE);
+    return 2;
+  }
+  const stateDir = stateDirFrom(values as never);
+  const clock = io.clock ?? Date.now;
+  const input = await readHookInput(io);
+  if (input?.hook_event_name || values[HOOK_MARKER.slice(2)]) {
+    try {
+      if (!stateDir || !input) return 0;
+      const ctx = await sessionStartContext({ stateDir, input, now: clock() });
+      if (ctx) io.stdout(`${hookOutput("SessionStart", ctx)}\n`);
+    } catch {
+      // a hook must never break session start
+    }
+    return 0;
+  }
+  if (!stateDir) {
+    io.stderr(STATUS_USAGE);
+    return 2;
+  }
+  const view = await loadView(join(stateDir, "view.json"), clock());
+  const r = teamStatus(
+    { view, self: undefined, now: clock(), repoRoot: process.cwd() },
+    !values.brief,
+  );
+  (r.isError ? io.stderr : io.stdout)(`${r.text}\n`);
+  return r.isError ? 1 : 0;
+}
+
+/** `als check`: the PreToolUse hook on edits (or a conflict check in a terminal). */
+export async function checkCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: true,
+      options: { ...common },
+    });
+  } catch {
+    io.stderr(CHECK_USAGE);
+    return 2;
+  }
+  const { values, positionals } = parsed;
+  const stateDir = stateDirFrom(values as never);
+  const clock = io.clock ?? Date.now;
+  const input = await readHookInput(io);
+  if (input?.hook_event_name || values[HOOK_MARKER.slice(2)]) {
+    try {
+      if (!stateDir || !input) return 0;
+      const repoRoot = repoRootFor(io, input.cwd);
+      const ctx = await preToolUseContext({ stateDir, input, repoRoot, now: clock() });
+      if (ctx) io.stdout(`${hookOutput("PreToolUse", ctx)}\n`);
+    } catch {
+      // a hook must never block or break an edit
+    }
+    return 0;
+  }
+  const path = positionals[0];
+  if (!stateDir || !path || positionals.length > 1) {
+    io.stderr(CHECK_USAGE);
+    return 2;
+  }
+  const repoRoot = repoRootFor(io, process.cwd());
+  const view = await loadView(join(stateDir, "view.json"), clock());
+  const r = checkConflicts({ view, self: undefined, now: clock(), repoRoot }, [resolve(path)]);
+  (r.isError ? io.stderr : io.stdout)(`${r.text}\n`);
+  return r.isError ? 1 : 0;
+}
+
+/** The node-runnable CLI entry: dist/index.js, also when running from src via tsx. */
+export function alsScriptPath(): string {
+  const here = fileURLToPath(import.meta.url);
+  return here.endsWith(".ts")
+    ? join(dirname(here), "..", "dist", "index.js")
+    : join(dirname(here), "index.js");
+}
+
+export const HOOKS_USAGE = `Usage: als hooks install --repo <owner/name> [--repo-root <dir>] [--script <als.js>]
+       als hooks uninstall [--repo-root <dir>]
+
+Installs the Agent Live Share Claude Code hooks into <repo-root>/.claude/settings.local.json
+(per user, not shared): SessionStart → als status --brief, PreToolUse on edits → als check.
+`;
+
+/** `als hooks install|uninstall`. */
+export async function hooksCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
+  const [sub, ...rest] = argv;
+  let values: Record<string, string | boolean | undefined>;
+  try {
+    values = parseArgs({
+      args: rest,
+      strict: true,
+      options: {
+        repo: { type: "string" },
+        "repo-root": { type: "string" },
+        script: { type: "string" },
+      },
+    }).values;
+  } catch {
+    io.stderr(HOOKS_USAGE);
+    return 2;
+  }
+  const repoRoot =
+    typeof values["repo-root"] === "string"
+      ? resolve(values["repo-root"])
+      : repoRootFor(io, process.cwd());
+  try {
+    if (sub === "uninstall") {
+      const path = await uninstallHooks(repoRoot);
+      io.stderr(path ? `als hooks: removed from ${path}\n` : "als hooks: nothing to remove\n");
+      return 0;
+    }
+    if (sub !== "install" || typeof values.repo !== "string" || !REPO_RE.test(values.repo)) {
+      io.stderr(HOOKS_USAGE);
+      return 2;
+    }
+    const script = typeof values.script === "string" ? resolve(values.script) : alsScriptPath();
+    if (!existsSync(script)) {
+      io.stderr(`als hooks: ${script} doesn't exist; build the CLI first (pnpm typecheck)\n`);
+      return 1;
+    }
+    const path = await installHooks(repoRoot, alsHookCommands(script, values.repo));
+    io.stderr(
+      `als hooks: installed in ${path}. They apply to Claude Code sessions started from now on.\n`,
+    );
+    const ignored = io.exec(
+      "git",
+      [...SAFE_GIT, "check-ignore", ".claude/settings.local.json"],
+      repoRoot,
+    );
+    if (!ignored) {
+      io.stderr(
+        "als hooks: warning: .claude/settings.local.json isn't gitignored in this repo; it holds a path only valid on your machine, so don't commit it.\n",
+      );
+    }
+    return 0;
+  } catch (err) {
+    io.stderr(
+      `als hooks: ${err instanceof Error && err.name === "HooksSettingsError" ? err.message : "failed"}\n`,
+    );
+    return 1;
+  }
+}

@@ -2,7 +2,13 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { defaultStateDir, GitHubTransport, type ViewFile } from "@als/core";
+import {
+  alsHookCommands,
+  defaultStateDir,
+  GitHubTransport,
+  installHooks,
+  type ViewFile,
+} from "@als/core";
 import * as vscode from "vscode";
 import { Controller, type Host } from "./controller.js";
 import { type Exec, setupMcp } from "./mcp-setup.js";
@@ -167,6 +173,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await controller.resume();
     }),
     vscode.commands.registerCommand("agentLiveShare.refresh", () => controller.refresh()),
+    vscode.commands.registerCommand("agentLiveShare.setupHooks", async () => {
+      if (!controller.repo || !controller.repoRoot) {
+        void vscode.window.showWarningMessage("Agent Live Share: open a GitHub repository first.");
+        return;
+      }
+      try {
+        const cmds = alsHookCommands(context.asAbsolutePath(join("dist", "als.js")), repoName());
+        const path = await installHooks(controller.repoRoot, cmds);
+        const ignored = await host.git(
+          ["check-ignore", ".claude/settings.local.json"],
+          controller.repoRoot,
+        );
+        void vscode.window.showInformationMessage(
+          `Agent Live Share: hooks added to ${path}. New Claude Code sessions get a teammate summary at start and a heads-up before editing a file a teammate is on.` +
+            (ignored
+              ? ""
+              : " Note: that file isn't gitignored here; don't commit it (the path only exists on your machine)."),
+        );
+      } catch (err) {
+        void vscode.window.showErrorMessage(
+          `Agent Live Share: couldn't set up hooks (${err instanceof Error ? err.message : "error"}).`,
+        );
+      }
+    }),
     vscode.commands.registerCommand("agentLiveShare.setupMcp", async () => {
       if (!controller.repo || !controller.repoRoot) {
         void vscode.window.showWarningMessage("Agent Live Share: open a GitHub repository first.");

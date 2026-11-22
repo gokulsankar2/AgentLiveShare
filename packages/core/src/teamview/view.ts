@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { AgentCard, ageSeconds, isStale } from "@als/core";
+import { AgentCard } from "../schema.js";
+import { ageSeconds, isStale } from "../sync/merge.js";
 
 // Reads the daemon's view.json (docs/ARCHITECTURE.md §1.3). als-mcp never
 // talks to GitHub: the daemon is the only process that syncs (§1.1 #3).
