@@ -8,7 +8,7 @@ import {
   MemoryTransport,
   type ViewFile,
 } from "@als/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   Controller,
   ELECTION_MS,
@@ -294,9 +294,13 @@ describe("extension: pause and lock election", () => {
     await a.stop();
     now += ELECTION_MS;
     await second.fire(ELECTION_MS);
-    expect(b.mode).toEqual({ kind: "running" });
+    // The takeover runs from a timer callback; wait for it rather than for a
+    // fixed number of event-loop turns (CI's slower runner exposed that race).
+    await vi.waitFor(() => expect(b.mode).toEqual({ kind: "running" }), { timeout: 5_000 });
     await second.fire(TICK_MS);
-    expect(b.view?.ownAgentIds).toEqual(["alice--aaaaaaaa"]);
+    await vi.waitFor(() => expect(b.view?.ownAgentIds).toEqual(["alice--aaaaaaaa"]), {
+      timeout: 5_000,
+    });
     await b.stop();
   });
 });
