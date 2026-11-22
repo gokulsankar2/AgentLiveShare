@@ -464,7 +464,16 @@ Log these as metrics.
 - *PreToolUse* (matcher `Edit|Write|MultiEdit|NotebookEdit`, timeout 10 s) → `als check`: reads `tool_input.file_path` (or `notebook_path`) from stdin, and when a teammate is editing, recently modified, or holds the winning claim on that file, returns a framed heads-up as `additionalContext`. **It never sets `permissionDecision`**: per the docs `"allow"` skips the user's permission prompt, and a conflict warning must never approve an edit. Claude Code 2.1.312's output schema has `permissionDecision` and `additionalContext` as independent optional fields, so the edit goes through the normal permission flow. Your own claims don't trigger it.
 - *Failure:* in hook mode both commands always exit 0 and print nothing on any problem (no view, bad stdin, git missing). A hook must never break session start or block an edit. Run by hand (no hook stdin), they print the human-readable team summary or conflict check.
 - The read-only views (`loadView`, `teamStatus`, `checkConflicts`, framing) moved from `mcp-server` to `core/src/teamview`, so the hooks and als-mcp produce identical framed text. Measured: ~75–100 ms per hook run, Node startup included.
-- *Not yet verified:* that Claude Code shows the PreToolUse `additionalContext` to the model when no `permissionDecision` is set (the schema allows it). The Week-4 dogfood run should confirm it.
+- **Week-4 live check (2026-11-22, throwaway repo):** a new Claude Code session with the hooks installed, plus `als daemon --tier2` as teammate `als-carol`. ✅ All six checks passed.
+  - SessionStart: the framed team summary was in the session's context at start, with stale cards called stale.
+  - PreToolUse: writing a file carol was editing delivered the heads-up to the model next to the tool result, and **the write wasn't blocked**. Run by hand, the hook printed `additionalContext` and no `permissionDecision`. This confirms that Claude Code shows `additionalContext` without a decision. A control write to a free file got nothing.
+  - Tier 2: a real `claude-haiku-5-5` call put a `distillTier: 2` card on the branch about 20 s after carol started, for 623 tokens in and 146 out (~$0.0001). No code, URLs or secrets in it.
+  - MCP tools agreed.
+  - *Fixed from the run:*
+    1. Tier-2 input took `files` from the previous pushed card, which is empty on the first call (it runs in the same tick as the first push). Haiku wrote "no files recorded" on a card that listed one. Files now come from the session's own edits, never-sync-filtered and redacted like `files.*`.
+    2. The heads-up called a 49-minute-old card a live conflict, because staleness only showed in the JSON. The headline now counts live and stale cards ("… is working on this file. 1 other listed card is stale"), and a stale-only match reads "worked on this file recently … may be asleep or finished" (`checkConflicts` returns per-path live/stale counts).
+    3. "Consider coordinating first (post_note, or ask the user)" felt like a push to write to the shared branch. It's now "If the overlap matters, ask the user before continuing; use post_note only if the user wants to message the teammate."
+  - *Left as designed:* a daemon that's stopped doesn't push `ended`. A stopped daemon isn't an ended session: a reload restarts it in seconds, or another window takes over. Readers mark the card stale after ~12 min without an update.
 
 ---
 

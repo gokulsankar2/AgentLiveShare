@@ -95,7 +95,20 @@ export async function preToolUseContext(opts: {
   if (!ctx.view.ok) return undefined;
   const r = checkConflicts(ctx, [path]);
   if (r.isError || !r.matches) return undefined;
-  const text = `Agent Live Share heads-up: a teammate's agent is working on this file. This is advisory and the edit has not been blocked; consider coordinating first (post_note, or ask the user).\n${r.text}`;
+  const c = r.conflicts?.[0];
+  if (!c || c.live + c.stale === 0) return undefined;
+  // Week-4 live check: a 49-minute-old card read as a live conflict, because
+  // staleness only showed inside the JSON. Say it in the headline.
+  const headline =
+    c.live > 0
+      ? `Agent Live Share heads-up: ${c.live === 1 ? "a teammate's agent is" : `${c.live} teammates' agents are`} working on this file.` +
+        (c.stale
+          ? ` ${c.stale} other listed card${c.stale === 1 ? " is" : "s are"} stale (no update for over 10 minutes).`
+          : "")
+      : `Agent Live Share heads-up: ${c.stale === 1 ? "a teammate's agent" : `${c.stale} teammates' agents`} worked on this file recently, but ${c.stale === 1 ? "its card hasn't" : "their cards haven't"} updated in over 10 minutes, so ${c.stale === 1 ? "it" : "they"} may be asleep or finished.`;
+  // Point at the user, not at post_note: a note writes to a branch every
+  // collaborator can read, which the live check showed felt like a push to act.
+  const text = `${headline} This is advisory and the edit has not been blocked. If the overlap matters, ask the user before continuing; use post_note only if the user wants to message the teammate.\n${r.text}`;
   return text.length <= MAX_HOOK_CONTEXT ? text : undefined;
 }
 

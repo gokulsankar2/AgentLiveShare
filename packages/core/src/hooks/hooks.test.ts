@@ -248,3 +248,35 @@ describe("hooks: installing into .claude/settings.local.json", () => {
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ model: "x" });
   });
 });
+
+describe("hooks: live vs stale in the heads-up (Week-4 live check)", () => {
+  const stale = new Date(T0 - 49 * 60_000).toISOString();
+
+  it("says how many listed cards are stale, and points at the user rather than post_note", async () => {
+    await view([card(ME), card(BOB), card("old--00000009", { updatedAt: stale })]);
+    const ctx = await preToolUseContext({
+      stateDir: root,
+      input: editInput(`${REPO}/src/billing/invoice.ts`),
+      repoRoot: REPO,
+      now: T0,
+    });
+    expect(ctx?.split("\n")[0]).toBe(
+      "Agent Live Share heads-up: a teammate's agent is working on this file. 1 other listed card is stale (no update for over 10 minutes). This is advisory and the edit has not been blocked. If the overlap matters, ask the user before continuing; use post_note only if the user wants to message the teammate.",
+    );
+    expect(ctx).not.toContain("consider coordinating first");
+  });
+
+  it("doesn't call a stale card a live conflict", async () => {
+    await view([card(ME), card(BOB, { updatedAt: stale })]);
+    const ctx = await preToolUseContext({
+      stateDir: root,
+      input: editInput(`${REPO}/src/billing/invoice.ts`),
+      repoRoot: REPO,
+      now: T0,
+    });
+    expect(ctx?.split("\n")[0]).toMatch(
+      /^Agent Live Share heads-up: a teammate's agent worked on this file recently, but its card hasn't updated in over 10 minutes, so it may be asleep or finished\./,
+    );
+    expect(ctx).not.toContain("is working on this file");
+  });
+});

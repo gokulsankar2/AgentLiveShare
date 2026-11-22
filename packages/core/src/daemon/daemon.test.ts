@@ -657,3 +657,47 @@ describe("daemon: Tier 2 (opt-in Haiku summaries)", () => {
     await daemon.stop();
   });
 });
+
+describe("daemon: Tier-2 input lists the session's own files (Week-4 live check)", () => {
+  it("includes edited files on the very first call, never-sync files excluded", async () => {
+    const clock = { now: T0 };
+    const remote = new MemoryRemote(() => clock.now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(
+      file,
+      prompt(SID_A, 0, "Fix the rounding bug in invoice totals") +
+        edit(SID_A, 1, "e1", `${REPO}/src/billing/invoice.ts`) +
+        edit(SID_A, 2, "e2", `${REPO}/.env.local`),
+    );
+    const inputs: { facts: { files: string[] } }[] = [];
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport: new MemoryTransport(remote),
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      clock: () => clock.now,
+      random: () => 0.5,
+      sleep: async () => {},
+      tier2: {
+        summarize: async (input) => {
+          inputs.push(input as never);
+          return {
+            output: { intent: "Fix rounding.", summary: "", decisions: [], blockers: [] },
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        },
+      },
+    });
+    await daemon.start();
+    await daemon.tick();
+    await daemon.trackedSessions[0]?.tier2Settled();
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]?.facts.files).toEqual(["src/billing/invoice.ts"]);
+    await daemon.stop();
+  });
+});

@@ -1,4 +1,5 @@
 import { basename, posix } from "node:path";
+import { toRepoRelative } from "../distill/card.js";
 import { emptyFacts, reduceFacts, type SessionFacts } from "../distill/facts.js";
 import { distillFacts } from "../distill/pipeline.js";
 import {
@@ -8,7 +9,7 @@ import {
   type Tier2Summarizer,
 } from "../distill/tier2.js";
 import type { RedactConfig } from "../redact/redact.js";
-import { createScrubber } from "../redact/redact.js";
+import { createScrubber, isNeverSyncPath } from "../redact/redact.js";
 import { AgentCard } from "../schema.js";
 
 /** The redaction config to use right now, or why nothing may be pushed (an invalid team config). */
@@ -179,7 +180,15 @@ export class SessionTracker {
       const parsed = AgentCard.safeParse(JSON.parse(this.publisher.lastPushed));
       if (parsed.success) previous = parsed.data;
     }
-    const input = buildTier2Input(this.facts, previous, scrub);
+    // The session's own edits, filtered and redacted exactly like files.* on the card.
+    const files: string[] = [];
+    for (const e of this.facts.edits) {
+      const rel = toRepoRelative(e.path, this.opts.repoRoot, e.cwd);
+      if (!rel || isNeverSyncPath(rel, redact.config) || files.length >= 15) continue;
+      const path = scrub(rel);
+      if (!files.includes(path)) files.push(path);
+    }
+    const input = buildTier2Input(this.facts, previous, scrub, files);
     this.tier2InFlight = tier2
       .summarize(input)
       .then((r) => {

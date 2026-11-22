@@ -67,6 +67,13 @@ export function buildTier2Input(
   facts: SessionFacts,
   previous: AgentCard | undefined,
   scrub: (s: string) => string,
+  /**
+   * Repo-relative files this session edited, already never-sync-filtered and
+   * redacted. Taken from the session itself, not the previous card: the first
+   * call can run before the first push (Week-4 live check: Haiku wrote "no
+   * files recorded" on a card that listed one).
+   */
+  files: readonly string[] = previous?.files.modified ?? [],
 ): Tier2Input {
   return {
     previousCard: previous && {
@@ -83,7 +90,7 @@ export function buildTier2Input(
         .slice(0, 12)
         .map((t) => ({ text: truncate(scrub(t.text), 120), state: t.state })),
       // Repo-relative paths from the last card (already redacted and never-sync-filtered).
-      files: previous?.files.modified ?? [],
+      files: [...files],
     },
     recentPrompts: facts.recentPrompts.map((p) => truncate(scrub(p), 500)),
     recentReplies: facts.recentReplies.map((r) => truncate(scrub(r), 800)),

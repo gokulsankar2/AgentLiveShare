@@ -42,6 +42,11 @@ export interface ToolResult {
    * with a teammate on them), so callers like the hooks can stay silent at 0.
    */
   matches?: number;
+  /**
+   * check_conflicts only: per path, how many teammates are on it with a live
+   * card (or hold the winning claim) and how many with a stale one.
+   */
+  conflicts?: { path: string; live: number; stale: number }[];
 }
 
 function header(ctx: ToolContext, summary: string): string {
@@ -216,9 +221,25 @@ export function checkConflicts(ctx: ToolContext, paths: readonly string[]): Tool
   const teammateHits = results.filter(
     (r) => "agents" in r && (r.agents.length > 0 || (r.winningClaim && !r.winningClaim.isYou)),
   ).length;
+  const conflicts = results.flatMap((r) => {
+    if (!("agents" in r)) return [];
+    const liveAgents = r.agents.filter((a) => !a.stale);
+    const claimOnly =
+      r.winningClaim &&
+      !r.winningClaim.isYou &&
+      !liveAgents.some((a) => a.agentId === r.winningClaim?.agentId);
+    return [
+      {
+        path: r.path,
+        live: liveAgents.length + (claimOnly ? 1 : 0),
+        stale: r.agents.length - liveAgents.length,
+      },
+    ];
+  });
   return {
     text: hits.length ? `${header(ctx, summary)}\n${teammateData(results)}` : header(ctx, summary),
     matches: teammateHits,
+    conflicts,
   };
 }
 
