@@ -126,10 +126,25 @@ function summaryFrom(
 
 export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard {
   const scrub = ctx.scrub ?? ((s: string) => s);
+  /**
+   * Redact at full length, cut to the cap, and redact the cut text again: the
+   * cut can remove the context that made a value look benign to pass 1 (a
+   * path's extension, the rest of an identifier), and the egress gate would
+   * then block the card on every render instead of the fragment being redacted.
+   */
+  const cap = (text: string, max: number): string => {
+    const once = truncate(scrub(text), max);
+    const again = scrub(once);
+    return again === once ? once : truncate(again, max);
+  };
   const sessionId = (facts.sessionId ?? "").toLowerCase();
   const sid8 = /^[0-9a-f]{8}/.test(sessionId) ? sessionId.slice(0, 8) : "00000000";
   const repoRoot = ctx.repoRoot ?? facts.cwd;
 
+  const status = statusFrom(facts, ctx.now);
+  // "In progress" means the agent is still at it: once its turn has ended (or
+  // it went idle) nothing is being edited, even if the last edit was 2 min ago.
+  const working = status === "active";
   const modified: string[] = [];
   const inProgress: string[] = [];
   if (repoRoot) {
@@ -144,31 +159,28 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       const path = scrub(rel);
       if (path.length > 200) continue;
       modified.push(path);
-      if (ctx.now.getTime() - Date.parse(e.ts) < IN_PROGRESS_MS) inProgress.push(path);
+      if (working && ctx.now.getTime() - Date.parse(e.ts) < IN_PROGRESS_MS) inProgress.push(path);
     }
   }
 
-  const tasks = selectTasks(facts.tasks, MAX_TASKS).map((t) => ({
-    text: truncate(scrub(t.text), 80),
-    state: t.state,
-  }));
+  const tasks = selectTasks(facts.tasks, MAX_TASKS)
+    .map((t) => ({ text: cap(t.text, 80), state: t.state }))
+    .filter((t) => t.text.trim());
 
-  const tier1Intent = facts.intentPrompt
-    ? truncate(firstSentence(scrub(facts.intentPrompt)), 200)
-    : "";
+  const tier1Intent = facts.intentPrompt ? cap(firstSentence(scrub(facts.intentPrompt)), 200) : "";
   const t2 = ctx.tier2;
-  const t2Intent = t2?.intent.trim() ? truncate(firstSentence(scrub(t2.intent.trim())), 200) : "";
+  const t2Intent = t2?.intent.trim() ? cap(firstSentence(scrub(t2.intent.trim())), 200) : "";
   const intent = t2Intent || tier1Intent;
   const capList = (items: readonly string[]) =>
     items
       .map((s) => s.trim())
       .filter(Boolean)
-      .map((s) => truncate(scrub(s), 120))
+      .map((s) => cap(s, 120))
       .filter(Boolean);
-  const tier1Blockers = blockersFrom(facts).map((b) => truncate(scrub(b), 120));
+  const tier1Blockers = blockersFrom(facts).map((b) => cap(b, 120));
   const blockers = [...new Set([...tier1Blockers, ...capList(t2?.blockers ?? [])])].slice(0, 3);
   const tier1Summary = summaryFrom(facts.tasks, tasks.length, modified.length);
-  const summary = truncate(t2?.summary.trim() ? scrub(t2.summary.trim()) : tier1Summary, 400);
+  const summary = t2?.summary.trim() ? cap(t2.summary.trim(), 400) : truncate(tier1Summary, 400);
 
   return {
     v: SCHEMA_VERSION,
@@ -177,9 +189,9 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     tool: "claude-code",
     seq: ctx.seq ?? 0,
     updatedAt: ctx.now.toISOString(),
-    status: statusFrom(facts, ctx.now),
+    status,
     git: {
-      branch: truncate(scrub(facts.gitBranch || "unknown"), 100),
+      branch: cap(facts.gitBranch || "unknown", 100) || "unknown",
       head: ctx.head,
     },
     intent,
@@ -189,14 +201,20 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       modified: truncateWithMarker(modified, MAX_FILES),
       inProgress: inProgress.slice(0, MAX_FILES),
     },
-    claims: (ctx.claims ?? [])
+    // An ended session holds nothing: its leftover claims would read as live.
+    claims: (status === "ended" ? [] : (ctx.claims ?? []))
       .filter((c) => Date.parse(c.until) > ctx.now.getTime())
       .slice(0, 5)
       .map((c) => ({ ...c, glob: scrub(c.glob) }))
       .filter((c) => c.glob.length <= 200),
     decisions: capList(t2?.decisions ?? []).slice(0, 3),
     blockers,
-    notes: (ctx.notes ?? []).slice(-3).map((n) => ({ ...n, text: truncate(scrub(n.text), 200) })),
+    // A note or task that scrubs down to nothing (e.g. only zero-width
+    // characters) would fail the schema and block the card: drop it.
+    notes: (ctx.notes ?? [])
+      .slice(-3)
+      .map((n) => ({ ...n, text: cap(n.text, 200) }))
+      .filter((n) => n.text.trim()),
     meta: { distillTier: t2 ? 2 : 1, redactions: 0, engine: ENGINE_VERSION },
   };
 }

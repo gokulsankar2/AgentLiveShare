@@ -16,7 +16,13 @@ import { Poller } from "../sync/poller.js";
 import { mergeRedactConfig } from "../sync/teamconfig.js";
 import type { SyncTransport } from "../sync/transport.js";
 import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
-import { type RedactDecision, SessionTracker, sid8FromFile, type Tier2Attempt } from "./session.js";
+import {
+  type Checkout,
+  type RedactDecision,
+  SessionTracker,
+  sid8FromFile,
+  type Tier2Attempt,
+} from "./session.js";
 import {
   claudeProjectSlug,
   DaemonLock,
@@ -42,6 +48,8 @@ export const VIEW_REFRESH_MS = 30_000;
 /** First GC run this long after start, then every GC_INTERVAL_MS (§2.4). */
 export const GC_FIRST_DELAY_MS = 60_000;
 export const GC_INTERVAL_MS = 60 * 60_000;
+/** How often a session's checkout (root + HEAD) is re-resolved. */
+export const CHECKOUT_REFRESH_MS = 30_000;
 
 export interface DaemonOptions {
   repoId: string;
@@ -54,6 +62,14 @@ export interface DaemonOptions {
   /** Track exactly these transcripts instead of scanning (tests, demos). */
   sessionFiles?: readonly string[];
   head: () => string | undefined;
+  /**
+   * The git checkout containing `cwd` — its root and HEAD — if it is a
+   * checkout of THIS repository (a worktree or another clone); undefined
+   * otherwise. Without it, every session uses repoRoot and head().
+   */
+  checkout?: (cwd: string) => Promise<Checkout | undefined>;
+  /** Roots of this repo's other worktrees, whose transcripts are scanned too. */
+  checkoutRoots?: () => Promise<string[]>;
   redact?: RedactConfig;
   /** Build cards and poll, but never push. */
   dryRun?: boolean;
@@ -128,7 +144,10 @@ export class Daemon {
       ...(opts.random ? { random: opts.random } : {}),
       ownAgentIds: () => [...this.sessions.values()].map((s) => s.agentId),
       onOwnFile: (id, sha) => {
-        for (const s of this.sessions.values()) if (s.agentId === id) s.publisher.reconcile(sha);
+        let confirm = false;
+        for (const s of this.sessions.values())
+          if (s.agentId === id && s.publisher.reconcile(sha)) confirm = true;
+        return confirm;
       },
     });
   }
@@ -224,6 +243,7 @@ export class Daemon {
       } catch {
         continue; // file vanished or unreadable; try again next tick
       }
+      await this.resolveCheckout(s);
       if (s.inRepo !== true) continue;
       if (this.clock() - s.lastGrowthAt < ACTIVE_SESSION_MS) localActive = true;
       if (this.opts.dryRun) {
@@ -352,6 +372,7 @@ export class Daemon {
       } catch {
         continue;
       }
+      await this.resolveCheckout(tracker);
       // A slug prefix can match a sibling repo ("app" vs "app-old"): the cwd decides.
       if (tracker.inRepo === false) {
         this.skipped.add(file);
@@ -364,12 +385,32 @@ export class Daemon {
     }
   }
 
+  /** Re-resolve a session's checkout (root + HEAD) from its cwd, at most every 30 s. */
+  private async resolveCheckout(s: SessionTracker): Promise<void> {
+    const cwd = s.currentFacts.cwd;
+    if (!this.opts.checkout || !cwd || this.clock() - s.checkoutAt < CHECKOUT_REFRESH_MS) return;
+    s.checkoutAt = this.clock();
+    try {
+      s.checkout = await this.opts.checkout(cwd);
+    } catch {
+      s.checkout = undefined;
+    }
+  }
+
   private async discover(): Promise<string[]> {
-    const slug = claudeProjectSlug(this.opts.repoRoot);
+    // This checkout's slug dir, its subdirectories' (`<slug>-…`), and the same
+    // for every other worktree of the repo.
+    let roots = [this.opts.repoRoot];
+    try {
+      roots = [...new Set([...roots, ...((await this.opts.checkoutRoots?.()) ?? [])])];
+    } catch {
+      // git unavailable: this checkout only
+    }
+    const slugs = roots.map(claudeProjectSlug);
     let dirs: string[];
     try {
-      dirs = (await readdir(this.opts.projectsDir)).filter(
-        (d) => d === slug || d.startsWith(`${slug}-`),
+      dirs = (await readdir(this.opts.projectsDir)).filter((d) =>
+        slugs.some((slug) => d === slug || d.startsWith(`${slug}-`)),
       );
     } catch {
       return [];

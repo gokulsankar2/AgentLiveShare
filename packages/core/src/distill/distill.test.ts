@@ -115,8 +115,10 @@ describe("distill: Tier 1 — intent", () => {
     );
     const long = `Please ${"really ".repeat(60)}refactor.`;
     const c = card([prompt(long, 1)]);
-    expect(c.intent.length).toBe(200);
-    expect(c.intent.endsWith("…")).toBe(true);
+    // Cut at a word boundary near the cap (review, Nov 2026).
+    expect(c.intent.length).toBeLessThanOrEqual(200);
+    expect(c.intent.length).toBeGreaterThan(180);
+    expect(c.intent.endsWith(" really…")).toBe(true);
   });
 
   it("uses the pasted text when a prompt is nothing but a paste (closing tag with attributes)", () => {

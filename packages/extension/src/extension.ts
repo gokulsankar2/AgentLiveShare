@@ -199,7 +199,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           controller.repoRoot,
         );
         void vscode.window.showInformationMessage(
-          `Agent Live Share: hooks added to ${path}. New Claude Code sessions get a teammate summary at start and a heads-up before editing a file a teammate is on.` +
+          `Agent Live Share: hooks added to ${path}. New Claude Code sessions get a teammate summary at start, a note at each prompt when a teammate's agent finishes or starts, and a heads-up before editing a file a teammate is on.` +
             (ignored
               ? ""
               : " Note: that file isn't gitignored here; don't commit it (the path only exists on your machine)."),

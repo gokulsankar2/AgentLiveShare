@@ -216,7 +216,9 @@ describe("sync: Poller", () => {
       transport,
       clock: () => now,
       ownAgentIds: () => [A, B],
-      onOwnFile: (id, sha) => seen.push([id, sha]),
+      onOwnFile: (id, sha) => {
+        seen.push([id, sha]);
+      },
     });
     const sha = remote.commit(agentPath(A), JSON.stringify(card(A, 1)));
     await p.poll();

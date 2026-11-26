@@ -9,6 +9,8 @@ import {
   hooksCommand,
   STATUS_USAGE,
   statusCommand,
+  UPDATES_USAGE,
+  updatesCommand,
 } from "./hooks.js";
 
 const USAGE = `Usage: als <command> [args]
@@ -18,7 +20,8 @@ Commands:
   daemon --repo <owner/name>   Sync this repo's sessions with teammates via the agent-sync branch
   status --repo <owner/name>   What teammates' agents are doing (SessionStart hook with --brief)
   check <path> --repo <o/n>    Warn if a teammate's agent is editing or has claimed <path> (PreToolUse hook)
-  hooks install --repo <o/n>   Add the status/check hooks to .claude/settings.local.json
+  updates --repo <o/n>         Teammates' agents that finished or started since the last prompt (UserPromptSubmit hook)
+  hooks install --repo <o/n>   Add the status/check/updates hooks to .claude/settings.local.json
 
 Run "als <command> --help" for options.
 `;
@@ -53,6 +56,12 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       return checkCommand(rest);
+    case "updates":
+      if (rest.includes("-h") || rest.includes("--help")) {
+        process.stdout.write(UPDATES_USAGE);
+        return 0;
+      }
+      return updatesCommand(rest);
     case "hooks":
       if (rest.includes("-h") || rest.includes("--help")) {
         process.stdout.write(HOOKS_USAGE);

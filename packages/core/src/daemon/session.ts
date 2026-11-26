@@ -1,5 +1,5 @@
 import { basename, posix } from "node:path";
-import { toRepoRelative } from "../distill/card.js";
+import { statusFrom, toRepoRelative } from "../distill/card.js";
 import { emptyFacts, reduceFacts, type SessionFacts } from "../distill/facts.js";
 import { distillFacts } from "../distill/pipeline.js";
 import {
@@ -88,8 +88,26 @@ export type Tier2Attempt =
   | { ok: true; agentId: string; inputTokens: number; outputTokens: number }
   | { ok: false; agentId: string; error: string };
 
+/** The git checkout a session ran in (its worktree root and HEAD), when known. */
+export interface Checkout {
+  root: string;
+  head: string | undefined;
+}
+
 export class SessionTracker {
   readonly agentId: string;
+  /**
+   * The session's own checkout (a worktree or second clone of this repo),
+   * resolved from its cwd by the daemon. Paths are made relative to its root
+   * and the card's head is its HEAD, not the daemon's checkout (review, Nov
+   * 2026). Undefined until resolved, or when git can't tell: then the
+   * daemon's repo root and head are used.
+   */
+  checkout: Checkout | undefined;
+  /** When `checkout` was last resolved (local clock). */
+  checkoutAt = Number.NEGATIVE_INFINITY;
+  /** The head on the last card rendered while the agent was working. */
+  private workingHead: string | undefined;
   readonly publisher: Publisher;
   private tail: TailState = initialTailState();
   private adapter = new ClaudeCodeAdapter();
@@ -128,10 +146,17 @@ export class SessionTracker {
     return this.facts;
   }
 
-  /** The session ran in this repo. Unknown until a line with a cwd has been read. */
+  /** The session ran in this repo (any checkout of it). Unknown until a line with a cwd has been read. */
   get inRepo(): boolean | undefined {
     if (!this.facts.cwd) return undefined;
+    // The resolver only returns a checkout for a cwd inside a checkout of this repo.
+    if (this.checkout) return true;
     return isInsideRepo(this.facts.cwd, this.opts.repoRoot);
+  }
+
+  /** The root that card paths are relative to: the session's own checkout when known. */
+  get root(): string {
+    return this.checkout?.root ?? this.opts.repoRoot;
   }
 
   /** Read whatever the transcript gained since last time. Returns the new events. */
@@ -183,7 +208,7 @@ export class SessionTracker {
     // The session's own edits, filtered and redacted exactly like files.* on the card.
     const files: string[] = [];
     for (const e of this.facts.edits) {
-      const rel = toRepoRelative(e.path, this.opts.repoRoot, e.cwd);
+      const rel = toRepoRelative(e.path, this.root, e.cwd);
       if (!rel || isNeverSyncPath(rel, redact.config) || files.length >= 15) continue;
       const path = scrub(rel);
       if (!files.includes(path)) files.push(path);
@@ -221,7 +246,13 @@ export class SessionTracker {
 
   /** The gated card for this seq and time: the full Week-1 pipeline. */
   render(seq: number, now: Date): Rendered {
-    const head = this.opts.head();
+    // Once the agent has stopped working, keep the commit it was on: the user
+    // may switch branches afterwards, and pairing the session's branch with
+    // another branch's commit would mislead whoever picks the work up.
+    const working = statusFrom(this.facts, now) === "active";
+    const current = this.checkout?.head ?? this.opts.head();
+    const head = working ? current : (this.workingHead ?? current);
+    if (working && current) this.workingHead = current;
     if (!head) return { ok: false, reason: "git HEAD unknown" };
     const redact = this.opts.redact?.() ?? { ok: true as const, config: undefined };
     if (!redact.ok) return { ok: false, reason: redact.reason };
@@ -231,7 +262,7 @@ export class SessionTracker {
     const out = distillFacts(facts, {
       login: this.opts.login,
       head,
-      repoRoot: this.opts.repoRoot,
+      repoRoot: this.root,
       now,
       seq,
       ...(redact.config ? { redact: redact.config } : {}),

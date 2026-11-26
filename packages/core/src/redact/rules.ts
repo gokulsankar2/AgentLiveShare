@@ -49,9 +49,14 @@ export const KNOWN_FORMAT_RULES: readonly Rule[] = [
   },
   {
     id: "url_credentials",
-    // The password may contain "@": take the last "@" that is followed by a
-    // host. A "/" ends the userinfo, so "https://host:443/@scope/pkg" is left alone.
-    re: /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s:@/]+:[^\s/@]*(?:@[^\s/@]*)*?@(?=[A-Za-z0-9.-]+(?:[:/?#\s"'\])]|$))/g,
+    // The password may contain "@": take the LAST "@" before whitespace or a
+    // "/", followed by any host character. A "/" ends the userinfo, so
+    // "https://host:443/@scope/pkg" is left alone. (Review, Nov 2026: the old
+    // lazy match also demanded a known terminator after the host, so
+    // "…@localhost`", "…@10.0.0.5," or "…@rabbitmq;" leaked the password.)
+    // The user may be empty (`redis://:pw@host`) and the host is anything
+    // non-blank (`${DB_HOST}`, `%68ost`, IDN), per the security review.
+    re: /(?<![A-Za-z0-9+.-])([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s:@/]*:[^\s/@]*(?:@[^\s/@]*)*@(?=\S)/g,
     replace: (t, _m, [scheme]) => `${scheme}${t}@`,
   },
   {
@@ -118,7 +123,7 @@ export const KEYWORD_RULE: Rule = {
 
 /** Keyword used to un-suppress SHA-shaped tokens and for context checks. */
 export const SECRET_KEYWORD =
-  /api[_-]?key|secret|token|passw(?:or)?d|auth(?!or(?:s|ed|ing|ship)?\b)|credential/i;
+  /api[_-]?key|secret|token|passw(?:or)?d|pwd|auth(?!or(?:s|ed|ing|ship)?\b)|credential|private[_-]?key|access[_-]?key/i;
 
 /** Layer 4: PII. */
 export const PII_RULES: readonly Rule[] = [

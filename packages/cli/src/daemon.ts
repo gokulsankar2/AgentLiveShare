@@ -6,6 +6,7 @@ import {
   Daemon,
   defaultStateDir,
   GitHubTransport,
+  gitCheckouts,
   type SyncTransport,
   type Tier2Summarizer,
 } from "@als/core";
@@ -127,6 +128,12 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     return head;
   };
 
+  // Each session's own checkout (a worktree or second clone): its root and HEAD.
+  const checkouts = gitCheckouts(
+    async (args, cwd) => io.exec("git", [...SAFE_GIT, ...args], cwd),
+    repoRoot,
+  );
+
   const transport = io.makeTransport
     ? io.makeTransport({ owner, repo, token })
     : new GitHubTransport({ owner, repo, token });
@@ -157,6 +164,8 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
       : join(homedir(), ".claude", "projects"),
     ...(sessions ? { sessionFiles: sessions } : {}),
     head: headNow,
+    checkout: checkouts.checkout,
+    checkoutRoots: checkouts.checkoutRoots,
     ...(values["dry-run"] ? { dryRun: true } : {}),
     ...(tier2 ? { tier2 } : {}),
     clock,

@@ -73,10 +73,27 @@ function parseUpdatePlan(input: Record<string, unknown>, previous: TaskItem[]) {
   return changed ? next : undefined;
 }
 
+/**
+ * The desktop app's `wrap_up` closes the turn and "checks off the task list":
+ * the step in progress is done (no closing update_plan follows it).
+ */
+function parseWrapUp(_input: Record<string, unknown>, previous: TaskItem[]) {
+  if (!previous.some((t) => t.state === "in_progress")) return undefined;
+  return previous.map((t) => (t.state === "in_progress" ? { ...t, state: "done" as const } : t));
+}
+
 export const TODO_TOOLS: Readonly<Record<string, TodoParser>> = {
   TodoWrite: (input) => parseItems(input.todos, "content"),
   mcp__ccd_turn__update_plan: parseUpdatePlan,
+  mcp__ccd_turn__wrap_up: parseWrapUp,
 };
+
+/**
+ * Main-thread stop reasons that end the agent's turn. `tool_use` means a tool
+ * call follows; anything else (a normal end, a stop sequence, a refusal)
+ * hands the turn back to the user.
+ */
+const TURN_END_REASONS = new Set(["end_turn", "stop_sequence", "refusal"]);
 
 /**
  * Agent Live Share's own MCP tools. Their results are teammate cards; if we
@@ -226,7 +243,10 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
       }
     }
     const text = texts.join("\n").trim();
-    if (text && !NON_PROMPT_TEXT.test(text)) {
+    if (text && NON_PROMPT_TEXT.test(text)) {
+      // The user stopped the agent: the turn is over and it waits on them.
+      if (!sidechain) events.push({ kind: "turn_end", ts });
+    } else if (text) {
       events.push({ kind: "user_prompt", text, sidechain, ts });
     }
     return events;
@@ -252,7 +272,9 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
       }
     }
     // Only the main thread ending its turn means "waiting on the user".
-    if (message.stop_reason === "end_turn" && !sidechain) events.push({ kind: "turn_end", ts });
+    const stop = message.stop_reason;
+    if (typeof stop === "string" && TURN_END_REASONS.has(stop) && !sidechain)
+      events.push({ kind: "turn_end", ts });
     return events;
   }
 

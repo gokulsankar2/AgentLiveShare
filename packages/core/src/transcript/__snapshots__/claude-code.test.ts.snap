@@ -7,11 +7,11 @@ exports[`golden: real and synthetic transcripts > real Claude Code 2.1.321 deskt
   "file_edit": 37,
   "file_read": 2,
   "session_meta": 2,
-  "todos": 19,
+  "todos": 23,
   "tool_error": 18,
   "tool_result": 104,
   "tool_use": 122,
-  "turn_end": 6,
+  "turn_end": 9,
   "user_prompt": 8,
 }
 `;

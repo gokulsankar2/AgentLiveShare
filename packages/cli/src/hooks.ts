@@ -13,6 +13,7 @@ import {
   loadView,
   parseHookInput,
   preToolUseContext,
+  promptSubmitContext,
   sessionStartContext,
   teamStatus,
   uninstallHooks,
@@ -79,6 +80,9 @@ function repoRootFor(io: HookIo, cwd: string | undefined): string {
 export const STATUS_USAGE =
   "Usage: als status [--brief] (--repo <owner/name> | --state-dir <dir>)\n";
 export const CHECK_USAGE = "Usage: als check [<path>] (--repo <owner/name> | --state-dir <dir>)\n";
+export const UPDATES_USAGE =
+  "Usage: als updates --session <session-id> (--repo <owner/name> | --state-dir <dir>)\n" +
+  "Runs as the UserPromptSubmit hook: teammates' agents that finished or started since this session's last prompt.\n";
 
 /** `als status --brief`: the SessionStart hook (or a team summary in a terminal). */
 export async function statusCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
@@ -160,6 +164,46 @@ export async function checkCommand(argv: string[], io: HookIo = hookIo): Promise
   return r.isError ? 1 : 0;
 }
 
+/**
+ * `als updates`: the UserPromptSubmit hook. Tells a running agent, at its next
+ * prompt, which teammates' agents finished (or started) since it last heard.
+ * By hand, `--session <id>` runs the same check for that session.
+ */
+export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
+  let values: Record<string, unknown>;
+  try {
+    values = parseArgs({
+      args: argv,
+      strict: true,
+      options: { ...common, session: { type: "string" } },
+    }).values;
+  } catch {
+    io.stderr(UPDATES_USAGE);
+    return 2;
+  }
+  const stateDir = stateDirFrom(values as never);
+  const clock = io.clock ?? Date.now;
+  const input = await readHookInput(io);
+  if (input?.hook_event_name || values[HOOK_MARKER.slice(2)]) {
+    try {
+      if (!stateDir || !input) return 0;
+      const ctx = await promptSubmitContext({ stateDir, input, now: clock() });
+      if (ctx) io.stdout(`${hookOutput("UserPromptSubmit", ctx)}\n`);
+    } catch {
+      // a hook must never block a prompt
+    }
+    return 0;
+  }
+  const session = typeof values.session === "string" ? values.session : undefined;
+  if (!stateDir || !session) {
+    io.stderr(UPDATES_USAGE);
+    return 2;
+  }
+  const ctx = await promptSubmitContext({ stateDir, input: { session_id: session }, now: clock() });
+  io.stdout(`${ctx ?? "No teammate updates since the last check."}\n`);
+  return 0;
+}
+
 /** The node-runnable CLI entry: dist/index.js, also when running from src via tsx. */
 export function alsScriptPath(): string {
   const here = fileURLToPath(import.meta.url);
@@ -172,7 +216,8 @@ export const HOOKS_USAGE = `Usage: als hooks install --repo <owner/name> [--repo
        als hooks uninstall [--repo-root <dir>]
 
 Installs the Agent Live Share Claude Code hooks into <repo-root>/.claude/settings.local.json
-(per user, not shared): SessionStart → als status --brief, PreToolUse on edits → als check.
+(per user, not shared): SessionStart → als status --brief, PreToolUse on edits → als check,
+UserPromptSubmit → als updates (teammates' agents that finished or started since the last prompt).
 `;
 
 /** `als hooks install|uninstall`. */

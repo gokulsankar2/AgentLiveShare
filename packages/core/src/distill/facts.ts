@@ -1,3 +1,4 @@
+import { isEchoTool } from "../transcript/claude-code.js";
 import type { AgentEvent, TaskItem } from "../transcript/events.js";
 import { cleanPrompt, contentWords, isNewTopic, isSubstantive, pastedText } from "./text.js";
 
@@ -25,6 +26,12 @@ export interface SessionFacts {
   recentPrompts: string[];
   /** Last 2 main-thread assistant replies (Tier-2 input; redacted before use). */
   recentReplies: string[];
+  /**
+   * This turn read teammates' cards (an als-mcp tool ran): replies until the
+   * turn ends may restate a teammate's work, so they're kept out of Tier 2's
+   * input (echo filter, §2.2).
+   */
+  echoTurn: boolean;
   /** Counters that decide when Tier 2 runs again (§2.2 trigger). */
   promptCount: number;
   editCount: number;
@@ -53,6 +60,7 @@ export function emptyFacts(): SessionFacts {
     topicWords: [],
     recentPrompts: [],
     recentReplies: [],
+    echoTurn: false,
     promptCount: 0,
     editCount: 0,
     todosVersion: 0,
@@ -95,8 +103,11 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
     case "user_prompt": {
       // Subagent prompts are written by the parent agent, not the human.
       if (event.sidechain) break;
-      f.awaitingUser = false;
       let cleaned = cleanPrompt(event.text);
+      // A local slash command (/cost, /context) or `!` bash-mode line is only
+      // injected blocks: it doesn't start an agent turn, so a finished agent
+      // stays finished. Anything the user actually typed ("ok", a paste) does.
+      if (cleaned || pastedText(event.text)) f.awaitingUser = false;
       if (!isSubstantive(cleaned)) {
         // A message that's only a paste (or "ok" + a paste) asks for the paste.
         const pasted = pastedText(event.text);
@@ -118,6 +129,7 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
     case "tool_use":
       f.pendingTools = [...f.pendingTools, event.id];
       f.awaitingUser = false;
+      if (isEchoTool(event.tool)) f.echoTurn = true;
       break;
 
     case "tool_result":
@@ -140,12 +152,16 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
       break;
 
     case "assistant_text":
-      if (!event.sidechain) f.recentReplies = [...f.recentReplies, event.text.trim()].slice(-2);
+      if (!event.sidechain) {
+        if (!f.echoTurn) f.recentReplies = [...f.recentReplies, event.text.trim()].slice(-2);
+        f.awaitingUser = false; // the agent is answering: a turn is under way
+      }
       break;
 
     case "turn_end":
       f.awaitingUser = true;
       f.pendingTools = [];
+      f.echoTurn = false;
       break;
 
     case "compaction":

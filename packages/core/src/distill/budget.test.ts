@@ -38,7 +38,7 @@ describe("distill: Budgeter", () => {
     expect(r.steps).toEqual([]);
   });
 
-  it("drops content in order: decisions → files.modified tail → done tasks → summary → notes", () => {
+  it("drops content in order: files.modified tail → inProgress tail → done tasks → decisions → summary → notes", () => {
     const card: AgentCard = {
       ...base(),
       summary: long(300, "s"),
@@ -46,7 +46,7 @@ describe("distill: Budgeter", () => {
       decisions: [1, 2, 3].map((i) => long(110, `${i}`)),
       files: {
         modified: Array.from({ length: 15 }, (_, i) => `src/module-${i}/file-${i}.ts`),
-        inProgress: [],
+        inProgress: Array.from({ length: 6 }, (_, i) => `src/module-${i}/file-${i}.ts`),
       },
       tasks: [
         { text: long(70, "d"), state: "done" },
@@ -56,18 +56,27 @@ describe("distill: Budgeter", () => {
     };
     const r = budgetCard(card);
     expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
-    expect(r.steps.slice(0, 3)).toEqual(["decisions", "files.modified", "tasks.done"]);
-    expect(r.card.decisions).toEqual([]);
+    expect(r.steps.slice(0, 4)).toEqual([
+      "files.modified",
+      "files.inProgress.tail",
+      "tasks.done",
+      "decisions",
+    ]);
+    expect(r.card.files.inProgress).toHaveLength(3);
+    expect(r.steps.indexOf("decisions")).toBeLessThan(r.steps.indexOf("summary"));
     expect(r.steps.indexOf("summary")).toBeLessThan(r.steps.indexOf("notes"));
 
-    // Only as much as needed: a card a little over budget loses only (some) decisions.
+    // Only as much as needed: a card a little over budget keeps its decisions
+    // and drops a finished task (review, Nov 2026: decisions are the "why").
     const slightly: AgentCard = {
       ...base(),
       notes: card.notes.slice(0, 1),
       decisions: card.decisions,
+      tasks: card.tasks,
     };
     const s = budgetCard(slightly, { target: serializedCardBytes(slightly) - 20 });
-    expect(s.steps).toEqual(["decisions"]);
+    expect(s.steps).toEqual(["tasks.done"]);
+    expect(s.card.decisions).toHaveLength(3);
     expect(s.card.notes).toHaveLength(1);
   });
 

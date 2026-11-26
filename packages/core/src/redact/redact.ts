@@ -1,7 +1,14 @@
 import type { AgentCard } from "../schema.js";
 import { isHighEntropySecret, TOKEN_RE } from "./entropy.js";
 import { matchesAnyGlob } from "./glob.js";
-import { KEYWORD_RULE, KNOWN_FORMAT_RULES, PII_RULES, type Rule, tag } from "./rules.js";
+import {
+  KEYWORD_RULE,
+  KNOWN_FORMAT_RULES,
+  PII_RULES,
+  type Rule,
+  SECRET_KEYWORD,
+  tag,
+} from "./rules.js";
 
 // Secret & PII redaction engine — docs/ARCHITECTURE.md §2.3.
 // Fails closed: any internal error (including a bad team pattern) throws,
@@ -54,7 +61,8 @@ export class RedactionError extends Error {
  * no timeout. A shape check can't make arbitrary regexes safe (the security
  * review broke two versions of one), so week 1 allows only a subset that
  * can't backtrack badly: no groups, no backreferences, no lookarounds, and
- * at most ONE repeating quantifier (`+`, `*`, `{n,}`, or `{n,m}` with m>16).
+ * at most two quantifiers of any kind (`?` and `{n,m}` included), only one
+ * of them unbounded (`+`, `*`, `{n,}`, or `{n,m}` with m>16).
  * That bounds matching at O(n²), and team patterns only run on inputs
  * ≤ MAX_EXTRA_INPUT chars. Longer inputs skip them; the egress gate (which
  * scans short card strings) then blocks instead of leaking.
@@ -63,16 +71,28 @@ export class RedactionError extends Error {
 const MAX_EXTRA_INPUT = 4096;
 const extraCache = new Map<string, RegExp>();
 
-function repeatingQuantifiers(src: string): number {
+/**
+ * Quantifiers in a pattern: all of them, and the unbounded ones (`+`, `*`,
+ * `{n,}`, `{n,m}` with m>16). Optional (`?`) and small bounded quantifiers
+ * count too: a chain like `.?.?.?…x` or `[a-z ]{0,16}…` backtracks
+ * exponentially (review, Nov 2026 — the old count skipped them). A lazy
+ * suffix (`+?`) belongs to the quantifier before it.
+ */
+function quantifiers(src: string): { all: number; unbounded: number } {
   // Drop escapes and character classes first: quantifier chars inside them are literals.
   const bare = src.replace(/\\./g, "x").replace(/\[(?:[^\]\\]|\\.)*\]/g, "x");
-  let n = 0;
-  for (const m of bare.matchAll(/[+*]|\{(\d+)(,(\d*))?\}/g)) {
-    if (m[0] === "+" || m[0] === "*") n++;
-    else if (m[2] && (m[3] === "" || Number(m[3]) > 16)) n++;
+  let all = 0;
+  let unbounded = 0;
+  for (const m of bare.matchAll(/(?:[+*?]|\{(\d+)(,(\d*))?\})\??/g)) {
+    all++;
+    const q = m[0].replace(/\?$/, "") || "?";
+    if (q === "+" || q === "*" || (m[2] && (m[3] === "" || Number(m[3]) > 16))) unbounded++;
   }
-  return n;
+  return { all, unbounded };
 }
+
+/** At most two quantifiers, at most one of them unbounded: matching stays polynomial. */
+const MAX_QUANTIFIERS = 2;
 
 function compileExtraPattern(src: unknown): Rule {
   const bad = () => new RedactionError("invalid extraPattern in team config");
@@ -81,7 +101,8 @@ function compileExtraPattern(src: unknown): Rule {
   if (!re) {
     const unescaped = src.replace(/\\./g, "x");
     if (/[()]/.test(unescaped) || /\\[1-9]|\\k</.test(src)) throw bad();
-    if (repeatingQuantifiers(src) > 1) throw bad();
+    const q = quantifiers(src);
+    if (q.all > MAX_QUANTIFIERS || q.unbounded > 1) throw bad();
     try {
       re = new RegExp(src, "g");
     } catch {
@@ -91,6 +112,29 @@ function compileExtraPattern(src: unknown): Rule {
     extraCache.set(src, re);
   }
   return { id: "custom", re };
+}
+
+/**
+ * Allowlisted literals are hidden from every rule, so an entry must never be
+ * the *context* a rule relies on: a secret keyword (`password`,
+ * `clientSecret`) would switch off keyword-assignment redaction for the value
+ * after it, and a URL prefix (`postgres://admin`) would switch off
+ * url_credentials. Such entries are ignored (review, Nov 2026; the team
+ * config is written by any collaborator).
+ */
+export function isUsableAllowlistEntry(a: unknown): a is string {
+  return (
+    typeof a === "string" &&
+    a.length >= MIN_ALLOWLIST_LENGTH &&
+    !/\s/.test(a) &&
+    // Starts and ends with a letter or digit, and no "--": otherwise an entry
+    // can be a rule's literal anchor ("-----BEGIN", "KEY-----", "//svc-admin")
+    // and switch off private_key or url_credentials (security review).
+    /^[A-Za-z0-9](?:.*[A-Za-z0-9])?$/.test(a) &&
+    !a.includes("--") &&
+    !SECRET_KEYWORD.test(a) &&
+    !a.includes("://")
+  );
 }
 
 function escapeRegExp(s: string): string {
@@ -137,9 +181,7 @@ export function redactText(input: string, config: RedactConfig = {}): RedactResu
   // Protect allowlisted literals behind placeholders so no layer touches them.
   // Only whole tokens are protected: an entry can't carve a prefix out of a
   // longer token (allowlisting "ghp_…" must not split a GitHub token).
-  const allow = (config.allowlist ?? []).filter(
-    (a) => typeof a === "string" && a.length >= MIN_ALLOWLIST_LENGTH && !/\s/.test(a),
-  );
+  const allow = (config.allowlist ?? []).filter(isUsableAllowlistEntry);
   allow.forEach((a, i) => {
     // A trailing "." followed by a non-token char is sentence punctuation, not part of the token.
     const bounded = new RegExp(`(?<!${TOKEN_CHAR})${escapeRegExp(a)}(?!\\.?[A-Za-z0-9+/=_-])`, "g");

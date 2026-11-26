@@ -30,7 +30,7 @@
   ],
   "files": {
     "modified": ["src/auth/middleware.ts", "src/auth/refresh.test.ts", "src/auth/refresh.ts"],
-    "inProgress": ["src/auth/middleware.ts"]
+    "inProgress": []
   },
   "claims": [],
   "decisions": [],

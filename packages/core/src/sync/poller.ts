@@ -41,9 +41,10 @@ export interface PollerDeps {
   /**
    * Called on every full (non-304) read with the remote blob sha of each of
    * our own agents' files (undefined if missing), for self-healing
-   * reconciliation (§2.4).
+   * reconciliation (§2.4). Returning `true` keeps the old etag, so the next
+   * poll re-lists the branch (a mismatch waiting for confirmation).
    */
-  onOwnFile?: (agentId: string, blobSha: string | undefined) => void;
+  onOwnFile?: (agentId: string, blobSha: string | undefined) => unknown;
   /** agentIds this machine publishes. */
   ownAgentIds?: () => Iterable<string>;
 }
@@ -154,9 +155,12 @@ export class Poller {
     const updated: string[] = [];
     const rejected: Record<string, number> = {};
     const present = new Set<string>();
-    await this.readTeamConfig(index.files);
+    // A config that vanished is only believed on the next full read; keep the
+    // old etag so that read happens even on a quiet branch (review, Nov 2026:
+    // otherwise every later poll is a 304 and an invalid config, once
+    // deleted, blocks pushes until a restart).
+    let complete = await this.readTeamConfig(index.files);
     let fetched = 0;
-    let complete = true;
     for (const f of index.files) {
       const agentId = agentIdFromPath(f.path);
       if (!agentId) continue; // .agents/config.json etc. are not cards
@@ -199,33 +203,40 @@ export class Poller {
       this.currentView = removeAgent(this.currentView, agentId);
     }
 
+    if (this.deps.onOwnFile && this.deps.ownAgentIds) {
+      const byPath = new Map(index.files.map((f) => [agentIdFromPath(f.path), f.blobSha]));
+      for (const id of this.deps.ownAgentIds()) {
+        // A publisher waiting to confirm a mismatch needs another full read.
+        if (this.deps.onOwnFile(id, byPath.get(id)) === true) complete = false;
+      }
+    }
     if (complete) this.etag = index.etag;
     this.fullReadDone = true;
     this.succeeded();
-
-    if (this.deps.onOwnFile && this.deps.ownAgentIds) {
-      const byPath = new Map(index.files.map((f) => [agentIdFromPath(f.path), f.blobSha]));
-      for (const id of this.deps.ownAgentIds()) this.deps.onOwnFile(id, byPath.get(id));
-    }
     return { ok: true, changed: true, updated, removed, rejected };
   }
 
-  /** Fetch `.agents/config.json` when its blob changed. A failed fetch throws (the etag stays put). */
-  private async readTeamConfig(files: readonly { path: string; blobSha: string; size?: number }[]) {
+  /**
+   * Fetch `.agents/config.json` when its blob changed. A failed fetch throws
+   * (the etag stays put). Returns false while a removal is still unconfirmed.
+   */
+  private async readTeamConfig(
+    files: readonly { path: string; blobSha: string; size?: number }[],
+  ): Promise<boolean> {
     const f = files.find((x) => x.path === TEAM_CONFIG_PATH);
     if (!f) {
       // A stale read can briefly miss a config that exists, and dropping it
       // would lift the team's rules for a push. Once one has been seen, only
       // believe it's gone when two reads in a row agree.
-      if (this.config.kind !== "none" && ++this.configMissingReads < 2) return;
+      if (this.config.kind !== "none" && ++this.configMissingReads < 2) return false;
       this.config = { kind: "none" };
-      return;
+      return true;
     }
     this.configMissingReads = 0;
-    if (this.config.kind !== "none" && this.config.blobSha === f.blobSha) return;
+    if (this.config.kind !== "none" && this.config.blobSha === f.blobSha) return true;
     if (f.size !== undefined && f.size > MAX_TEAM_CONFIG_BYTES) {
       this.config = { kind: "invalid", reason: "too large", blobSha: f.blobSha };
-      return;
+      return true;
     }
     const content = await this.deps.transport.readBlob(f.blobSha);
     this.metrics.blobsFetched++;
@@ -233,6 +244,7 @@ export class Poller {
     this.config = parsed.ok
       ? { kind: "ok", config: parsed.config, blobSha: f.blobSha }
       : { kind: "invalid", reason: parsed.reason, blobSha: f.blobSha };
+    return true;
   }
 
   private succeeded(): void {

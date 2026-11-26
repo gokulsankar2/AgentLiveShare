@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   Daemon,
   type GitHubRepoRef,
+  gitCheckouts,
   parseGitHubRemote,
   type RateLimitInfo,
   type SyncTransport,
@@ -173,6 +174,13 @@ export class Controller {
       stateDir: this.host.stateDir(repo.repoId),
       projectsDir: this.host.projectsDir,
       head: () => this.head,
+      ...(() => {
+        const c = gitCheckouts(
+          (args, cwd) => this.host.git([...SAFE_GIT, ...args], cwd),
+          this.repoRoot as string,
+        );
+        return { checkout: c.checkout, checkoutRoots: c.checkoutRoots };
+      })(),
       focused: () => this.host.focused(),
       ...(dryRun ? {} : this.tier2Option()),
       clock: () => this.host.clock(),

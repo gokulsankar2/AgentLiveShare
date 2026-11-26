@@ -51,15 +51,21 @@ function shrinkModified(c: AgentCard, keep: number): AgentCard | undefined {
 }
 
 const STEPS: readonly Step[] = [
-  // --- spec order (§1.4, revised in Week 3: notes moved after summary) ---
-  {
-    name: "decisions",
-    apply: (c) => (c.decisions.length ? { ...c, decisions: c.decisions.slice(0, -1) } : undefined),
-  },
+  // --- spec order (§1.4; revised in Week 3 and in the Nov 2026 review) ---
   {
     name: "files.modified",
     // Keeps the most recent few files: a bare "+N more" tells a teammate nothing.
     apply: (c) => shrinkModified(c, MIN_MODIFIED_FILES),
+  },
+  {
+    // Every in-progress file is also in files.modified, so beyond the few most
+    // recent ones this list only repeats paths. It goes before anything a
+    // teammate taking over the work needs (review, Nov 2026).
+    name: "files.inProgress.tail",
+    apply: (c) =>
+      c.files.inProgress.length > MIN_MODIFIED_FILES
+        ? { ...c, files: { ...c.files, inProgress: c.files.inProgress.slice(0, -1) } }
+        : undefined,
   },
   {
     name: "tasks.done",
@@ -67,6 +73,12 @@ const STEPS: readonly Step[] = [
       const i = c.tasks.findIndex((t) => t.state === "done");
       return i === -1 ? undefined : { ...c, tasks: c.tasks.filter((_, j) => j !== i) };
     },
+  },
+  {
+    // Decisions are the "why" a teammate picking up the work can't get from
+    // the diff; they used to be dropped first, so Tier 2's never survived.
+    name: "decisions",
+    apply: (c) => (c.decisions.length ? { ...c, decisions: c.decisions.slice(0, -1) } : undefined),
   },
   {
     name: "summary",

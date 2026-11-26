@@ -144,12 +144,13 @@ export class Publisher {
   /**
    * Our remote file doesn't hold what we last pushed (lost write, compaction
    * race, someone else wrote it): re-assert our state on the next tick (§2.4).
+   * Returns true while a mismatch waits for confirmation by another full read.
    */
-  reconcile(remoteBlobSha: string | undefined): void {
-    if (this.mode !== "ready" || this.lastPushAt === undefined) return;
+  reconcile(remoteBlobSha: string | undefined): boolean {
+    if (this.mode !== "ready" || this.lastPushAt === undefined) return false;
     if (remoteBlobSha === this.knownBlobSha) {
       this.suspect = undefined;
-      return;
+      return false;
     }
     // One mismatching poll may just be a stale read: act on the second in a
     // row that reports the same remote sha. Keep our own sha either way; if
@@ -157,9 +158,12 @@ export class Publisher {
     if (this.suspect && this.suspect.sha === remoteBlobSha) {
       this.forceReason = "reconcile";
       this.suspect = undefined;
-    } else {
-      this.suspect = { sha: remoteBlobSha };
+      return false;
     }
+    this.suspect = { sha: remoteBlobSha };
+    // Ask for another full read: on a quiet branch the next polls would all
+    // be 304s, and the second read that confirms the mismatch would never come.
+    return true;
   }
 
   /** Called on a timer (and after events). Pushes at most once. Never throws. */

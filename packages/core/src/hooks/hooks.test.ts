@@ -9,6 +9,7 @@ import {
   MAX_HOOK_CONTEXT,
   parseHookInput,
   preToolUseContext,
+  promptSubmitContext,
   sessionStartContext,
 } from "./hooks.js";
 import {
@@ -67,7 +68,11 @@ async function view(cards: AgentCard[]) {
       fetchedAt: new Date(T0 - 2_000).toISOString(),
       serverOffsetMs: 0,
       pollIntervalMs: 10_000,
-      ownAgentIds: [ME],
+      // Every "me--" agent is published from this machine.
+      ownAgentIds: [
+        ME,
+        ...cards.map((c) => c.agentId).filter((id) => id.startsWith("me--") && id !== ME),
+      ],
       agents: Object.fromEntries(cards.map((c) => [c.agentId, { card: c }])),
     }),
   );
@@ -100,18 +105,39 @@ describe("hooks: SessionStart (als status --brief)", () => {
     expect(ctx).toContain("call check_conflicts");
   });
 
-  it("stays silent with no view, no teammates, or only idle/ended ones", async () => {
+  it("stays silent with no view, no teammates, or only agents that finished hours ago", async () => {
     expect(
       await sessionStartContext({ stateDir: root, input: startInput, now: T0 }),
     ).toBeUndefined();
+    const hoursAgo = new Date(T0 - 3 * 60 * 60_000).toISOString();
     await view([
       card(ME),
-      card("old--00000001", { status: "ended" }),
-      card("zed--00000002", { status: "idle" }),
+      card("old--00000001", { status: "ended", updatedAt: hoursAgo }),
+      card("zed--00000002", { status: "idle", updatedAt: hoursAgo }),
     ]);
     expect(
       await sessionStartContext({ stateDir: root, input: startInput, now: T0 }),
     ).toBeUndefined();
+  });
+
+  it("lists a teammate whose agent finished recently, with what it changed (use case 1)", async () => {
+    await view([
+      card(ME),
+      card(BOB, {
+        status: "ended",
+        updatedAt: new Date(T0 - 40 * 60_000).toISOString(),
+        files: { modified: ["src/billing/invoice.ts"], inProgress: [] },
+        notes: [
+          { to: "me", text: "Invoice totals done; tests left", at: new Date(T0).toISOString() },
+        ],
+      }),
+    ]);
+    const ctx = await sessionStartContext({ stateDir: root, input: startInput, now: T0 });
+    expect(ctx).toContain("Teammate agents in this repo: 1 finished in the last 2 hours.");
+    expect(ctx).toContain('"phase": "finished"');
+    expect(ctx).toContain("src/billing/invoice.ts");
+    expect(ctx).toContain("Invoice totals done; tests left");
+    expect(ctx).toContain("get_handoff_context");
   });
 
   it("falls back to a count instead of cutting the framed block when the list is too long", async () => {
@@ -120,7 +146,9 @@ describe("hooks: SessionStart (als status --brief)", () => {
     );
     await view(many);
     const ctx = await sessionStartContext({ stateDir: root, input: startInput, now: T0 });
-    expect(ctx).toContain("40 teammate agents are active; the list is too long to include");
+    expect(ctx).toContain(
+      "40 teammate agents are working or finished recently; the list is too long to include",
+    );
     expect(ctx).not.toContain(UNTRUSTED_PREFACE);
     expect((ctx ?? "").length).toBeLessThan(MAX_HOOK_CONTEXT);
   });
@@ -187,6 +215,7 @@ describe("hooks: installing into .claude/settings.local.json", () => {
       `node '/ext dir/als.js' status --brief --repo acme/widgets ${HOOK_MARKER}`,
     );
     expect(cmds.check).toBe(`node '/ext dir/als.js' check --repo acme/widgets ${HOOK_MARKER}`);
+    expect(cmds.updates).toBe(`node '/ext dir/als.js' updates --repo acme/widgets ${HOOK_MARKER}`);
     expect(shellQuote("it's")).toBe("'it'\\''s'");
   });
 
@@ -227,6 +256,17 @@ describe("hooks: installing into .claude/settings.local.json", () => {
         ],
       },
     ]);
+    expect(hooks.UserPromptSubmit).toEqual([
+      {
+        hooks: [
+          {
+            type: "command",
+            command: `node /new/als.js updates --repo acme/widgets ${HOOK_MARKER}`,
+            timeout: 10,
+          },
+        ],
+      },
+    ]);
     expect(removeAlsHooks(twice)).toEqual(theirs);
     expect(removeAlsHooks(mergeAlsHooks(undefined, cmds))).toEqual({});
   });
@@ -243,7 +283,11 @@ describe("hooks: installing into .claude/settings.local.json", () => {
     await installHooks(root, cmds);
     const installed = JSON.parse(await readFile(path, "utf8"));
     expect(installed.model).toBe("x");
-    expect(Object.keys(installed.hooks).sort()).toEqual(["PreToolUse", "SessionStart"]);
+    expect(Object.keys(installed.hooks).sort()).toEqual([
+      "PreToolUse",
+      "SessionStart",
+      "UserPromptSubmit",
+    ]);
     await uninstallHooks(root);
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ model: "x" });
   });
@@ -261,7 +305,7 @@ describe("hooks: live vs stale in the heads-up (Week-4 live check)", () => {
       now: T0,
     });
     expect(ctx?.split("\n")[0]).toBe(
-      "Agent Live Share heads-up: a teammate's agent is working on this file. 1 other listed card is stale (no update for over 10 minutes). This is advisory and the edit has not been blocked. If the overlap matters, ask the user before continuing; use post_note only if the user wants to message the teammate.",
+      "Agent Live Share heads-up: a teammate's agent is working on this file right now. a teammate's agent worked on this file, but its card hasn't updated in over 10 minutes, so it may be asleep or stopped. This is advisory and the edit has not been blocked. If the overlap matters, ask the user before continuing; use post_note only if the user wants to message the teammate.",
     );
     expect(ctx).not.toContain("consider coordinating first");
   });
@@ -275,8 +319,110 @@ describe("hooks: live vs stale in the heads-up (Week-4 live check)", () => {
       now: T0,
     });
     expect(ctx?.split("\n")[0]).toMatch(
-      /^Agent Live Share heads-up: a teammate's agent worked on this file recently, but its card hasn't updated in over 10 minutes, so it may be asleep or finished\./,
+      /^Agent Live Share heads-up: a teammate's agent worked on this file, but its card hasn't updated in over 10 minutes, so it may be asleep or stopped\./,
     );
     expect(ctx).not.toContain("is working on this file");
+  });
+
+  it("says a finished agent finished, not that it is working (review, Nov 2026)", async () => {
+    await view([
+      card(ME),
+      card(BOB, {
+        status: "waiting_on_user",
+        files: { modified: ["src/billing/invoice.ts"], inProgress: ["src/billing/invoice.ts"] },
+      }),
+    ]);
+    const ctx = await preToolUseContext({
+      stateDir: root,
+      input: editInput(`${REPO}/src/billing/invoice.ts`),
+      repoRoot: REPO,
+      now: T0,
+    });
+    expect(ctx?.split("\n")[0]).toContain(
+      "a teammate's agent recently finished work that changed this file; that change may be on another branch or not pushed yet",
+    );
+    expect(ctx).not.toContain("working on this file");
+    expect(ctx).toContain('"reasons": [\n          "modified"');
+    expect(ctx).toContain('"phase": "finished"');
+  });
+
+  it("doesn't count a finished or sleeping teammate's leftover claim as live", async () => {
+    const claim = {
+      glob: "src/**",
+      since: new Date(T0 - 30 * 60_000).toISOString(),
+      until: new Date(T0 + 60 * 60_000).toISOString(),
+    };
+    const run = () =>
+      preToolUseContext({
+        stateDir: root,
+        input: editInput(`${REPO}/src/other.ts`),
+        repoRoot: REPO,
+        now: T0,
+      });
+    // Ended: the claim holds nothing any more.
+    await view([card(ME), card(BOB, { status: "ended", claims: [claim] })]);
+    expect(await run()).toBeUndefined();
+    // Asleep: counted once, as stale.
+    await view([card(ME), card(BOB, { updatedAt: stale, claims: [claim] })]);
+    const ctx = await run();
+    expect(ctx).toContain("may be asleep or stopped");
+    expect(ctx).not.toContain("right now");
+  });
+});
+
+describe("hooks: UserPromptSubmit (als updates)", () => {
+  const promptInput = { session_id: SELF_SID, hook_event_name: "UserPromptSubmit", cwd: REPO };
+  const run = (now = T0) => promptSubmitContext({ stateDir: root, input: promptInput, now });
+
+  it("tells a running agent once that a teammate's agent finished, with the files it also edited", async () => {
+    const mine = card(ME, {
+      files: { modified: ["src/billing/invoice.ts", "src/x.ts"], inProgress: ["src/x.ts"] },
+    });
+    await view([mine, card(BOB)]);
+    // Session start: Bob is working; that's the baseline.
+    await sessionStartContext({ stateDir: root, input: startInput, now: T0 });
+    expect(await run()).toBeUndefined();
+
+    await view([
+      mine,
+      card(BOB, {
+        status: "waiting_on_user",
+        seq: 2,
+        files: { modified: ["src/billing/invoice.ts"], inProgress: [] },
+      }),
+    ]);
+    const ctx = await run(T0 + 60_000);
+    expect(ctx).toContain(
+      "- bob's agent (bob--0badc0de) finished its work in this repository. It changed 1 file you have also edited.",
+    );
+    expect(ctx).toContain('"overlapsYourFiles": [\n      "src/billing/invoice.ts"');
+    expect(ctx).toContain("ask the user before continuing");
+    expect(ctx).toContain(UNTRUSTED_PREFACE);
+    // Told once.
+    expect(await run(T0 + 120_000)).toBeUndefined();
+  });
+
+  it("reports a teammate that started working, and marks your own other sessions", async () => {
+    await view([card(ME)]);
+    await sessionStartContext({ stateDir: root, input: startInput, now: T0 });
+    await view([card(ME), card("me--22222222", { intent: "Second session" })]);
+    const ctx = await run();
+    expect(ctx).toContain(
+      "- Your other session (me--22222222) started working in this repository.",
+    );
+    expect(ctx).toContain('"yours": true');
+  });
+
+  it("reports recently finished agents on the first prompt when there's no baseline, and stays quiet without a session id or view", async () => {
+    expect(await run()).toBeUndefined(); // no view
+    await view([card(ME), card(BOB, { status: "idle" })]);
+    expect(
+      await promptSubmitContext({ stateDir: root, input: { hook_event_name: "x" }, now: T0 }),
+    ).toBeUndefined();
+    expect(await run()).toContain("finished its work");
+    const out = JSON.parse(hookOutput("UserPromptSubmit", "x"));
+    expect(out).toEqual({
+      hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "x" },
+    });
   });
 });

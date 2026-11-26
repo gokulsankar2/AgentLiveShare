@@ -155,6 +155,13 @@ const TAG_OPEN = "[REDACTED:";
 export function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
   let cut = Math.max(0, max - 1);
+  // End at a word boundary when one is near: a cut mid-word can turn
+  // "token: createGithubTokenProvider" into a fragment the egress gate reads
+  // as a secret, and blocks the whole card (review, Nov 2026).
+  if (!/\s/.test(text[cut] ?? " ")) {
+    const space = text.slice(0, cut).search(/\s\S*$/);
+    if (space >= Math.floor(cut * 0.6)) cut = space;
+  }
   const code = text.charCodeAt(cut - 1);
   if (code >= 0xd800 && code <= 0xdbff) cut--;
   const open = cut > 0 ? text.lastIndexOf(TAG_OPEN, cut - 1) : -1;

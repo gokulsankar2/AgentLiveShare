@@ -14,6 +14,7 @@ export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
 /** Hooks block the session (SessionStart) or the tool call (PreToolUse) while they run. */
 export const STATUS_TIMEOUT_S = 15;
 export const CHECK_TIMEOUT_S = 10;
+export const UPDATES_TIMEOUT_S = 10;
 
 export class HooksSettingsError extends Error {
   override name = "HooksSettingsError";
@@ -26,13 +27,19 @@ export function shellQuote(arg: string): string {
 export interface HookCommands {
   status: string;
   check: string;
+  /** UserPromptSubmit: teammates' agents that finished or started since the last prompt. */
+  updates: string;
 }
 
-/** `node <als.js> status --brief --repo <owner/name> --als-hook`, and the same for `check`. */
+/** `node <als.js> status --brief --repo <owner/name> --als-hook`, and the same for `check` and `updates`. */
 export function alsHookCommands(alsScript: string, repo: string, node = "node"): HookCommands {
   const base = [node, alsScript].map(shellQuote).join(" ");
   const tail = `--repo ${shellQuote(repo)} ${HOOK_MARKER}`;
-  return { status: `${base} status --brief ${tail}`, check: `${base} check ${tail}` };
+  return {
+    status: `${base} status --brief ${tail}`,
+    check: `${base} check ${tail}`,
+    updates: `${base} updates ${tail}`,
+  };
 }
 
 type Json = Record<string, unknown>;
@@ -78,6 +85,11 @@ export function mergeAlsHooks(settings: unknown, cmds: HookCommands): Json {
       matcher: EDIT_TOOLS_MATCHER,
       hooks: [{ type: "command", command: cmds.check, timeout: CHECK_TIMEOUT_S }],
     },
+  ];
+  // UserPromptSubmit takes no matcher.
+  hooks.UserPromptSubmit = [
+    ...withoutOurs(hooks.UserPromptSubmit),
+    { hooks: [{ type: "command", command: cmds.updates, timeout: UPDATES_TIMEOUT_S }] },
   ];
   return { ...s, hooks };
 }

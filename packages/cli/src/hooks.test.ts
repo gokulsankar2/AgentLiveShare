@@ -114,7 +114,7 @@ describe("als status / als check as Claude Code hooks", () => {
     await bobView();
     const s = io(undefined);
     expect(await statusCommand(["--state-dir", root], s.h)).toBe(0);
-    expect(s.out.join("")).toContain("1 teammate agent active or idle");
+    expect(s.out.join("")).toContain("Teammate agents in this repo: 1 working now.");
     const c = io(undefined, () => "/");
     expect(await checkCommand(["/src/billing/invoice.ts", "--state-dir", root], c.h)).toBe(0);
     expect(c.out.join("")).toContain("Possible conflicts on 1 of 1 path");

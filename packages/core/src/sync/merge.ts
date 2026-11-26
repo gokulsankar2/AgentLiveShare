@@ -1,3 +1,4 @@
+import { isValidClaimGlob, MAX_CLAIM_TTL_MINUTES } from "../daemon/outbox.js";
 import { matchesAnyGlob } from "../redact/glob.js";
 import { AgentCard, type Claim, SCHEMA_VERSION } from "../schema.js";
 import { agentIdFromPath } from "./transport.js";
@@ -54,7 +55,28 @@ export function parseRemoteCard(path: string, content: string): RemoteCardResult
   if (card.agentId !== agentId || !card.agentId.startsWith(`${card.owner.login}--`)) {
     return { ok: false, reason: "mismatch" };
   }
-  return { ok: true, card };
+  return {
+    ok: true,
+    card: { ...card, claims: card.claims.filter((c) => plausibleClaim(c, card)) },
+  };
+}
+
+/**
+ * The writer-side claim rules, re-checked on read: any collaborator can write
+ * a card, and a claim with an ancient `since` and a far-future `until` would
+ * otherwise win every path, forever (review, Nov 2026). A claim must be a
+ * valid repo-relative glob, last at most the 120-min TTL, and not start after
+ * the card was written (each with the ±2 min skew tolerance).
+ */
+export function plausibleClaim(claim: Claim, card: Pick<AgentCard, "updatedAt">): boolean {
+  const since = Date.parse(claim.since);
+  const until = Date.parse(claim.until);
+  const updated = Date.parse(card.updatedAt);
+  return (
+    isValidClaimGlob(claim.glob) &&
+    until - since <= MAX_CLAIM_TTL_MINUTES * 60_000 + SKEW_TOLERANCE_MS &&
+    since <= updated + SKEW_TOLERANCE_MS
+  );
 }
 
 export interface ViewEntry {
