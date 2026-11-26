@@ -251,7 +251,9 @@ describe("sync: rate-budget metrics", () => {
       write: 2,
       delete: 0,
       conflict: 1,
+      deleteConflict: 0,
       error: 1,
+      gated: 0,
     });
     now += METRICS_WINDOW_MS;
     expect(m.perHour()).toEqual({
@@ -261,7 +263,9 @@ describe("sync: rate-budget metrics", () => {
       write: 0,
       delete: 0,
       conflict: 0,
+      deleteConflict: 0,
       error: 0,
+      gated: 0,
     });
   });
 });

@@ -3,17 +3,21 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
+  type AgentProcess,
   alsHookCommands,
   checkConflicts,
   defaultStateDir,
   HOOK_MARKER,
   type HookInput,
+  hookAgentProcess,
   hookOutput,
   installHooks,
   loadView,
   parseHookInput,
   preToolUseContext,
   promptSubmitContext,
+  psLookup,
+  recordAgentSession,
   sessionStartContext,
   teamStatus,
   uninstallHooks,
@@ -30,6 +34,8 @@ export interface HookIo extends Io {
   /** All of stdin, or undefined when it's a terminal. */
   stdin: () => Promise<string | undefined>;
   clock?: () => number;
+  /** The Claude Code process this hook runs for (injected in tests). */
+  agentProcess?: () => AgentProcess | undefined;
 }
 
 const MAX_STDIN = 1024 * 1024;
@@ -103,6 +109,13 @@ export async function statusCommand(argv: string[], io: HookIo = hookIo): Promis
   if (input?.hook_event_name || values[HOOK_MARKER.slice(2)]) {
     try {
       if (!stateDir || !input) return 0;
+      // Tell this session's als-mcp which session it serves now (after
+      // /clear its spawn-time CLAUDE_CODE_SESSION_ID is stale).
+      if (input.session_id) {
+        const proc = (io.agentProcess ?? (() => hookAgentProcess(psLookup, process.pid)))();
+        if (proc)
+          await recordAgentSession(stateDir, proc, input.session_id, clock()).catch(() => {});
+      }
       const ctx = await sessionStartContext({ stateDir, input, now: clock() });
       if (ctx) io.stdout(`${hookOutput("SessionStart", ctx)}\n`);
     } catch {

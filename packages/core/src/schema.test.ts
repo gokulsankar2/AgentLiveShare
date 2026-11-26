@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AgentCard, MAX_CARD_BYTES, serializedCardBytes } from "./schema.js";
+import { AgentCard, agentCardJsonSchema, MAX_CARD_BYTES, serializedCardBytes } from "./schema.js";
 
 // The example card from docs/ARCHITECTURE.md §1.4 (synthetic values).
 const exampleCard = (): AgentCard => ({
@@ -97,5 +97,20 @@ describe("AgentCard schema", () => {
 
   it("rejects a timestamp that is not ISO-8601", () => {
     expect(AgentCard.safeParse({ ...exampleCard(), updatedAt: "yesterday" }).success).toBe(false);
+  });
+});
+
+describe("schema: JSON Schema export (§1.4)", () => {
+  it("describes every card field and requires them", () => {
+    const s = agentCardJsonSchema() as {
+      $schema: string;
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+    expect(s.$schema).toContain("json-schema.org");
+    expect(Object.keys(s.properties).sort()).toEqual(Object.keys(AgentCard.shape).sort());
+    expect(s.required).toEqual(
+      expect.arrayContaining(["v", "agentId", "seq", "updatedAt", "claims"]),
+    );
   });
 });

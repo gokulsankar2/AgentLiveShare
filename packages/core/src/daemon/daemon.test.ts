@@ -1,12 +1,12 @@
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRemote, MemoryTransport } from "../sync/memory.js";
 import { agentPath } from "../sync/transport.js";
-import { Daemon, type ViewFile } from "./daemon.js";
+import { Daemon, LockLostError, type ViewFile } from "./daemon.js";
 import { writeOutboxEntry } from "./outbox.js";
-import { isInsideRepo, sid8FromFile } from "./session.js";
+import { isInsideRepo, type SessionTracker, sid8FromFile } from "./session.js";
 import { claudeProjectSlug, DaemonLock, defaultStateDir, LOCK_STALE_MS } from "./state.js";
 
 // docs/ARCHITECTURE.md §1.1 / §1.3 and the Week-2 deliverable: two daemons
@@ -698,6 +698,288 @@ describe("daemon: Tier-2 input lists the session's own files (Week-4 live check)
     await daemon.trackedSessions[0]?.tier2Settled();
     expect(inputs).toHaveLength(1);
     expect(inputs[0]?.facts.files).toEqual(["src/billing/invoice.ts"]);
+    await daemon.stop();
+  });
+});
+
+describe("daemon: Nov 2026 review fixes (second pass)", () => {
+  it("writes no state files on stop after another daemon took the lock", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const first = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await first.daemon.start();
+    await first.daemon.tick();
+    now += LOCK_STALE_MS + 1;
+    const second = makeDaemon({ login: "alice", files: [], remote, now: () => now });
+    expect(await second.daemon.start()).toEqual({ ok: true });
+    await second.daemon.tick();
+    const theirs = await readFile(second.daemon.viewPath, "utf8");
+    await expect(first.daemon.tick()).rejects.toBeInstanceOf(LockLostError);
+    await first.daemon.stop();
+    expect(await readFile(second.daemon.viewPath, "utf8")).toBe(theirs);
+    expect((JSON.parse(theirs) as ViewFile).ownAgentIds).toEqual([]);
+    await second.daemon.stop();
+  });
+
+  it("measures staleness against the nominal poll interval, not the backoff delay", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const transport = new MemoryTransport(remote);
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport,
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      clock: () => now,
+      random: () => 0.5,
+      sleep: async () => {},
+    });
+    await daemon.start();
+    await daemon.tick();
+    transport.faults = { unavailableRate: 1 };
+    let maxInterval = 0;
+    for (let s = 1; s <= 300; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+      maxInterval = Math.max(maxInterval, daemon.buildView().pollIntervalMs);
+    }
+    // The poller backed off to 160 s, but the view's interval stays nominal.
+    expect(daemon.poller.metrics.failures).toBeGreaterThanOrEqual(4);
+    expect(maxInterval).toBe(10_000);
+    await daemon.stop();
+  });
+
+  it("logs a reason for not pushing once per change, including outages", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    remote.commit(".agents/config.json", JSON.stringify({ extraPatterns: ["(a+)+"] }));
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const transport = new MemoryTransport(remote);
+    const logs: string[] = [];
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport,
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      clock: () => now,
+      random: () => 0.5,
+      sleep: async () => {},
+      log: (m) => logs.push(m),
+    });
+    await daemon.start();
+    for (let s = 0; s < 10; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    expect(logs.filter((l) => l.includes("not pushing alice--aaaaaaaa: blocked"))).toHaveLength(1);
+
+    // Fix the config, then go offline: the outage is logged once too.
+    remote.commit(
+      ".agents/config.json",
+      JSON.stringify({}),
+      remote.head.files.get(".agents/config.json"),
+    );
+    transport.faults = { unavailableRate: 1 };
+    for (let s = 10; s < 200; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    expect(logs.filter((l) => l.startsWith("not pushing alice--aaaaaaaa: unavailable"))).toEqual(
+      [],
+    ); // the config fix was never read: no push attempted
+    expect(logs.filter((l) => l.startsWith("poll failed: unavailable"))).toHaveLength(1);
+    await daemon.stop();
+  });
+
+  it("logs a failed push once while offline", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick();
+    const transport = (daemon as unknown as { opts: { transport: MemoryTransport } }).opts
+      .transport;
+    transport.faults = { unavailableRate: 1 };
+    await appendFile(file, prompt(SID_A, 20, "Now fix the clock-skew tests"));
+    for (let s = 20; s < 400; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    expect(
+      logs.filter((l) => l.startsWith("not pushing alice--aaaaaaaa: unavailable")),
+    ).toHaveLength(1);
+    await daemon.stop();
+  });
+
+  it("lets GC remove a tracked session's card once it has been ended for days, and doesn't re-create it", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon, logs } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    // Tick every 10 minutes for 9 days: the card goes ended, then is 7 days old.
+    for (let t = 0; t <= 9 * 24 * 6; t++) {
+      now = T0 + t * 10 * 60_000;
+      await daemon.tick();
+    }
+    expect(logs).toContain("gc: removed alice--aaaaaaaa (ended over 7 days ago)");
+    expect(remote.read(agentPath("alice--aaaaaaaa"))).toBeUndefined();
+    expect(logs.some((l) => l.includes("(reconcile)"))).toBe(false);
+    await daemon.stop();
+  });
+
+  it("starts no lower than local.json's seq when its remote card is gone", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const first = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await first.daemon.start();
+    await first.daemon.tick();
+    await appendFile(file, edit(SID_A, 20, "t1", `${REPO}/src/auth/refresh.ts`));
+    for (let s = 20; s <= 90; s++) {
+      now = T0 + s * 1000;
+      await first.daemon.tick();
+    }
+    const seq = first.daemon.trackedSessions[0]?.publisher.seq as number;
+    expect(seq).toBeGreaterThanOrEqual(2);
+    await first.daemon.stop();
+    remote.remove(agentPath("alice--aaaaaaaa")); // GC'd while we were down
+    const second = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await second.daemon.start();
+    now += 1000;
+    await second.daemon.tick();
+    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").seq).toBe(seq);
+    await second.daemon.stop();
+  });
+
+  it("does not re-render a quiet session every tick", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const { daemon } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    await daemon.tick();
+    const s = daemon.trackedSessions[0] as SessionTracker;
+    const render = vi.spyOn(s, "render");
+    for (let t = 1; t <= 120; t++) {
+      now = T0 + t * 1000;
+      await daemon.tick();
+    }
+    expect(render.mock.calls.length).toBeLessThanOrEqual(2);
+    // A status boundary (idle at 5 min) still re-renders and pushes it.
+    for (let t = 121; t <= 330; t++) {
+      now = T0 + t * 1000;
+      await daemon.tick();
+    }
+    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").status).toBe("idle");
+    await daemon.stop();
+  });
+});
+
+describe("daemon: subagent transcripts (Nov 2026 review)", () => {
+  it("puts a subagent's file edits on the parent session's card", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    const subDir = join(root, SID_A, "subagents");
+    await mkdir(subDir, { recursive: true });
+    const sub = (sec: number, entry: Record<string, unknown>) =>
+      line(SID_A, sec, { isSidechain: true, agentId: "a1b2c3", ...entry });
+    await writeFile(
+      join(subDir, "agent-a1b2c3.jsonl"),
+      sub(1, { type: "user", message: { role: "user", content: "Write the rotation helper" } }) +
+        sub(2, {
+          type: "assistant",
+          message: {
+            role: "assistant",
+            stop_reason: "tool_use",
+            content: [
+              {
+                type: "tool_use",
+                id: "s1",
+                name: "Write",
+                input: { file_path: `${REPO}/src/auth/rotate.ts`, content: "x" },
+              },
+            ],
+          },
+        }) +
+        sub(3, {
+          type: "assistant",
+          message: {
+            role: "assistant",
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: "Done: the helper is written." }],
+          },
+        }),
+    );
+    const { daemon } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
+    await daemon.start();
+    for (let s = 0; s <= 70; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick();
+    }
+    const card = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
+    expect(card.files.modified).toEqual(["src/auth/rotate.ts"]);
+    // The subagent's own reply and prompt are not the session's.
+    expect(JSON.stringify(card)).not.toContain("Write the rotation helper");
+    expect(card.status).toBe("active");
+    await daemon.stop();
+  });
+});
+
+describe("daemon: a hung git call (security review, Nov 2026)", () => {
+  it("keeps ticking and pushing while a checkout refresh never returns", async () => {
+    let now = T0;
+    const remote = new MemoryRemote(() => now);
+    const file = join(root, `${SID_A}.jsonl`);
+    await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
+    let calls = 0;
+    const daemon = new Daemon({
+      repoId: "github.com/acme/widgets",
+      repoRoot: REPO,
+      login: "alice",
+      transport: new MemoryTransport(remote),
+      stateDir: join(root, "state-alice"),
+      projectsDir: join(root, "projects"),
+      sessionFiles: [file],
+      head: () => "abc1234",
+      // First resolution answers; every refresh after that hangs forever.
+      checkout: (cwd) =>
+        calls++ === 0 ? Promise.resolve({ root: cwd, head: "abc1234" }) : new Promise(() => {}),
+      clock: () => now,
+      random: () => 0.5,
+      sleep: async () => {},
+    });
+    await daemon.start();
+    await daemon.tick();
+    await appendFile(file, edit(SID_A, 40, "t1", `${REPO}/src/auth/refresh.ts`));
+    for (let s = 1; s <= 120; s++) {
+      now = T0 + s * 1000;
+      await daemon.tick(); // would never return if the tick awaited the hung refresh
+    }
+    expect(calls).toBeGreaterThan(1);
+    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").files.modified).toEqual([
+      "src/auth/refresh.ts",
+    ]);
     await daemon.stop();
   });
 });

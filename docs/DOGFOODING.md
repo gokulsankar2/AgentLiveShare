@@ -16,7 +16,7 @@ Everyone with read access to the chosen repo can read your cards. Agree on the r
 
 ## What you need
 
-- Node ≥ 20 and pnpm 12
+- Node ^22.12, ^24 or ≥ 26 (vitest 5 needs one of these to run the tests) and pnpm 12
 - VS Code 1.95 or newer
 - Claude Code (CLI or desktop app) with its `claude` command on PATH (for "Set up MCP")
 - Push access to the dogfood repo

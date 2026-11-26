@@ -1,18 +1,36 @@
-import type {
-  DeleteResult,
-  RateLimitInfo,
-  ReadIndexResult,
-  SyncTransport,
-  WriteResult,
+import {
+  type DeleteResult,
+  RateLimitedError,
+  type RateLimitInfo,
+  type ReadIndexResult,
+  type SyncTransport,
+  type WriteResult,
 } from "./transport.js";
 
 // Rate-budget metrics — docs/ARCHITECTURE.md §2.4 ("Log these as metrics")
 // and the Week-2 deliverable ("Metrics show calls/hr"). Wraps any transport
 // and counts calls over a sliding one-hour window.
+//
+// It is also the daemon's one shared rate-limit gate: a `retry-after` that
+// any caller (poller, a publisher, GC) receives holds back every caller's
+// requests until it passes (review, Nov 2026: only the caller that got it
+// waited, and the others kept hitting the limit).
 
 export const METRICS_WINDOW_MS = 60 * 60_000;
 
-export type CallKind = "poll" | "poll304" | "blob" | "write" | "delete" | "conflict" | "error";
+export type CallKind =
+  | "poll"
+  | "poll304"
+  | "blob"
+  | "write"
+  | "delete"
+  /** A write that lost its compare-and-swap. */
+  | "conflict"
+  /** A GC delete that found the card changed (alive): not a write conflict. */
+  | "deleteConflict"
+  | "error"
+  /** Calls held back by the shared rate-limit gate (no request made). */
+  | "gated";
 
 export type CallsPerHour = Record<CallKind, number>;
 
@@ -23,7 +41,9 @@ const KINDS: readonly CallKind[] = [
   "write",
   "delete",
   "conflict",
+  "deleteConflict",
   "error",
+  "gated",
 ];
 
 export class MeteredTransport implements SyncTransport {
@@ -34,8 +54,12 @@ export class MeteredTransport implements SyncTransport {
     write: [],
     delete: [],
     conflict: [],
+    deleteConflict: [],
     error: [],
+    gated: [],
   };
+  /** Local time until which every call is refused (a shared retry-after). */
+  private blockedUntil = 0;
 
   constructor(
     private readonly inner: SyncTransport,
@@ -51,11 +75,18 @@ export class MeteredTransport implements SyncTransport {
   }
 
   private async call<T>(kind: CallKind, run: () => Promise<T>): Promise<T> {
+    const wait = this.blockedUntil - this.clock();
+    if (wait > 0) {
+      this.record("gated");
+      throw new RateLimitedError(wait);
+    }
     this.record(kind);
     try {
       return await run();
     } catch (err) {
       this.record("error");
+      if (err instanceof RateLimitedError)
+        this.blockedUntil = Math.max(this.blockedUntil, this.clock() + err.retryAfterMs);
       throw err;
     }
   }
@@ -82,7 +113,7 @@ export class MeteredTransport implements SyncTransport {
     if (!del) return undefined;
     return async (path, sha) => {
       const r = await this.call("delete", () => del(path, sha));
-      if ("conflict" in r) this.record("conflict");
+      if ("conflict" in r) this.record("deleteConflict");
       return r;
     };
   }

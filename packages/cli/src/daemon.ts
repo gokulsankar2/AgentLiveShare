@@ -117,22 +117,35 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
   }
 
   const clock = io.clock ?? Date.now;
+  // git runs async with a short timeout once the daemon is up: a hung git
+  // (a network filesystem, a lock) must not block the event loop (security
+  // review, Nov 2026).
+  const git = (args: string[], cwd: string) =>
+    io.execAsync
+      ? io.execAsync("git", [...SAFE_GIT, ...args], cwd)
+      : Promise.resolve(io.exec("git", [...SAFE_GIT, ...args], cwd));
   let headAt = Number.NEGATIVE_INFINITY;
   let head: string | undefined;
+  let headRefresh: Promise<void> | undefined;
+  const refreshHead = () => {
+    headAt = clock();
+    headRefresh ??= git(["rev-parse", "--short", "HEAD"], repoRoot)
+      .then((h) => {
+        head = h && SHA_RE.test(h) ? h : undefined;
+      })
+      .finally(() => {
+        headRefresh = undefined;
+      });
+    return headRefresh;
+  };
+  await refreshHead();
   const headNow = () => {
-    if (clock() - headAt >= HEAD_CACHE_MS) {
-      headAt = clock();
-      const h = io.exec("git", [...SAFE_GIT, "rev-parse", "--short", "HEAD"], repoRoot);
-      head = h && SHA_RE.test(h) ? h : undefined;
-    }
+    if (clock() - headAt >= HEAD_CACHE_MS) void refreshHead();
     return head;
   };
 
   // Each session's own checkout (a worktree or second clone): its root and HEAD.
-  const checkouts = gitCheckouts(
-    async (args, cwd) => io.exec("git", [...SAFE_GIT, ...args], cwd),
-    repoRoot,
-  );
+  const checkouts = gitCheckouts(git, repoRoot);
 
   const transport = io.makeTransport
     ? io.makeTransport({ owner, repo, token })
@@ -141,14 +154,25 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
   const sessions = values.session?.map((f) => (isAbsolute(f) ? f : resolve(f)));
   let tier2: Tier2Summarizer | undefined;
   if (values.tier2) {
-    try {
-      tier2 = (io.makeTier2 ?? (() => anthropicSummarizer()))();
-    } catch {
+    const noCredentials = () => {
       io.stderr(
         "als daemon: --tier2 needs Anthropic credentials: set ANTHROPIC_API_KEY or run 'ant auth login'\n",
       );
       return 2;
+    };
+    try {
+      tier2 = (io.makeTier2 ?? (() => anthropicSummarizer()))();
+    } catch {
+      return noCredentials();
     }
+    // The SDK resolves credentials lazily, so constructing never fails:
+    // check now rather than fail every call later (review, Nov 2026).
+    const check = (await tier2.check?.()) ?? "ok";
+    if (check === "no_credentials") return noCredentials();
+    if (check === "unreachable")
+      io.stderr(
+        "als daemon: could not reach the Anthropic API to check credentials; Tier 2 stays on and retries per call\n",
+      );
   }
   const stamp = () => new Date(clock()).toISOString().slice(11, 19);
   const log = (m: string) => io.stderr(`[${stamp()}] ${m}\n`);

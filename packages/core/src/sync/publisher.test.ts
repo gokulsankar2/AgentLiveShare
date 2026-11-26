@@ -18,7 +18,9 @@ import { agentPath, RateLimitedError, type SyncTransport } from "./transport.js"
 const AGENT = "alice--7f3a9c1e";
 const T0 = Date.parse("2026-11-20T10:00:00Z");
 
-function harness(opts: { transport?: SyncTransport; remote?: MemoryRemote } = {}) {
+function harness(
+  opts: { transport?: SyncTransport; remote?: MemoryRemote; seqFloor?: () => number } = {},
+) {
   let now = T0;
   const remote = opts.remote ?? new MemoryRemote(() => now);
   const transport = opts.transport ?? new MemoryTransport(remote, {}, seededRandom(1));
@@ -50,6 +52,7 @@ function harness(opts: { transport?: SyncTransport; remote?: MemoryRemote } = {}
     transport,
     agentId: AGENT,
     render,
+    ...(opts.seqFloor ? { seqFloor: opts.seqFloor } : {}),
     clock: () => now,
     random: () => 0.5, // no jitter: backoff is exactly 250ms·2ⁿ
     sleep: async (ms) => {
@@ -350,5 +353,78 @@ describe("sync: Publisher — writes and seq", () => {
       semanticHash(card),
     );
     expect(semanticHash({ ...card, intent: "x" })).not.toBe(semanticHash(card));
+  });
+});
+
+describe("sync: Publisher — Nov 2026 review fixes", () => {
+  it("on a conflict with a higher remote seq, re-renders above it instead of going backwards", async () => {
+    const h = harness();
+    await h.publisher.tick(); // seq 0
+    // Another writer (the session resumed on a second machine) pushed seq 7.
+    const path = agentPath(AGENT);
+    h.remote.commit(path, JSON.stringify({ seq: 7 }), h.publisher.blobSha);
+    h.at(30);
+    h.state.intent = "Next";
+    h.publisher.mark("HIGH", h.now() - 10_000);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, seq: 8 });
+    expect(h.remoteSeq()).toBe(8); // the pushed bytes carry the new seq, not 1
+    expect(h.publisher.seq).toBe(9);
+  });
+
+  it("starts no lower than the seq floor (local.json, a reader's tombstone) when the remote file is gone", async () => {
+    const h = harness({ seqFloor: () => 12 });
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, seq: 12 });
+    expect(h.remoteSeq()).toBe(12);
+  });
+
+  it("keeps a HIGH mark that arrives while a push is in flight", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    const real = h.transport;
+    let midPush: (() => void) | undefined;
+    (h.publisher as unknown as { deps: { transport: SyncTransport } }).deps.transport = {
+      readIndex: (e) => real.readIndex(e),
+      readBlob: (s) => real.readBlob(s),
+      rateLimit: () => real.rateLimit(),
+      writeFile: async (p, c, s) => {
+        midPush?.();
+        return real.writeFile(p, c, s);
+      },
+    };
+    h.at(30);
+    h.state.intent = "Next";
+    h.publisher.mark("HIGH", h.now() - 10_000);
+    midPush = () => {
+      // e.g. a Tier-2 summary lands: the card changes after this push's render.
+      h.state.intent = "Changed during the push";
+      h.publisher.mark("HIGH", h.now());
+    };
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, seq: 1 });
+    midPush = undefined;
+    h.at(45); // 15s floor and 10s debounce since the late mark
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "debounce", seq: 2 });
+    expect(JSON.parse(h.remote.read(agentPath(AGENT)) ?? "{}").intent).toBe(
+      "Changed during the push",
+    );
+  });
+
+  it("lets a GC'd ended card go instead of re-creating it, and publishes again if the session resumes", async () => {
+    const h = harness();
+    h.state.status = "ended";
+    await h.publisher.tick();
+    h.remote.remove(agentPath(AGENT)); // another daemon's GC
+    h.publisher.reconcile(undefined);
+    h.publisher.reconcile(undefined); // confirmed
+    for (const sec of [20, 600, 3600]) {
+      h.at(sec);
+      expect((await h.publisher.tick()).pushed).toBe(false);
+    }
+    expect(h.remote.read(agentPath(AGENT))).toBeUndefined();
+    h.publisher.reconcile(undefined); // still gone: nothing to do
+    h.state.status = "active";
+    h.state.intent = "Resumed";
+    h.at(3700);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, seq: 1 });
+    expect(h.remoteSeq()).toBe(1);
   });
 });

@@ -127,6 +127,19 @@ describe("sync: Merger", () => {
     expect(back.view.tombstones).toEqual({});
   });
 
+  it("accepts a resumed session's lower seq over a tombstone only if it was written later", () => {
+    const old = card("alice--7f3a9c1e", 30);
+    let v = mergeCard(emptyView(), old, "s30", T0).view;
+    v = removeAgent(v, "alice--7f3a9c1e"); // GC'd
+    // A stale read of the deleted file: same updatedAt, lower seq.
+    expect(mergeCard(v, card("alice--7f3a9c1e", 29), "s29", T0).accepted).toBe(false);
+    // The session resumed a week later and restarted at seq 0.
+    const later = new Date(Date.parse(old.updatedAt) + 7 * 24 * 3600_000).toISOString();
+    const resumed = mergeCard(v, card("alice--7f3a9c1e", 0, { updatedAt: later }), "r0", T0);
+    expect(resumed.accepted).toBe(true);
+    expect(resumed.view.tombstones).toEqual({});
+  });
+
   it("never moves backwards when merging reads from a lagging, reordering remote", async () => {
     const remote = new MemoryRemote(() => T0);
     const random = seededRandom(7);
@@ -242,5 +255,50 @@ describe("sync: in-memory transport", () => {
     expect(await t.writeFile(path, "b", "0".repeat(40))).toEqual({ conflict: true });
     const w2 = await t.writeFile(path, "b", w1.blobSha);
     expect("blobSha" in w2 && remote.read(path)).toBe("b");
+  });
+});
+
+describe("sync: claim globs are anchored at the repo root (Nov 2026 review)", () => {
+  it("README.md claims the top-level README only; a directory claims what's below it", () => {
+    const until = new Date(T0 + 3_600_000).toISOString();
+    const withClaim = (glob: string) =>
+      card("alice--7f3a9c1e", 1, { claims: [{ glob, since: iso(T0), until }] });
+    const on = (glob: string, path: string) =>
+      claimsOn(mergeCard(emptyView(), withClaim(glob), "s", T0).view, path, T0).length > 0;
+    expect(on("README.md", "README.md")).toBe(true);
+    expect(on("README.md", "docs/README.md")).toBe(false);
+    expect(on("src/auth", "src/auth/refresh.ts")).toBe(true);
+    expect(on("src/auth/**", "src/auth/deep/x.ts")).toBe(true);
+    expect(on("src/*.ts", "src/a.ts")).toBe(true);
+    expect(on("src/*.ts", "lib/src/a.ts")).toBe(false);
+  });
+});
+
+describe("sync: future-dated cards (security review, Nov 2026)", () => {
+  it("re-dates a card from the future to the server's now, so it goes stale and its claims are checked", () => {
+    const future = new Date(T0 + 365 * 24 * 3600_000).toISOString();
+    const c = card("alice--7f3a9c1e", 1, {
+      updatedAt: future,
+      claims: [
+        {
+          glob: "src/**",
+          since: future,
+          until: new Date(Date.parse(future) + 60_000).toISOString(),
+        },
+      ],
+    });
+    const path = agentPath("alice--7f3a9c1e");
+    const r = parseRemoteCard(path, JSON.stringify(c), T0);
+    if (!r.ok) throw new Error("expected a card");
+    expect(r.card.updatedAt).toBe(iso(T0));
+    expect(r.card.claims).toEqual([]); // starts after the (re-dated) card was written
+    expect(isStale(r.card, T0 + 3600_000, 10_000)).toBe(true);
+    // Within the skew tolerance, the writer's clock is trusted.
+    const near = parseRemoteCard(
+      path,
+      JSON.stringify({ ...c, updatedAt: iso(T0 + 60_000), claims: [] }),
+      T0,
+    );
+    expect(near.ok && near.card.updatedAt).toBe(iso(T0 + 60_000));
   });
 });

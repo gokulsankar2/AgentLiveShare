@@ -90,6 +90,32 @@ export function statusFrom(facts: SessionFacts, now: Date): AgentStatus {
 }
 
 /**
+ * The next time the card would change with no new input: a status boundary
+ * (idle, ended), a file leaving `inProgress`, or a claim expiring. Undefined
+ * when nothing time-based is pending. Lets the daemon skip re-rendering a
+ * session nobody touched (review, Nov 2026: every session ever tracked was
+ * fully rendered every second).
+ */
+export function nextTimeChange(
+  facts: SessionFacts,
+  claims: readonly Pick<Claim, "until">[],
+  now: number,
+): number | undefined {
+  let next = Number.POSITIVE_INFINITY;
+  const consider = (t: number) => {
+    if (t > now && t < next) next = t;
+  };
+  const last = facts.lastEventAt ? Date.parse(facts.lastEventAt) : Number.NaN;
+  if (!Number.isNaN(last)) {
+    consider(last + IDLE_MS);
+    consider(last + ENDED_MS);
+  }
+  for (const e of facts.edits) consider(Date.parse(e.ts) + IN_PROGRESS_MS);
+  for (const c of claims) consider(Date.parse(c.until));
+  return Number.isFinite(next) ? next : undefined;
+}
+
+/**
  * At most `max` tasks, dropping the oldest *done* ones first: a teammate needs
  * the pending and in-progress work, which usually sits at the end of a plan.
  */

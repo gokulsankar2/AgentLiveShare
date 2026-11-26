@@ -3,6 +3,7 @@ import {
   checkConflicts,
   handoffContext,
   loadView,
+  localClaims,
   MAX_CLAIM_TTL_MINUTES,
   type ToolResult,
   teammateStatus,
@@ -50,7 +51,12 @@ export function createServer(deps: ServerDeps): McpServer {
       self: view.ok ? selfAgentId(view.ownAgentIds, sid8) : undefined,
       now,
       repoRoot: deps.repoRoot,
+      cwd: deps.projectDir,
       sid8,
+      ...(await (async () => {
+        const claims = sid8 ? await localClaims(deps.stateDir, sid8, now) : undefined;
+        return claims ? { localClaims: claims } : {};
+      })()),
       write: async (entry) => {
         await writeOutboxEntry(deps.stateDir, entry);
       },

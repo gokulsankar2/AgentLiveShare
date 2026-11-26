@@ -344,6 +344,39 @@ describe("sync: GitHub transport — deletes (GC)", () => {
   });
 });
 
+describe("sync: GitHub transport — Nov 2026 review fixes", () => {
+  it("a 404 on delete counts as deleted only when the file is really gone", async () => {
+    const gh = new FakeGitHub();
+    const t = transport(gh);
+    const w = await t.writeFile(agentPath(AGENT), "1");
+    if (!("blobSha" in w)) throw new Error("expected write");
+    // Still listed: a 404 here means the token can't delete it.
+    gh.queue.push({ status: 404, body: { message: "Not Found" } });
+    await expect(t.deleteFile(agentPath(AGENT), w.blobSha)).rejects.toBeInstanceOf(
+      PushForbiddenError,
+    );
+    expect(gh.read(agentPath(AGENT))).toBe("1");
+  });
+
+  it("times out a stalled request as TransportUnavailableError", async () => {
+    const stalled: typeof globalThis.fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const t = new GitHubTransport({
+      owner: "acme",
+      repo: "widgets",
+      token: TOKEN,
+      fetch: stalled,
+      requestTimeoutMs: 30,
+    });
+    await expect(t.readIndex()).rejects.toBeInstanceOf(TransportUnavailableError);
+    await expect(t.writeFile(agentPath(AGENT), "{}")).rejects.toBeInstanceOf(
+      TransportUnavailableError,
+    );
+  });
+});
+
 describe("sync: GitHub transport — error mapping", () => {
   const reset = String(Math.floor((T0 + 90_000) / 1000));
 

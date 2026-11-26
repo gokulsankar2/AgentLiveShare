@@ -54,7 +54,7 @@ Intent, a short summary, tasks, repo-relative file paths (edited / in progress),
 
 ## Getting started
 
-Agent Live Share isn't published yet; build it from source (Node ≥ 20, pnpm 12):
+Agent Live Share isn't published yet; build it from source (Node ^22.12, ^24 or ≥ 26, which vitest 5 requires, and pnpm 12):
 
 ```bash
 pnpm install

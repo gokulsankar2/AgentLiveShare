@@ -80,6 +80,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return { dispose: () => clearInterval(t) };
     },
     focused: () => vscode.window.state.focused,
+    warn: (msg) => void vscode.window.showWarningMessage(msg),
     tier2: () => {
       if (!vscode.workspace.getConfiguration("agentLiveShare").get<boolean>("tier2.enabled"))
         return undefined;

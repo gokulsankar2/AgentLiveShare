@@ -10,7 +10,7 @@ import {
   Note as NoteSchema,
 } from "../schema.js";
 import { planGc } from "../sync/gc.js";
-import { ageSeconds, isStale } from "../sync/merge.js";
+import { ageSeconds, isStale, seqFloor } from "../sync/merge.js";
 import { type CallsPerHour, MeteredTransport } from "../sync/metrics.js";
 import { Poller } from "../sync/poller.js";
 import { mergeRedactConfig } from "../sync/teamconfig.js";
@@ -50,6 +50,27 @@ export const GC_FIRST_DELAY_MS = 60_000;
 export const GC_INTERVAL_MS = 60 * 60_000;
 /** How often a session's checkout (root + HEAD) is re-resolved. */
 export const CHECKOUT_REFRESH_MS = 30_000;
+/** How long a scan waits for a new session's first checkout resolution. */
+export const CHECKOUT_WAIT_MS = 5_000;
+/**
+ * A tracked session with no transcript activity for this long is no longer
+ * protected from GC: its card is ended, and only the 7-/30-day rules decide
+ * (review, Nov 2026: tracked sessions were protected forever).
+ */
+export const GC_PROTECT_MS = 6 * 60 * 60_000;
+/**
+ * local.json keeps the seq of sessions no longer tracked this long (past the
+ * 30-day GC), so a session resumed after a restart never restarts below it.
+ */
+export const LOCAL_SEQ_KEEP_MS = 45 * 24 * 60 * 60_000;
+
+/** Thrown by tick() when another daemon took over the lock: stop, write nothing. */
+export class LockLostError extends Error {
+  override name = "LockLostError";
+  constructor() {
+    super("lock lost");
+  }
+}
 
 export interface DaemonOptions {
   repoId: string;
@@ -90,7 +111,10 @@ export interface ViewFile {
   fetchedAt: string | null;
   /** serverDate − local clock, so readers can recompute ages. */
   serverOffsetMs: number;
-  /** Current poll interval, so readers compute `stale` the same way (§2.5). */
+  /**
+   * The nominal poll interval (10/30/120 s, no backoff or jitter), so
+   * readers compute `stale` the same way (§2.5).
+   */
   pollIntervalMs: number;
   /** Agents published from this machine (als-mcp leaves them out of "teammates"). */
   ownAgentIds: string[];
@@ -123,7 +147,15 @@ export class Daemon {
   private nextHeartbeatAt = 0;
   private lastViewAt = 0;
   private viewDirty = true;
+  /** Nominal interval (10/30/120 s) for staleness; never the backoff delay. */
   private pollInterval = 10_000;
+  private lockLost = false;
+  /** Last logged (why, detail) per agent, and for the poller: log changes only. */
+  private readonly lastPushLog = new Map<string, string>();
+  private lastPollLog = "";
+  private lastHead: string | undefined;
+  /** seq per agentId from local.json: a floor for seq recovery, kept for LOCAL_SEQ_KEEP_MS. */
+  private savedSessions = new Map<string, LocalFile["sessions"][string]>();
   private nextGcAt = Number.POSITIVE_INFINITY;
   private loggedConfig = "";
   private loggedWaiting = false;
@@ -174,6 +206,12 @@ export class Daemon {
     const saved = (await readJson(this.localPath)) as LocalFile | undefined;
     if (saved?.v === 1 && saved.sessions && typeof saved.sessions === "object") {
       for (const [id, s] of Object.entries(saved.sessions)) {
+        if (s && Number.isSafeInteger(s.seq) && s.seq >= 0 && typeof s.transcript === "string")
+          this.savedSessions.set(id, {
+            transcript: s.transcript,
+            seq: s.seq,
+            lastPushedAt: typeof s.lastPushedAt === "string" ? s.lastPushedAt : null,
+          });
         if (Array.isArray(s?.claims) && Array.isArray(s?.notes)) {
           // A file on disk: one bad entry must not block the card forever.
           const claims = s.claims.flatMap((c) => {
@@ -192,7 +230,9 @@ export class Daemon {
   }
 
   async stop(): Promise<void> {
-    await this.writeFiles(true).catch(() => {});
+    // After losing the lock the files belong to the daemon that took over
+    // (review, Nov 2026: a stopping daemon overwrote its view.json/local.json).
+    if (!this.lockLost) await this.writeFiles(true).catch(() => {});
     await this.lock?.release();
     this.lock = undefined;
   }
@@ -203,8 +243,9 @@ export class Daemon {
     if (this.lock && now >= this.nextHeartbeatAt) {
       this.nextHeartbeatAt = now + HEARTBEAT_INTERVAL_MS;
       if (!(await this.lock.heartbeat())) {
+        this.lockLost = true;
         this.log("another daemon took over the lock; stopping");
-        throw new Error("lock lost");
+        throw new LockLostError();
       }
     }
     if (now >= this.nextScanAt) {
@@ -225,10 +266,20 @@ export class Daemon {
         const own = new Set([...this.sessions.values()].map((s) => s.agentId));
         for (const id of r.updated) if (!own.has(id)) this.log(`teammate update: ${id}`);
         for (const id of r.removed) if (!own.has(id)) this.log(`teammate removed: ${id}`);
-      } else if (!r.ok && r.why !== "backoff") {
-        this.log(`poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
+      }
+      if (r.ok) this.lastPollLog = "";
+      else if (r.why !== "backoff") {
+        const msg = `poll failed: ${r.why}${r.detail ? ` (${r.detail})` : ""}`;
+        if (msg !== this.lastPollLog) this.log(msg);
+        this.lastPollLog = msg;
       }
       this.logTeamConfig();
+    }
+    // HEAD moved (a commit, a branch switch): every card that uses it changes.
+    const head = this.opts.head();
+    if (head !== this.lastHead) {
+      this.lastHead = head;
+      for (const s of this.sessions.values()) s.publisher.invalidate();
     }
     const mayPush = this.poller.configKnown || this.opts.dryRun === true;
     if (!mayPush && !this.loggedWaiting && this.sessions.size) {
@@ -243,7 +294,8 @@ export class Daemon {
       } catch {
         continue; // file vanished or unreadable; try again next tick
       }
-      await this.resolveCheckout(s);
+      // In the background: a hung git call must not stall every session's tick.
+      void this.resolveCheckout(s);
       if (s.inRepo !== true) continue;
       if (this.clock() - s.lastGrowthAt < ACTIVE_SESSION_MS) localActive = true;
       if (this.opts.dryRun) {
@@ -252,24 +304,44 @@ export class Daemon {
       }
       if (!mayPush) continue;
       const r = await s.publisher.tick();
-      if (r.pushed) {
-        this.viewDirty = true;
-        this.log(`pushed ${s.agentId} seq ${r.seq} (${r.reason})`);
-      } else if (r.why === "blocked" || r.why === "read_only") {
-        this.log(`not pushing ${s.agentId}: ${r.why}${r.detail ? ` (${r.detail})` : ""}`);
-      }
+      this.logPush(s.agentId, r);
     }
 
     if (polled) {
       const ctx = { focused: this.opts.focused?.() ?? false, localActive };
-      this.pollInterval = this.poller.nextDelay(ctx);
-      this.nextPollAt = this.clock() + this.pollInterval;
+      // Staleness uses the nominal interval: a backoff or retry-after delay
+      // would make readers call every card fresh for minutes (review, Nov 2026).
+      this.pollInterval = this.poller.nominalDelay(ctx);
+      this.nextPollAt = this.clock() + this.poller.nextDelay(ctx);
     }
     if (mayPush && !this.opts.dryRun && this.clock() >= this.nextGcAt) {
       this.nextGcAt = this.clock() + GC_INTERVAL_MS;
       await this.runGc();
     }
     await this.writeFiles(false);
+  }
+
+  /**
+   * Log a push, or a reason for not pushing when it differs from the last
+   * one logged for this agent (review, Nov 2026: blocked/read_only were
+   * logged every tick, while unavailable/conflict/rate_limited never were).
+   */
+  private logPush(agentId: string, r: Awaited<ReturnType<SessionTracker["publisher"]["tick"]>>) {
+    if (r.pushed) {
+      this.lastPushLog.delete(agentId);
+      this.viewDirty = true;
+      this.log(`pushed ${agentId} seq ${r.seq} (${r.reason})`);
+      return;
+    }
+    if (r.why === "backoff") return; // waiting out the failure already logged
+    if (r.why === "idle") {
+      this.lastPushLog.delete(agentId);
+      return;
+    }
+    const key = `${r.why}${r.detail ? ` (${r.detail})` : ""}`;
+    if (this.lastPushLog.get(agentId) === key) return;
+    this.lastPushLog.set(agentId, key);
+    this.log(`not pushing ${agentId}: ${key}`);
   }
 
   /** What redaction to use, merging the team's `.agents/config.json`; an invalid one blocks every push. */
@@ -292,6 +364,8 @@ export class Daemon {
     const t = this.poller.teamConfig;
     const key = t.kind === "none" ? "none" : `${t.kind}:${t.blobSha}`;
     if (key === this.loggedConfig) return;
+    // The redaction rules changed: every card must be rendered again.
+    for (const s of this.sessions.values()) s.publisher.invalidate();
     if (this.loggedConfig || t.kind !== "none") {
       this.log(
         t.kind === "none"
@@ -312,10 +386,17 @@ export class Daemon {
   private async runGc(): Promise<void> {
     const del = this.metered.deleteFile;
     if (!del) return;
+    const now = this.clock();
+    const protect = new Set<string>();
+    for (const s of this.sessions.values()) {
+      const last = Date.parse(s.currentFacts.lastEventAt ?? "");
+      const lastActive = Math.max(s.lastGrowthAt, Number.isNaN(last) ? 0 : last);
+      if (now - lastActive < GC_PROTECT_MS) protect.add(s.agentId);
+    }
     const plan = planGc(this.poller.view, {
       login: this.opts.login,
       serverNow: this.poller.serverNow(),
-      protect: new Set([...this.sessions.values()].map((s) => s.agentId)),
+      protect,
     });
     for (const c of plan) {
       try {
@@ -345,6 +426,12 @@ export class Daemon {
         head: this.opts.head,
         clock: this.clock,
         redact: () => this.redactDecision(),
+        // A card GC'd while we weren't running leaves no remote seq: start
+        // above local.json's and above our own reader's tombstone.
+        seqFloor: () => {
+          const id = `${this.opts.login}--${sid8FromFile(file)}`;
+          return Math.max(this.savedSessions.get(id)?.seq ?? 0, seqFloor(this.poller.view, id) + 1);
+        },
         ...(this.opts.tier2
           ? {
               tier2: this.opts.tier2,
@@ -372,7 +459,10 @@ export class Daemon {
       } catch {
         continue;
       }
-      await this.resolveCheckout(tracker);
+      await this.resolveCheckout(tracker, true);
+      // Still resolving (git is slow or hung): decide on a later scan, not now,
+      // or a worktree session outside repoRoot would be skipped for good.
+      if (tracker.checkoutPending) continue;
       // A slug prefix can match a sibling repo ("app" vs "app-old"): the cwd decides.
       if (tracker.inRepo === false) {
         this.skipped.add(file);
@@ -385,16 +475,41 @@ export class Daemon {
     }
   }
 
-  /** Re-resolve a session's checkout (root + HEAD) from its cwd, at most every 30 s. */
-  private async resolveCheckout(s: SessionTracker): Promise<void> {
+  /**
+   * Re-resolve a session's checkout (root + HEAD) from its cwd, at most every
+   * 30 s, in the background. `wait` (a new session) waits up to
+   * CHECKOUT_WAIT_MS for it (security review, Nov 2026: a hung git call in
+   * checkout resolution stalled the whole daemon).
+   */
+  private async resolveCheckout(s: SessionTracker, wait = false): Promise<void> {
     const cwd = s.currentFacts.cwd;
-    if (!this.opts.checkout || !cwd || this.clock() - s.checkoutAt < CHECKOUT_REFRESH_MS) return;
-    s.checkoutAt = this.clock();
-    try {
-      s.checkout = await this.opts.checkout(cwd);
-    } catch {
-      s.checkout = undefined;
+    const resolve = this.opts.checkout;
+    if (!resolve || !cwd) return;
+    if (!s.checkoutPending && this.clock() - s.checkoutAt >= CHECKOUT_REFRESH_MS) {
+      s.checkoutAt = this.clock();
+      s.checkoutPending = resolve(cwd)
+        .then(
+          (c) => {
+            s.checkout = c;
+          },
+          () => {
+            s.checkout = undefined;
+          },
+        )
+        .finally(() => {
+          s.checkoutPending = undefined;
+        });
     }
+    if (!wait || !s.checkoutPending) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      s.checkoutPending,
+      new Promise<void>((r) => {
+        timer = setTimeout(r, CHECKOUT_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    clearTimeout(timer);
   }
 
   private async discover(): Promise<string[]> {
@@ -504,6 +619,11 @@ export class Daemon {
     this.lastViewAt = now;
     await writeJsonAtomic(this.viewPath, this.buildView());
     const local: LocalFile = { v: 1, sessions: {} };
+    // Untracked sessions keep their seq floor until well past the 30-day GC.
+    for (const [id, s] of this.savedSessions) {
+      const pushed = s.lastPushedAt ? Date.parse(s.lastPushedAt) : Number.NaN;
+      if (!Number.isNaN(pushed) && now - pushed < LOCAL_SEQ_KEEP_MS) local.sessions[id] = s;
+    }
     for (const s of this.sessions.values()) {
       local.sessions[s.agentId] = {
         transcript: s.file,
@@ -540,7 +660,18 @@ export class Daemon {
         }
         continue;
       }
-      session.overlay = applyEntry(session.overlay, entry, now);
+      const before = session.overlay;
+      session.overlay = applyEntry(before, entry, now);
+      if (entry.op === "claim") {
+        // At most MAX_CLAIMS per card: say so when the soonest-expiring had to go.
+        const kept = new Set(session.overlay.claims.map((c) => c.glob));
+        const live = before.claims.filter((c) => Date.parse(c.until) > now).map((c) => c.glob);
+        const dropped = [...new Set([...live, ...entry.globs])].filter((g) => !kept.has(g));
+        if (dropped.length)
+          this.log(
+            `outbox: ${session.agentId} is over the claim limit; dropped ${dropped.length} claim(s) expiring soonest`,
+          );
+      }
       session.publisher.mark("HIGH", now);
       this.viewDirty = true; // local.json carries the overlay
       await rm(file, { force: true });
@@ -560,7 +691,8 @@ export class Daemon {
     const billable = (h.poll - h.poll304) * 2 + h.blob + h.write + h.delete;
     const lines = [
       `calls in the last hour: ${h.poll} polls (${h.poll304} free 304s), ${h.blob} blobs, ` +
-        `${h.write} writes (${h.conflict} conflicts), ${h.delete} deletes, ${h.error} errors; ` +
+        `${h.write} writes (${h.conflict} conflicts), ${h.delete} deletes (${h.deleteConflict} left alone), ${h.error} errors` +
+        `${h.gated ? `, ${h.gated} held back by a rate limit` : ""}; ` +
         `~${billable} rate-limited requests by this daemon; GitHub limit ${rl.remaining}/${rl.limit} left for the token (shared with anything else using it)`,
     ];
     if (this.opts.tier2) {

@@ -16,7 +16,7 @@ AI-first development: the agent writes most of the code — including the core r
 
 ## Stack & conventions
 
-- TypeScript (strict, ESM), Node ≥ 20, pnpm workspaces, vitest, zod for schemas.
+- TypeScript (strict, ESM), Node ^22.12 / ^24 / ≥ 26 (vitest 5's range), pnpm workspaces, vitest, zod for schemas.
 - Layout: `packages/{core,extension,mcp-server,cli}`, `fixtures/`. `packages/core` must never import `vscode`.
 - Prefer small pure functions plus an injected clock/transport so the sync logic is deterministic under test.
 

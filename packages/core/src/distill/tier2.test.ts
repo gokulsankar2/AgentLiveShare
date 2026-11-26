@@ -140,6 +140,17 @@ describe("tier 2: when to call", () => {
     expect(s.due(f, later + TIER2_MIN_INTERVAL_MS)).toBe(true);
   });
 
+  it("runs once more after the agent's turn ends (its final reply), within the 3-minute cap", () => {
+    const s = new Tier2Scheduler();
+    let f = foldEvents([meta, prompt("Add refresh-token rotation to the auth middleware", 1)]);
+    s.markRun(f, T0);
+    f = foldEvents([{ kind: "turn_end", ts: at(60) }], f);
+    expect(s.due(f, T0 + 60_000)).toBe(false); // the cap still holds
+    expect(s.due(f, T0 + TIER2_MIN_INTERVAL_MS)).toBe(true);
+    s.markRun(f, T0 + TIER2_MIN_INTERVAL_MS);
+    expect(s.due(f, T0 + 3 * TIER2_MIN_INTERVAL_MS)).toBe(false); // once per turn end
+  });
+
   it("prices calls at Claude Haiku 5.5 list rates", () => {
     expect(tier2CostUsd(1_000_000, 0)).toBeCloseTo(0.1);
     expect(tier2CostUsd(0, 1_000_000)).toBeCloseTo(0.5);
@@ -235,5 +246,38 @@ describe("tier 2: the Anthropic call", () => {
       anthropicSummarizer({ client: failing.anthropic }).summarize(input),
     ).rejects.toBeDefined();
     expect(failing.bodies).toHaveLength(1); // maxRetries: 0
+  });
+
+  it("checks credentials up front with one call that carries no session content", async () => {
+    const check = async (respond: () => Promise<Response>) => {
+      const urls: string[] = [];
+      const fetch: typeof globalThis.fetch = async (url, init) => {
+        urls.push(`${init?.method ?? "GET"} ${new URL(String(url)).pathname}`);
+        expect(init?.body ?? undefined).toBeUndefined();
+        return respond();
+      };
+      const anthropic = new Anthropic({ apiKey: "test-key-not-real", fetch });
+      const r = await anthropicSummarizer({ client: anthropic, timeoutMs: 100 }).check?.();
+      return { r, urls };
+    };
+    const json = (status: number) =>
+      new Response(JSON.stringify({ type: "error", error: { type: "x", message: "x" } }), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    const ok = await check(async () =>
+      Response.json({ id: TIER2_MODEL, type: "model", display_name: "Haiku", created_at: "" }),
+    );
+    expect(ok).toEqual({ r: "ok", urls: [`GET /v1/models/${TIER2_MODEL}`] });
+    expect((await check(async () => json(401))).r).toBe("no_credentials");
+    expect((await check(async () => json(403))).r).toBe("no_credentials");
+    expect((await check(async () => json(529))).r).toBe("unreachable");
+    expect(
+      (
+        await check(async () => {
+          throw new TypeError("fetch failed");
+        })
+      ).r,
+    ).toBe("unreachable");
   });
 });

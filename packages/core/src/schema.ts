@@ -83,3 +83,12 @@ export type AgentCard = z.infer<typeof AgentCard>;
 export function serializedCardBytes(card: AgentCard): number {
   return Buffer.byteLength(JSON.stringify(card), "utf8");
 }
+
+/**
+ * The card schema as JSON Schema (draft 2020-12), for docs and for tools in
+ * other languages that read the sync branch (§1.4). Generated from the zod
+ * schema, so the two can't drift.
+ */
+export function agentCardJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(AgentCard, { io: "input" }) as Record<string, unknown>;
+}

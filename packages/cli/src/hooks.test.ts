@@ -65,6 +65,18 @@ async function bobView() {
 }
 
 describe("als status / als check as Claude Code hooks", () => {
+  it("status --brief records the session id for its Claude Code process, for als-mcp", async () => {
+    await bobView();
+    const sid = "abcdef01-2345-4678-9abc-def012345678";
+    const { h } = io({ hook_event_name: "SessionStart", session_id: sid, source: "clear" });
+    h.agentProcess = () => ({ pid: 4242, started: "Mon Nov 23 09:00:00 2026" });
+    expect(await statusCommand(["--brief", "--state-dir", root, "--als-hook"], h)).toBe(0);
+    const { recordedAgentSession } = await import("@als/core");
+    expect(
+      await recordedAgentSession(root, [{ pid: 4242, started: "Mon Nov 23 09:00:00 2026" }]),
+    ).toBe(sid);
+  });
+
   it("status --brief prints SessionStart additionalContext from hook stdin", async () => {
     await bobView();
     const { h, out } = io({

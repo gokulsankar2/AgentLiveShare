@@ -27,6 +27,11 @@ export const SYNC_BRANCH = "agent-sync";
 /** GitHub asks clients to wait at least a minute on a secondary limit with no retry-after. */
 const DEFAULT_RETRY_AFTER_MS = 60_000;
 const SYNC_ROOT = ".agents/";
+/**
+ * Per-request deadline. Without one a stalled connection hangs the poll or
+ * push forever, and with it the daemon's whole tick (review, Nov 2026).
+ */
+export const REQUEST_TIMEOUT_MS = 20_000;
 
 export class AuthError extends SyncError {
   override name = "AuthError";
@@ -46,6 +51,8 @@ export interface GitHubTransportOptions {
   /** GitHub Enterprise; defaults to https://api.github.com. */
   baseUrl?: string;
   clock?: () => number;
+  /** Deadline for each HTTP request; a timeout is TransportUnavailableError. */
+  requestTimeoutMs?: number;
 }
 
 interface HttpError {
@@ -97,6 +104,15 @@ export class GitHubTransport implements SyncTransport {
       userAgent: "agent-live-share",
       // Octokit logs deprecation warnings to the console by default; stay quiet.
       log: { debug() {}, info() {}, warn() {}, error() {} },
+    });
+    // Every request gets its own deadline. Octokit turns the fetch abort
+    // into a status-500 error, which mapError reports as unavailable. The
+    // options are set in place: the wrapped (auth) hook re-reads the options
+    // object it was bound to and ignores any new one passed to it.
+    const timeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+    this.octokit.hook.wrap("request", (request, options) => {
+      options.request = { ...options.request, signal: AbortSignal.timeout(timeoutMs) };
+      return request(options);
     });
   }
 
@@ -223,15 +239,26 @@ export class GitHubTransport implements SyncTransport {
     return files;
   }
 
-  /** Distinguishes "branch missing" from "repo missing or private" on a 404. */
+  /**
+   * Distinguishes "branch missing" from "repo missing or private" on a 404.
+   * A timeout or 5xx throws (unavailable) rather than answering "no".
+   */
   private async repoReadable(): Promise<boolean> {
     try {
       const res = await this.octokit.request("GET /repos/{owner}/{repo}", this.repoParams);
       this.noteHeaders(res.headers);
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      const e = asHttpError(err);
+      if (e && e.status >= 400 && e.status < 500) return false;
+      throw this.mapError(err, false);
     }
+  }
+
+  /** Whether `path` is on the sync branch right now (a fresh, unconditional read). */
+  private async fileOnBranch(path: string): Promise<boolean> {
+    const index = await this.readIndex();
+    return !index.notModified && index.files.some((f) => f.path === path);
   }
 
   async readBlob(blobSha: string): Promise<string> {
@@ -368,8 +395,10 @@ export class GitHubTransport implements SyncTransport {
         this.noteHeaders(e.headers);
         return { conflict: true };
       }
-      // Already gone (or the branch is): nothing left to delete.
-      if (e?.status === 404 && (await this.repoReadable())) return { deleted: true };
+      // A 404 is "already gone" only if the file really isn't listed: GitHub
+      // also answers 404 to a write the token isn't allowed to make (review,
+      // Nov 2026: every 404 counted as deleted, so GC "succeeded" forever).
+      if (e?.status === 404 && !(await this.fileOnBranch(path))) return { deleted: true };
       throw this.mapError(err, true);
     }
   }

@@ -312,6 +312,9 @@ describe("redact: egress gate and failure handling", () => {
       `-----BEGIN PRIVATE KEY-----${"Q".repeat(100_000)}`,
       "1.".repeat(100_000),
       `https://${"u".repeat(50_000)}:${"p".repeat(50_000)}`,
+      // A long word run full of keywords and no "=": the name suffix is bounded.
+      "token".repeat(40_000),
+      `${"secret_".repeat(30_000)}=hunter2hunter2`,
     ];
     for (const input of inputs) {
       const start = performance.now();

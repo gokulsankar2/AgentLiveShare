@@ -31,13 +31,34 @@ export const OFFLINE_BACKOFF_MAX_MS = 5 * 60_000;
 /** Pause after giving up on a run of conflicts, before the next attempt. */
 export const CONFLICT_PAUSE_MS = MIN_PUSH_INTERVAL_MS;
 
-export type Rendered = { ok: true; card: AgentCard; json: string } | { ok: false; reason: string };
+export type Rendered =
+  | {
+      ok: true;
+      card: AgentCard;
+      json: string;
+      /**
+       * Until when the card stays the same unless `invalidate()` or `mark()`
+       * is called (a time-based change: status boundary, claim expiry).
+       * Omitted means "re-render every tick".
+       */
+      stableUntil?: number;
+    }
+  | { ok: false; reason: string };
+
+/** Re-render a quiet session at least this often, whatever stableUntil says. */
+export const MAX_RENDER_SKIP_MS = 5 * 60_000;
 
 export interface PublisherDeps {
   transport: SyncTransport;
   agentId: string;
   /** Build the gated card for this seq and time (the Week-1 pipeline). */
   render: (seq: number, now: Date) => Rendered;
+  /**
+   * Lowest seq the first push may carry, besides the remote card's: the seq
+   * saved in local.json and the floor this daemon's own reader holds for the
+   * agent (a GC tombstone). Asked once, at seq recovery.
+   */
+  seqFloor?: () => number;
   clock?: () => number;
   /** In [0, 1): jitter source. */
   random?: () => number;
@@ -96,6 +117,19 @@ export class Publisher {
   private forceReason: PushReason | undefined;
   /** A remote sha that disagreed with ours on the last poll (reconciliation). */
   private suspect: { sha: string | undefined } | undefined;
+  /**
+   * Our ended card was deleted from the branch (GC) and we let it go: no
+   * reconciliation re-push until the card changes again (review, Nov 2026).
+   */
+  private retired = false;
+  /** Marks that arrived while a push was in flight (they're newer than its render). */
+  private pushing = false;
+  private lateHighAt: number | undefined;
+  private lateMedAt: number | undefined;
+  /** An input changed since the last render (see invalidate()). */
+  private dirty = true;
+  /** Time until which the last good render can be reused, if nothing else changes. */
+  private renderStableUntil = Number.NEGATIVE_INFINITY;
   private retryAt = 0;
   private offlineFailures = 0;
   private busy = false;
@@ -136,9 +170,52 @@ export class Publisher {
 
   /** Record an event. HIGH: prompt, todo change, status change. MED: file edit. LOW: assistant text. */
   mark(level: Significance, at: number = this.clock()): void {
+    this.dirty = true;
     if (level === "LOW") return; // only ever pushed along with something else
+    if (this.pushing) {
+      // Newer than the card being written: a successful push must not erase
+      // it (review, Nov 2026: a Tier-2 result landing mid-push was lost).
+      if (level === "HIGH") this.lateHighAt = at;
+      this.lateMedAt ??= at;
+      return;
+    }
     if (level === "HIGH") this.lastHighAt = at;
     this.firstMedAt ??= at;
+  }
+
+  /**
+   * Something the card is built from changed without being an event (the
+   * transcript grew, the checkout or team config changed): render again on
+   * the next tick.
+   */
+  invalidate(): void {
+    this.dirty = true;
+  }
+
+  /** Nothing can have changed since the last render, and nothing is due. */
+  private canSkipRender(now: number): boolean {
+    return (
+      !this.dirty &&
+      this.lastPushAt !== undefined &&
+      !this.forceReason &&
+      this.lastHighAt === undefined &&
+      this.firstMedAt === undefined &&
+      now < this.renderStableUntil &&
+      now < this.lastPushAt + HEARTBEAT_MS
+    );
+  }
+
+  /** Fold the marks that arrived during a push back in, after it settled. */
+  private settleLateMarks(pushed: boolean): void {
+    if (pushed) {
+      this.lastHighAt = this.lateHighAt;
+      this.firstMedAt = this.lateMedAt;
+    } else {
+      if (this.lateHighAt !== undefined) this.lastHighAt = this.lateHighAt;
+      this.firstMedAt ??= this.lateMedAt;
+    }
+    this.lateHighAt = undefined;
+    this.lateMedAt = undefined;
   }
 
   /**
@@ -156,8 +233,16 @@ export class Publisher {
     // row that reports the same remote sha. Keep our own sha either way; if
     // it really is outdated, the CAS write conflicts and push() refetches it.
     if (this.suspect && this.suspect.sha === remoteBlobSha) {
-      this.forceReason = "reconcile";
       this.suspect = undefined;
+      if (remoteBlobSha === undefined && this.lastStatus === "ended") {
+        // Our ended card was GC'd (by us or a teammate's daemon): let it go.
+        // Re-creating it would undo the GC every hour (review, Nov 2026).
+        // The next push, if the session resumes, creates the file anew.
+        this.knownBlobSha = undefined;
+        this.retired = true;
+        return false;
+      }
+      this.forceReason = "reconcile";
       return false;
     }
     this.suspect = { sha: remoteBlobSha };
@@ -186,16 +271,27 @@ export class Publisher {
     }
 
     const now = this.clock();
+    if (this.canSkipRender(now)) return { pushed: false, why: "idle" };
+    this.dirty = false;
     const out = this.deps.render(this.nextSeq, new Date(now));
     if (!out.ok) {
       this.metrics.blocked++;
+      this.renderStableUntil = Number.NEGATIVE_INFINITY; // retry every tick
       return { pushed: false, why: "blocked", detail: out.reason };
     }
+    this.renderStableUntil = Math.min(
+      out.stableUntil ?? Number.NEGATIVE_INFINITY,
+      now + MAX_RENDER_SKIP_MS,
+    );
     if (this.lastStatus !== undefined && out.card.status !== this.lastStatus)
       this.mark("HIGH", now);
     this.lastStatus = out.card.status;
 
     const hash = semanticHash(out.card);
+    if (this.retired) {
+      if (hash === this.lastPushedHash) return { pushed: false, why: "idle" };
+      this.retired = false; // the session came back: publish again
+    }
     if (hash === this.lastPushedHash && !this.forceReason) {
       // Events that didn't change the card leave nothing pending.
       this.lastHighAt = undefined;
@@ -203,7 +299,15 @@ export class Publisher {
     }
     const reason = this.due(now, hash, out.card.status);
     if (!reason) return { pushed: false, why: "idle" };
-    return this.push(out.json, hash, now, reason);
+    this.pushing = true;
+    let result: TickResult | undefined;
+    try {
+      result = await this.push(out.json, hash, now, reason);
+      return result;
+    } finally {
+      this.pushing = false;
+      this.settleLateMarks(result?.pushed === true);
+    }
   }
 
   private due(now: number, hash: string, status: AgentStatus): PushReason | undefined {
@@ -233,6 +337,10 @@ export class Publisher {
         this.nextSeq = Math.max(this.nextSeq, remoteSeq(content) + 1);
         this.knownBlobSha = own.blobSha;
       }
+      // A GC'd card leaves no remote file, but readers keep its seq as a
+      // tombstone: restarting at 0 would sit below it (review, Nov 2026).
+      const floor = this.deps.seqFloor?.() ?? 0;
+      if (Number.isSafeInteger(floor)) this.nextSeq = Math.max(this.nextSeq, floor);
       this.mode = "ready";
       this.offlineFailures = 0;
       return undefined;
@@ -266,9 +374,11 @@ export class Publisher {
         return { pushed: true as const, reason, seq };
       }
 
-      // A conflict means the write did NOT land. We are the only writer to
-      // this file, so it's a stale sha or a branch-head race: refetch our own
-      // blob sha and overwrite with our newer seq.
+      // A conflict means the write did NOT land: a stale sha, a branch-head
+      // race, or another writer (a resumed session on a second machine, an
+      // old daemon). Refetch our file; if it carries a seq at or above ours,
+      // re-render above it, or readers would reject our card as old (review,
+      // Nov 2026: only the sha was refetched, and seq could go backwards).
       this.metrics.conflicts++;
       if (attempt >= MAX_CAS_RETRIES) {
         this.retryAt = this.clock() + CONFLICT_PAUSE_MS;
@@ -278,7 +388,22 @@ export class Publisher {
       try {
         const index = await transport.readIndex();
         if (!index.notModified) {
-          this.knownBlobSha = index.files.find((f) => f.path === this.path)?.blobSha;
+          const own = index.files.find((f) => f.path === this.path);
+          if (own && own.blobSha !== this.knownBlobSha) {
+            const theirs = remoteSeq(await transport.readBlob(own.blobSha));
+            if (theirs >= this.nextSeq) {
+              this.nextSeq = theirs + 1;
+              now = this.clock();
+              const out = this.deps.render(this.nextSeq, new Date(now));
+              if (!out.ok) {
+                this.metrics.blocked++;
+                return { pushed: false as const, why: "blocked" as const, detail: out.reason };
+              }
+              json = out.json;
+              hash = semanticHash(out.card);
+            }
+          }
+          this.knownBlobSha = own?.blobSha;
         }
       } catch (err) {
         return this.failed(err, false);

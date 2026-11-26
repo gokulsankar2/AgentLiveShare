@@ -1,5 +1,5 @@
 import { isValidClaimGlob, MAX_CLAIM_TTL_MINUTES } from "../daemon/outbox.js";
-import { matchesAnyGlob } from "../redact/glob.js";
+import { matchesClaimGlob } from "../redact/glob.js";
 import { AgentCard, type Claim, SCHEMA_VERSION } from "../schema.js";
 import { agentIdFromPath } from "./transport.js";
 
@@ -33,7 +33,18 @@ export type RemoteCardResult =
         | "mismatch";
     };
 
-export function parseRemoteCard(path: string, content: string): RemoteCardResult {
+/**
+ * `serverNow` (the poller's estimate of the server clock): a card dated
+ * further in the future than the skew tolerance is re-dated to now, so it
+ * ages, goes stale and gets GC'd like any other (security review, Nov 2026:
+ * a far-future updatedAt never went stale, and its claims always passed the
+ * since ≤ updatedAt check).
+ */
+export function parseRemoteCard(
+  path: string,
+  content: string,
+  serverNow?: number,
+): RemoteCardResult {
   const agentId = agentIdFromPath(path);
   if (!agentId) return { ok: false, reason: "not_a_card_path" };
   if (Buffer.byteLength(content, "utf8") > MAX_REMOTE_CARD_BYTES) {
@@ -51,7 +62,9 @@ export function parseRemoteCard(path: string, content: string): RemoteCardResult
   }
   const parsed = AgentCard.safeParse(raw);
   if (!parsed.success) return { ok: false, reason: "invalid" };
-  const card = parsed.data;
+  let card = parsed.data;
+  if (serverNow !== undefined && Date.parse(card.updatedAt) > serverNow + SKEW_TOLERANCE_MS)
+    card = { ...card, updatedAt: new Date(serverNow).toISOString() };
   if (card.agentId !== agentId || !card.agentId.startsWith(`${card.owner.login}--`)) {
     return { ok: false, reason: "mismatch" };
   }
@@ -89,10 +102,17 @@ export interface ViewEntry {
 export interface MergedView {
   agents: Record<string, ViewEntry>;
   /**
-   * Highest seq seen for agents whose file has gone (GC'd). Without it, a
-   * stale read that still lists the file would re-add an older seq.
+   * Highest seq (and the updatedAt of that card) for agents whose file has
+   * gone (GC'd). Without it, a stale read that still lists the file would
+   * re-add an older seq.
    */
-  tombstones: Record<string, number>;
+  tombstones: Record<string, Tombstone>;
+}
+
+export interface Tombstone {
+  seq: number;
+  /** ms since epoch of the removed card's updatedAt. */
+  updatedAt: number;
 }
 
 export function emptyView(): MergedView {
@@ -101,7 +121,7 @@ export function emptyView(): MergedView {
 
 /** Highest seq this view has accepted for `agentId` (-1 if none). */
 export function seqFloor(view: MergedView, agentId: string): number {
-  return Math.max(view.agents[agentId]?.card.seq ?? -1, view.tombstones[agentId] ?? -1);
+  return Math.max(view.agents[agentId]?.card.seq ?? -1, view.tombstones[agentId]?.seq ?? -1);
 }
 
 /**
@@ -109,6 +129,12 @@ export function seqFloor(view: MergedView, agentId: string): number {
  * A live entry needs a strictly greater seq. A tombstone accepts an equal seq:
  * a stale read that briefly dropped the file must not hide the agent until
  * its next push, and re-adding the same seq never moves the view backwards.
+ *
+ * A tombstone also accepts a lower seq when the card was written after the
+ * removed one (beyond the skew tolerance): GC only deletes cards days old, so
+ * this is the same session resumed later (or on another machine) that
+ * restarted its seq, never a stale read of the deleted file, which carries
+ * the old updatedAt (review, Nov 2026).
  */
 export function mergeCard(
   view: MergedView,
@@ -118,7 +144,11 @@ export function mergeCard(
 ): { view: MergedView; accepted: boolean } {
   const cached = view.agents[card.agentId];
   const tomb = view.tombstones[card.agentId];
-  const stale = cached ? card.seq <= cached.card.seq : tomb !== undefined && card.seq < tomb;
+  const stale = cached
+    ? card.seq <= cached.card.seq
+    : tomb !== undefined &&
+      card.seq < tomb.seq &&
+      !(Date.parse(card.updatedAt) > tomb.updatedAt + SKEW_TOLERANCE_MS);
   if (stale) return { view, accepted: false };
   const { [card.agentId]: _gone, ...tombstones } = view.tombstones;
   return {
@@ -136,7 +166,10 @@ export function removeAgent(view: MergedView, agentId: string): MergedView {
     agents,
     tombstones: {
       ...view.tombstones,
-      [agentId]: Math.max(entry.card.seq, seqFloor(view, agentId)),
+      [agentId]: {
+        seq: Math.max(entry.card.seq, seqFloor(view, agentId)),
+        updatedAt: Date.parse(entry.card.updatedAt),
+      },
     },
   };
 }
@@ -177,7 +210,7 @@ export function claimsOn(view: MergedView, path: string, now: number): ClaimEntr
   for (const { card } of Object.values(view.agents)) {
     for (const claim of card.claims) {
       if (Date.parse(claim.until) + SKEW_TOLERANCE_MS <= now) continue;
-      if (matchesAnyGlob(path, [claim.glob])) out.push({ agentId: card.agentId, claim });
+      if (matchesClaimGlob(path, claim.glob)) out.push({ agentId: card.agentId, claim });
     }
   }
   return out.sort(compareClaims);

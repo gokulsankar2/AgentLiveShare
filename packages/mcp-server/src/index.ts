@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { defaultStateDir } from "@als/core";
+import {
+  type AgentProcess,
+  defaultStateDir,
+  nearestAncestors,
+  psLookup,
+  recordedAgentSession,
+} from "@als/core";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createServer } from "./server.js";
 
@@ -63,6 +69,14 @@ function main(): number | undefined {
     repoRoot: resolve(repoRoot),
     env: process.env,
     projectDir,
+    // Resolved once: this server's parent processes don't change.
+    recordedSession: (() => {
+      let ancestors: AgentProcess[] | undefined;
+      return () => {
+        ancestors ??= nearestAncestors(psLookup, process.pid);
+        return recordedAgentSession(stateDir, ancestors);
+      };
+    })(),
     projectsDir: values["projects-dir"]
       ? resolve(values["projects-dir"])
       : join(homedir(), ".claude", "projects"),

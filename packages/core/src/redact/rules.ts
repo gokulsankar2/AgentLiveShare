@@ -107,10 +107,13 @@ function looksLikeCode(value: string): boolean {
  * - No left boundary, so camelCase keys (`clientSecret`, `dbPassword`) match.
  * - Quoted values are taken up to the closing quote (spaces included, ≥4
  *   chars); bare values need ≥8 chars (spec).
+ * - The name's suffix after the keyword is bounded (128 chars): unbounded, a
+ *   long run of word characters full of keywords ("tokentoken…") was scanned
+ *   to its end from every keyword in it, quadratic (review, Nov 2026).
  */
 export const KEYWORD_RULE: Rule = {
   id: "secret_assignment",
-  re: /((?:api[_-]?key|secret|token|passw(?:or)?d|pwd|auth(?!or(?:s|ed|ing|ship)?\b)|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_]*["']?\s*[:=]\s*)(?:"([^"\n]{4,500})"|'([^'\n]{4,500})'|([^\s"']{8,}))/gi,
+  re: /((?:api[_-]?key|secret|token|passw(?:or)?d|pwd|auth(?!or(?:s|ed|ing|ship)?\b)|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_]{0,128}["']?\s*[:=]\s*)(?:"([^"\n]{4,500})"|'([^'\n]{4,500})'|([^\s"']{8,}))/gi,
   replace: (t, match, [prefix = "", dq = "", sq = "", bare = ""]) => {
     const value = dq || sq || bare;
     if (TAG_RE.test(value) || BENIGN_VALUES.has(value.toLowerCase())) return match;

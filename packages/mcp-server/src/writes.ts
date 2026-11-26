@@ -9,6 +9,11 @@ import { isValidClaimGlob, MAX_CLAIMS, type OutboxEntry } from "@als/core";
 export interface WriteContext extends ToolContext {
   /** This session's 8-hex id, if known. Entries are addressed by it. */
   sid8: string | undefined;
+  /**
+   * This session's claims as the daemon holds them (local.json plus queued
+   * outbox entries), which the published card may not show yet.
+   */
+  localClaims?: readonly string[];
   write: (entry: OutboxEntry) => Promise<void>;
 }
 
@@ -29,10 +34,20 @@ function pending(ctx: WriteContext, what: string): ToolResult {
   return { text: lines.join("\n") };
 }
 
+/**
+ * Claims this session holds or has queued. The published card alone lags
+ * (review, Nov 2026: two quick claim_paths calls passed the check against the
+ * card, and the daemon then dropped the extras without telling anyone).
+ */
 function ownClaims(ctx: WriteContext): string[] {
-  if (!ctx.view.ok || !ctx.self) return [];
+  const local = ctx.localClaims ?? [];
+  if (!ctx.view.ok || !ctx.self) return [...local];
   const me = ctx.view.agents.find((a) => a.card.agentId === ctx.self);
-  return (me?.card.claims ?? []).filter((c) => Date.parse(c.until) > ctx.now).map((c) => c.glob);
+  const published = (me?.card.claims ?? [])
+    .filter((c) => Date.parse(c.until) > ctx.now)
+    .map((c) => c.glob);
+  // The daemon's copy is newer whenever it has one (a release isn't published yet).
+  return ctx.localClaims ? [...local] : published;
 }
 
 export async function claimPaths(

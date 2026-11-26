@@ -154,6 +154,24 @@ describe("als-mcp: write tools", () => {
 });
 
 describe("als-mcp: the whole loop", () => {
+  it("counts claims still on their way (queued, or held by the daemon but unpublished) toward the limit", async () => {
+    const { projects } = await projectsWith("projects", SID_A);
+    const stateDir = join(root, "state");
+    const call = await connect({ stateDir, projects, sid: SID_A, now: () => T0 });
+    // Two quick calls, before the daemon has published anything.
+    expect(
+      (await call("claim_paths", { globs: ["a/**", "b/**", "c/**"], ttlMinutes: 30 })).isError,
+    ).toBe(false);
+    const second = await call("claim_paths", { globs: ["d/**", "e/**", "f/**"], ttlMinutes: 30 });
+    expect(second.isError).toBe(true);
+    expect(second.text).toContain("this would make 6");
+    // A queued release frees them up again.
+    await call("release_paths", { globs: ["a/**"] });
+    expect((await call("claim_paths", { globs: ["d/**", "e/**"], ttlMinutes: 30 })).isError).toBe(
+      false,
+    );
+  });
+
   it("Alice claims through MCP; Bob's agent sees it in check_conflicts", async () => {
     let now = T0;
     const clock = () => now;

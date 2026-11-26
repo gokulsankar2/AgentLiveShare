@@ -60,6 +60,21 @@ describe("outbox: entries", () => {
     expect(o.claims).toEqual([{ glob: "src/**", since: iso(T0), until: iso(T0 + 70 * 60_000) }]);
   });
 
+  it("keeps a renewed claim's place for at most the 120-min TTL, then starts it over", () => {
+    const claim = { ...base, op: "claim" as const, globs: ["src/**"], ttlMinutes: 120 };
+    let o = applyEntry(emptyOverlay(), claim, T0);
+    o = applyEntry(o, claim, T0 + 60 * 60_000);
+    // Capped at since + 120 min: readers drop a claim spanning more than the TTL.
+    expect(o.claims).toEqual([{ glob: "src/**", since: iso(T0), until: iso(T0 + 120 * 60_000) }]);
+    o = applyEntry(o, claim, T0 + 119 * 60_000);
+    expect(o.claims[0]?.since).toBe(iso(T0));
+    // Past the cap (the claim lapsed): a re-claim is a new claim, at the back of the order.
+    o = applyEntry(o, claim, T0 + 121 * 60_000);
+    expect(o.claims).toEqual([
+      { glob: "src/**", since: iso(T0 + 121 * 60_000), until: iso(T0 + 241 * 60_000) },
+    ]);
+  });
+
   it("keeps at most 5 claims, dropping the ones expiring soonest", () => {
     let o = emptyOverlay();
     for (let i = 0; i < 6; i++) {

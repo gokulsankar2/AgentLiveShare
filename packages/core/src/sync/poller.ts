@@ -182,7 +182,7 @@ export class Poller {
       const content = await transport.readBlob(f.blobSha);
       this.metrics.blobsFetched++;
       this.seen.set(f.path, f.blobSha);
-      const parsed = parseRemoteCard(f.path, content);
+      const parsed = parseRemoteCard(f.path, content, this.serverNow());
       if (!parsed.ok) {
         rejected[parsed.reason] = (rejected[parsed.reason] ?? 0) + 1;
         continue;
@@ -265,15 +265,23 @@ export class Poller {
   }
 
   /**
+   * The nominal interval for this context (10/30/120 s), without jitter or
+   * backoff: what staleness is measured against (§2.5).
+   */
+  nominalDelay(ctx: PollContext): number {
+    const { remaining, limit } = this.deps.transport.rateLimit();
+    if (limit > 0 && remaining < limit * LOW_BUDGET_FRACTION) return LOW_BUDGET_INTERVAL_MS;
+    return ctx.focused || ctx.localActive ? FOCUSED_INTERVAL_MS : UNFOCUSED_INTERVAL_MS;
+  }
+
+  /**
    * Delay until the next poll: 10s when focused or a local agent is active,
    * 30s otherwise, 120s when under 10% of the rate limit remains; ±20%
    * jitter so many daemons waking from sleep don't poll in lockstep. Never
    * earlier than a retry-after or backoff.
    */
   nextDelay(ctx: PollContext): number {
-    const { remaining, limit } = this.deps.transport.rateLimit();
-    let base = ctx.focused || ctx.localActive ? FOCUSED_INTERVAL_MS : UNFOCUSED_INTERVAL_MS;
-    if (limit > 0 && remaining < limit * LOW_BUDGET_FRACTION) base = LOW_BUDGET_INTERVAL_MS;
+    const base = this.nominalDelay(ctx);
     const jittered = Math.round(base * (1 - POLL_JITTER + 2 * POLL_JITTER * this.random()));
     return Math.max(jittered, this.retryAt - this.clock());
   }

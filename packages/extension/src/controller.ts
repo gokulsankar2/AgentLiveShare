@@ -3,6 +3,7 @@ import {
   Daemon,
   type GitHubRepoRef,
   gitCheckouts,
+  LockLostError,
   parseGitHubRemote,
   type RateLimitInfo,
   type SyncTransport,
@@ -66,6 +67,8 @@ export interface Host {
   tier2(): Tier2Summarizer | undefined;
   clock(): number;
   log(msg: string): void;
+  /** Tell the user something they should act on (a VS Code warning). */
+  warn?(msg: string): void;
 }
 
 export type Mode =
@@ -107,8 +110,19 @@ export class Controller {
   repoRoot: string | undefined;
   view: ViewFile | undefined;
   private daemon: Daemon | undefined;
+  /** The daemon's and the follower's timers: replaced on every election. */
   private timers: Disposable[] = [];
+  /** HEAD refresh: lives from start() to stop(), across re-elections. */
+  private headTimer: Disposable | undefined;
   private head: string | undefined;
+  /**
+   * Bumped by every stop(). A start() or elect() still waiting on sign-in,
+   * git or the lock gives up once it changes, so a Pause or Disable that
+   * lands meanwhile wins (review, Nov 2026).
+   */
+  private generation = 0;
+  /** Built (and its credentials checked) once per start, not per election. */
+  private tier2: Tier2Summarizer | undefined;
   /** The tick in progress, if any: stop() waits for it so nothing writes state after stopping. */
   private ticking: Promise<void> | undefined;
   private readonly listeners = new Set<() => void>();
@@ -182,16 +196,30 @@ export class Controller {
         return { checkout: c.checkout, checkoutRoots: c.checkoutRoots };
       })(),
       focused: () => this.host.focused(),
-      ...(dryRun ? {} : this.tier2Option()),
+      ...(!dryRun && this.tier2 ? { tier2: this.tier2 } : {}),
       clock: () => this.host.clock(),
       log: (m) => this.host.log(m),
       ...(dryRun ? { dryRun: true } : {}),
     });
   }
 
-  private tier2Option(): { tier2?: Tier2Summarizer } {
+  /** The opt-in summarizer, if it's on and its credentials pass the up-front check. */
+  private async buildTier2(): Promise<Tier2Summarizer | undefined> {
     const t = this.host.tier2();
-    return t ? { tier2: t } : {};
+    if (!t) return undefined;
+    const check = (await t.check?.().catch(() => "unreachable" as const)) ?? "ok";
+    if (check === "no_credentials") {
+      const msg =
+        "Agent Live Share: Tier-2 summaries are on but Anthropic rejected or found no credentials (ANTHROPIC_API_KEY or 'ant auth login'). Cards stay Tier 1.";
+      this.host.log("tier-2: no usable Anthropic credentials; cards stay Tier 1");
+      this.host.warn?.(msg);
+      return undefined;
+    }
+    if (check === "unreachable")
+      this.host.log(
+        "tier-2: could not reach the Anthropic API to check credentials; trying anyway",
+      );
+    return t;
   }
 
   /**
@@ -235,25 +263,42 @@ export class Controller {
     if (this.repo && this.enabled) await this.start(true);
   }
 
+  /** Still the current start, and the user still wants sync on. */
+  private live(gen: number): boolean {
+    return gen === this.generation && this.enabled && !this.paused;
+  }
+
   private async start(interactive: boolean, known?: GitHubAccount): Promise<void> {
     await this.stop();
+    const gen = this.generation;
     const account = known ?? (await this.host.githubAccount(interactive));
+    if (!this.live(gen)) return;
     if (!account) return this.setMode({ kind: "needs-sign-in" });
     if (!LOGIN.test(account.login))
       return this.setMode({ kind: "error", why: "GitHub login not recognised" });
     await this.refreshHead();
-    this.timers.push(this.host.every(HEAD_REFRESH_MS, () => void this.refreshHead()));
-    await this.elect(account);
+    const tier2 = await this.buildTier2();
+    if (!this.live(gen)) return;
+    this.tier2 = tier2;
+    this.headTimer = this.host.every(HEAD_REFRESH_MS, () => void this.refreshHead());
+    await this.elect(account, gen);
   }
 
   /** Become the daemon if the repo's lock is free; otherwise follow whoever holds it. */
-  private async elect(account: GitHubAccount): Promise<void> {
+  private async elect(account: GitHubAccount, gen: number): Promise<void> {
+    if (!this.live(gen)) return;
     const daemon = this.newDaemon(account, false);
     let started: Awaited<ReturnType<Daemon["start"]>>;
     try {
       started = await daemon.start();
     } catch {
+      if (!this.live(gen)) return;
       return this.setMode({ kind: "error", why: "cannot write the local state directory" });
+    }
+    if (!this.live(gen)) {
+      // Paused or disabled while the lock was being taken: give it back.
+      if (started.ok) await daemon.stop();
+      return;
     }
     if (started.ok) {
       this.daemon = daemon;
@@ -268,10 +313,10 @@ export class Controller {
     await this.follow();
     const followTimer = this.host.every(FOLLOW_MS, () => void this.follow());
     const electTimer = this.host.every(ELECTION_MS, () => {
-      if (this.mode.kind !== "follower") return;
+      if (this.mode.kind !== "follower" || gen !== this.generation) return;
       followTimer.dispose();
       electTimer.dispose();
-      void this.elect(account);
+      void this.elect(account, gen);
     });
     this.timers.push(followTimer, electTimer);
   }
@@ -288,17 +333,24 @@ export class Controller {
   }
 
   private async tickOnce(daemon: Daemon): Promise<void> {
+    const gen = this.generation;
     try {
       await daemon.tick();
       this.view = daemon.buildView();
       this.changed();
-    } catch {
-      // The only thing tick() throws for is losing the lock to another daemon.
-      // halt(), not stop(): stop() waits for this very tick.
+    } catch (err) {
+      if (!(err instanceof LockLostError)) {
+        // Anything else (a state file that couldn't be written) is retried
+        // next tick; only a lost lock hands over (review, Nov 2026).
+        this.host.log(`tick failed (${err instanceof Error ? err.name : "error"}); retrying`);
+        return;
+      }
+      // halt(), not stop(): stop() waits for this very tick. The HEAD timer
+      // stays: it belongs to start(), not to this election.
       this.host.log("another daemon took over this repo; following it");
       const account = await this.host.githubAccount(false);
       await this.halt();
-      if (account) await this.elect(account);
+      if (account) await this.elect(account, gen);
     }
   }
 
@@ -321,8 +373,11 @@ export class Controller {
    * lock is released for another window to take over.
    */
   async stop(): Promise<void> {
+    this.generation++;
     for (const t of this.timers) t.dispose();
     this.timers = [];
+    this.headTimer?.dispose();
+    this.headTimer = undefined;
     await this.ticking?.catch(() => {});
     this.logMetrics(); // final totals for the session's log
     await this.halt();

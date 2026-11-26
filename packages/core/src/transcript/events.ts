@@ -20,6 +20,8 @@ export type AgentEvent =
   | ({ kind: "command"; cmd: string } & Ts)
   | ({ kind: "todos"; items: TaskItem[] } & Ts)
   | ({ kind: "turn_end" } & Ts)
+  /** An als hook put teammates' (untrusted) card text into this session's context. */
+  | ({ kind: "teammate_context" } & Ts)
   | ({ kind: "compaction" } & Ts);
 
 export type AgentEventKind = AgentEvent["kind"];

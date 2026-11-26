@@ -71,7 +71,7 @@ async function context(
   const sid8 = sid8Of(input);
   const self =
     view.ok && sid8 ? view.ownAgentIds.find((id) => id.endsWith(`--${sid8}`)) : undefined;
-  return { view, self, now, repoRoot };
+  return { view, self, now, repoRoot, ...(input.cwd ? { cwd: input.cwd } : {}) };
 }
 
 // --- what this session has already been told (for `als updates`) ---

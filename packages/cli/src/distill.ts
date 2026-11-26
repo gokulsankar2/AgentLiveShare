@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import {
   ClaudeCodeAdapter,
@@ -35,6 +35,11 @@ export interface Io {
   env: Record<string, string | undefined>;
   /** Run a command without a shell; return trimmed stdout, or undefined on any failure. */
   exec: (cmd: string, args: string[], cwd?: string) => string | undefined;
+  /**
+   * The same without blocking the event loop, with a shorter timeout: for
+   * the daemon's periodic git calls (a hung git must not stall it).
+   */
+  execAsync?: (cmd: string, args: string[], cwd?: string) => Promise<string | undefined>;
 }
 
 export const defaultIo: Io = {
@@ -53,6 +58,15 @@ export const defaultIo: Io = {
       return undefined;
     }
   },
+  execAsync: (cmd, args, cwd) =>
+    new Promise((resolve) => {
+      execFile(
+        cmd,
+        args,
+        { cwd, encoding: "utf8", timeout: 5_000, killSignal: "SIGKILL" },
+        (err, stdout) => resolve(err ? undefined : stdout.trim()),
+      );
+    }),
 };
 
 export const LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;

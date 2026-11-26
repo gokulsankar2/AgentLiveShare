@@ -1,6 +1,12 @@
-import { basename, posix } from "node:path";
-import { statusFrom, toRepoRelative } from "../distill/card.js";
-import { emptyFacts, reduceFacts, type SessionFacts } from "../distill/facts.js";
+import { readdir } from "node:fs/promises";
+import { basename, dirname, join, posix } from "node:path";
+import { nextTimeChange, statusFrom, toRepoRelative } from "../distill/card.js";
+import {
+  emptyFacts,
+  reduceFacts,
+  reduceSubagentEvent,
+  type SessionFacts,
+} from "../distill/facts.js";
 import { distillFacts } from "../distill/pipeline.js";
 import {
   buildTier2Input,
@@ -32,6 +38,16 @@ import { emptyOverlay, type Overlay, pruneOverlay } from "./outbox.js";
 // where resuming from a saved offset would start from empty facts.
 
 const SESSION_FILE = /^([0-9a-f]{8})[0-9a-f-]*\.jsonl$/i;
+const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.jsonl$/;
+/** How often to look for new subagent transcripts of a session. */
+export const SUBAGENT_SCAN_MS = 5_000;
+
+/** One subagent transcript of a session, tailed on its own. */
+interface SubagentTail {
+  tail: TailState;
+  adapter: ClaudeCodeAdapter;
+  cwd: string | undefined;
+}
 
 /** HIGH: prompt, todo change. MED: file edit. LOW: assistant text (§2.4). Status changes are the Publisher's job. */
 export function significanceOf(e: AgentEvent): Significance | undefined {
@@ -82,6 +98,8 @@ export interface SessionOptions {
   tier2Allowed?: () => boolean;
   /** Called after every Tier-2 attempt (metrics and logging). */
   onTier2?: (r: Tier2Attempt) => void;
+  /** Lowest seq the first push may carry (see PublisherDeps.seqFloor). */
+  seqFloor?: () => number;
 }
 
 export type Tier2Attempt =
@@ -103,7 +121,17 @@ export class SessionTracker {
    * 2026). Undefined until resolved, or when git can't tell: then the
    * daemon's repo root and head are used.
    */
-  checkout: Checkout | undefined;
+  get checkout(): Checkout | undefined {
+    return this.checkoutValue;
+  }
+  set checkout(c: Checkout | undefined) {
+    if (c?.root !== this.checkoutValue?.root || c?.head !== this.checkoutValue?.head)
+      this.publisher.invalidate();
+    this.checkoutValue = c;
+  }
+  private checkoutValue: Checkout | undefined;
+  /** A checkout resolution still running (git can hang: never awaited by a tick). */
+  checkoutPending: Promise<void> | undefined;
   /** When `checkout` was last resolved (local clock). */
   checkoutAt = Number.NEGATIVE_INFINITY;
   /** The head on the last card rendered while the agent was working. */
@@ -116,11 +144,21 @@ export class SessionTracker {
   /** Last time the transcript grew (local clock). */
   lastGrowthAt: number;
   /** Claims and notes added through als-mcp (the outbox). */
-  overlay: Overlay = emptyOverlay();
+  get overlay(): Overlay {
+    return this.overlayValue;
+  }
+  set overlay(o: Overlay) {
+    this.overlayValue = o;
+    this.publisher.invalidate();
+  }
+  private overlayValue: Overlay = emptyOverlay();
   /** The last successful Tier-2 result: kept across failures so one timeout doesn't flip the card. */
   private tier2Result: Tier2Output | undefined;
   private readonly tier2Scheduler = new Tier2Scheduler();
   private tier2InFlight: Promise<void> | undefined;
+  /** `<dir>/<sessionId>/subagents/agent-*.jsonl`, by path. */
+  private readonly subagents = new Map<string, SubagentTail>();
+  private subagentScanAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly opts: SessionOptions) {
     const sid8 = sid8FromFile(opts.file);
@@ -132,6 +170,7 @@ export class SessionTracker {
       transport: opts.transport,
       agentId: this.agentId,
       render: (seq, now) => this.render(seq, now),
+      ...(opts.seqFloor ? { seqFloor: opts.seqFloor } : {}),
       clock: opts.clock,
       ...(opts.random ? { random: opts.random } : {}),
       ...(opts.sleep ? { sleep: opts.sleep } : {}),
@@ -167,22 +206,71 @@ export class SessionTracker {
       // Truncated or rewritten (§2.1): rebuild everything from the new content.
       this.adapter = new ClaudeCodeAdapter();
       this.facts = emptyFacts();
+      this.publisher.invalidate();
+      // The subagents' edits went with the facts: read their files again too.
+      this.subagents.clear();
+      this.subagentScanAt = Number.NEGATIVE_INFINITY;
     }
-    if (!read.lines.length) {
-      // Also retried with no new lines: an earlier call may have been held
-      // back (team config not known yet). The scheduler decides if one is due.
-      this.maybeRunTier2();
-      return [];
+    let events: AgentEvent[] = [];
+    if (read.lines.length) {
+      this.lastGrowthAt = this.opts.clock();
+      this.publisher.invalidate();
+      events = parseTranscriptLines(read.lines, this.adapter).events;
+      for (const e of events) {
+        this.facts = reduceFacts(this.facts, e);
+        const level = significanceOf(e);
+        if (level) this.publisher.mark(level);
+      }
     }
-    this.lastGrowthAt = this.opts.clock();
-    const { events } = parseTranscriptLines(read.lines, this.adapter);
-    for (const e of events) {
-      this.facts = reduceFacts(this.facts, e);
-      const level = significanceOf(e);
-      if (level) this.publisher.mark(level);
-    }
+    await this.updateSubagents();
+    // Also run with no new lines: an earlier call may have been held back
+    // (team config not known yet). The scheduler decides if one is due.
     this.maybeRunTier2();
     return events;
+  }
+
+  /**
+   * Tail this session's subagent transcripts. Claude Code writes each
+   * subagent (Task/Agent tool) to its own file next to the session's; only
+   * its file edits count for this session's card.
+   */
+  private async updateSubagents(): Promise<void> {
+    const dir = join(dirname(this.opts.file), this.sessionId, "subagents");
+    const now = this.opts.clock();
+    if (now - this.subagentScanAt >= SUBAGENT_SCAN_MS) {
+      this.subagentScanAt = now;
+      let names: string[] = [];
+      try {
+        names = await readdir(dir);
+      } catch {
+        // no subagents (yet)
+      }
+      for (const name of names)
+        if (SUBAGENT_FILE.test(name) && !this.subagents.has(join(dir, name)))
+          this.subagents.set(join(dir, name), {
+            tail: initialTailState(),
+            adapter: new ClaudeCodeAdapter(),
+            cwd: undefined,
+          });
+    }
+    for (const [file, sub] of this.subagents) {
+      let read: Awaited<ReturnType<typeof readNewLines>>;
+      try {
+        read = await readNewLines(file, sub.tail);
+      } catch {
+        continue; // vanished or unreadable: try again next time
+      }
+      sub.tail = read.state;
+      if (!read.lines.length) continue;
+      this.lastGrowthAt = this.opts.clock();
+      this.publisher.invalidate();
+      for (const e of parseTranscriptLines(read.lines, sub.adapter).events) {
+        if (e.kind === "session_meta" && e.cwd) sub.cwd = e.cwd;
+        if (e.kind !== "file_edit") continue;
+        this.facts = reduceSubagentEvent(this.facts, e, sub.cwd);
+        this.publisher.mark("MED");
+      }
+    }
   }
 
   /**
@@ -259,6 +347,7 @@ export class SessionTracker {
     // agentId comes from the filename (what readers see as the path); make
     // the card agree even if a line carried a different sessionId.
     const facts = { ...this.facts, sessionId: this.sessionId };
+    const overlay = pruneOverlay(this.overlay, now.getTime());
     const out = distillFacts(facts, {
       login: this.opts.login,
       head,
@@ -266,9 +355,16 @@ export class SessionTracker {
       now,
       seq,
       ...(redact.config ? { redact: redact.config } : {}),
-      ...pruneOverlay(this.overlay, now.getTime()),
+      ...overlay,
       ...(this.tier2Result ? { tier2: this.tier2Result } : {}),
     });
-    return out.ok ? { ok: true, card: out.card, json: out.json } : out;
+    if (!out.ok) return out;
+    const stableUntil = nextTimeChange(this.facts, overlay.claims, now.getTime());
+    return {
+      ok: true,
+      card: out.card,
+      json: out.json,
+      stableUntil: stableUntil ?? Number.POSITIVE_INFINITY,
+    };
   }
 }

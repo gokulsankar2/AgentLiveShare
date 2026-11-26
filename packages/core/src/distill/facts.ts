@@ -43,6 +43,8 @@ export interface SessionFacts {
   pendingTools: string[];
   /** Main-thread turn ended and no prompt has arrived since. */
   awaitingUser: boolean;
+  /** Agent turns that ended (final replies), for the Tier-2 scheduler. */
+  turnCount: number;
   /** Outcomes of the last 10 tool calls, for the blocker heuristic. */
   window: { tool: string; ok: boolean }[];
   lastEventAt: string | undefined;
@@ -68,6 +70,7 @@ export function emptyFacts(): SessionFacts {
     edits: [],
     pendingTools: [],
     awaitingUser: false,
+    turnCount: 0,
     window: [],
     lastEventAt: undefined,
   };
@@ -160,8 +163,14 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
 
     case "turn_end":
       f.awaitingUser = true;
+      f.turnCount++;
       f.pendingTools = [];
       f.echoTurn = false;
+      break;
+
+    case "teammate_context":
+      // Replies in this turn may repeat teammates' card text: keep them out.
+      f.echoTurn = true;
       break;
 
     case "compaction":
@@ -169,6 +178,33 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
     case "command":
       break;
   }
+  return f;
+}
+
+/**
+ * Fold one event from a subagent's own transcript
+ * (`<sessionId>/subagents/agent-*.jsonl`) into the parent session's facts:
+ * only its file edits (resolved against the subagent's cwd) and its activity
+ * time. Its prompts, replies, tool calls and plan are the subagent's, not the
+ * session's (review, Nov 2026: these files were never read, so a subagent's
+ * edits never reached the card).
+ */
+export function reduceSubagentEvent(
+  facts: SessionFacts,
+  event: AgentEvent,
+  cwd: string | undefined,
+): SessionFacts {
+  if (event.kind !== "file_edit") return facts;
+  const f: SessionFacts = { ...facts };
+  if (event.ts && !Number.isNaN(Date.parse(event.ts)))
+    f.lastEventAt = laterTs(f.lastEventAt, event.ts);
+  const edit: FileEdit = { path: event.path, cwd: cwd ?? f.cwd, ts: event.ts };
+  const rest = f.edits.filter((e) => e.path !== event.path);
+  // Most recent first, by time: subagent files are read after the main one.
+  const at = rest.findIndex((e) => Date.parse(e.ts) <= Date.parse(event.ts));
+  f.edits = at < 0 ? [...rest, edit] : [...rest.slice(0, at), edit, ...rest.slice(at)];
+  f.editCount++;
+  f.topicWords = [...new Set([...f.topicWords, ...pathWords(event.path)])];
   return f;
 }
 

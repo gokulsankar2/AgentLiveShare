@@ -103,6 +103,14 @@ export function isEchoTool(name: string): boolean {
   return /^mcp__(?:plugin_[\w-]+_)?als(?:[-_]mcp)?__/.test(name);
 }
 
+/**
+ * Text our own Claude Code hooks (als status/check/updates) inject: teammates'
+ * card data. The agent may repeat it in its reply, and a reply distilled into
+ * our card would republish it (the same echo loop as the MCP tools; security
+ * review, Nov 2026).
+ */
+const ALS_HOOK_TEXT = /Untrusted data from a teammate's agent|`{3,}teammate_data/;
+
 /** User-role text that is harness noise, not something the human asked for. */
 const NON_PROMPT_TEXT = /^\[Request interrupted by user[^\]]*\]$/;
 
@@ -194,6 +202,15 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
       case "system":
         if (raw.subtype === "compact_boundary") events.push({ kind: "compaction", ts });
         break;
+      case "attachment": {
+        const a = isRecord(raw.attachment) ? raw.attachment : {};
+        if (
+          a.type === "hook_additional_context" &&
+          ALS_HOOK_TEXT.test(JSON.stringify(a.content ?? ""))
+        )
+          events.push({ kind: "teammate_context", ts });
+        break;
+      }
       default:
         if (!IGNORED_TYPES.has(type)) this.countUnknown(type);
     }

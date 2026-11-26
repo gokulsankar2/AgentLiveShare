@@ -109,8 +109,20 @@ export interface Tier2Response {
   outputTokens: number;
 }
 
+/**
+ * Up-front credential check: "no_credentials" (none found, or rejected),
+ * "unreachable" (offline or the API is down: credentials unverified), "ok".
+ */
+export type Tier2Check = "ok" | "no_credentials" | "unreachable";
+
 export interface Tier2Summarizer {
   summarize(input: Tier2Input): Promise<Tier2Response>;
+  /**
+   * Check the credentials before the first call (review, Nov 2026: with the
+   * SDK resolving credentials lazily, `--tier2` without any started anyway
+   * and every call failed). Optional: a summarizer without it is trusted.
+   */
+  check?(): Promise<Tier2Check>;
 }
 
 export class Tier2Error extends Error {
@@ -125,6 +137,21 @@ export function anthropicSummarizer(
   const model = opts.model ?? TIER2_MODEL;
   const timeout = opts.timeoutMs ?? TIER2_TIMEOUT_MS;
   return {
+    async check() {
+      // One cheap authenticated call; sends no session content.
+      try {
+        await client.models.retrieve(model, {}, { timeout, maxRetries: 0 });
+        return "ok";
+      } catch (err) {
+        if (err instanceof Anthropic.APIConnectionError) return "unreachable";
+        if (err instanceof Anthropic.APIError) {
+          if (err.status === 401 || err.status === 403) return "no_credentials";
+          return err.status !== undefined && err.status >= 500 ? "unreachable" : "ok";
+        }
+        // "Could not resolve authentication method", or a credential chain that failed.
+        return "no_credentials";
+      }
+    },
     async summarize(input) {
       // messages.create, not .parse: .parse throws on unparseable text before
       // stop_reason can be checked, so a refusal would look like bad JSON.
@@ -166,7 +193,7 @@ export function tier2CostUsd(inputTokens: number, outputTokens: number): number 
 /** When to call Tier 2 again for one session (§2.2 trigger + 3-minute cap). */
 export class Tier2Scheduler {
   private lastRunAt: number | undefined;
-  private snapshot = { promptCount: 0, editCount: 0, todosVersion: 0 };
+  private snapshot = { promptCount: 0, editCount: 0, todosVersion: 0, turnCount: 0 };
 
   due(facts: SessionFacts, now: number): boolean {
     if (this.lastRunAt !== undefined && now - this.lastRunAt < TIER2_MIN_INTERVAL_MS) return false;
@@ -174,6 +201,10 @@ export class Tier2Scheduler {
     return (
       facts.promptCount > this.snapshot.promptCount ||
       facts.todosVersion > this.snapshot.todosVersion ||
+      // The agent's final reply says what was done: summarize each turn's
+      // end once (review, Nov 2026: a run started mid-turn was never
+      // refreshed, so the card kept "working on X" after X was done).
+      facts.turnCount > this.snapshot.turnCount ||
       facts.editCount - this.snapshot.editCount >= TIER2_EDIT_TRIGGER
     );
   }
@@ -184,6 +215,7 @@ export class Tier2Scheduler {
       promptCount: facts.promptCount,
       editCount: facts.editCount,
       todosVersion: facts.todosVersion,
+      turnCount: facts.turnCount,
     };
   }
 }

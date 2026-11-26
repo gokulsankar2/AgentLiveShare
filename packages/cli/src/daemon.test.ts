@@ -156,6 +156,26 @@ describe("als daemon --tier2", () => {
     expect(err.join("")).toContain("--tier2 needs Anthropic credentials");
   });
 
+  it("refuses to start when the up-front credential check finds none", async () => {
+    const { io, err } = fakeIo();
+    let calls = 0;
+    io.makeTier2 = () => ({
+      summarize: async () => {
+        calls++;
+        throw new Error("unreachable in this test");
+      },
+      check: async () => "no_credentials",
+    });
+    expect(
+      await daemonCommand(
+        ["--repo", "acme/widgets", "--login", "alice", "--state-dir", join(root, "s"), "--tier2"],
+        io,
+      ),
+    ).toBe(2);
+    expect(err.join("")).toContain("--tier2 needs Anthropic credentials");
+    expect(calls).toBe(0);
+  });
+
   it("reports Tier-2 calls and cost on the metrics line", async () => {
     const file = join(root, `${SID}.jsonl`);
     await writeFile(

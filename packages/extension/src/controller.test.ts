@@ -4,6 +4,8 @@ import { join } from "node:path";
 import {
   agentPath,
   claudeProjectSlug,
+  Daemon,
+  LockLostError,
   MemoryRemote,
   MemoryTransport,
   type ViewFile,
@@ -14,6 +16,7 @@ import {
   ELECTION_MS,
   ENABLED_KEY,
   type GitHubAccount,
+  HEAD_REFRESH_MS,
   type Host,
   METRICS_LOG_MS,
   PAUSED_KEY,
@@ -320,7 +323,7 @@ describe("extension: calls/hr in the Output channel", () => {
     await f.fire(METRICS_LOG_MS);
     const line = f.logs.find((l) => l.startsWith("calls in the last hour:"));
     expect(line).toMatch(
-      /^calls in the last hour: \d+ polls \(\d+ free 304s\), \d+ blobs, \d+ writes \(\d+ conflicts\), \d+ deletes, \d+ errors; ~\d+ rate-limited requests by this daemon/,
+      /^calls in the last hour: \d+ polls \(\d+ free 304s\), \d+ blobs, \d+ writes \(\d+ conflicts\), \d+ deletes \(\d+ left alone\), \d+ errors; ~\d+ rate-limited requests by this daemon/,
     );
     const before = f.logs.filter((l) => l.startsWith("calls in the last hour:")).length;
     await c.stop();
@@ -342,5 +345,115 @@ describe("extension: calls/hr in the Output channel", () => {
     await b.stop();
     expect(follower.logs.some((l) => l.startsWith("calls in the last hour:"))).toBe(false);
     await a.stop();
+  });
+});
+
+describe("extension: Nov 2026 review fixes (second pass)", () => {
+  it("a Pause while sign-in is still pending wins: nothing starts syncing", async () => {
+    await transcript();
+    const remote = new MemoryRemote(() => T0);
+    const f = fakeHost({ remote, account: ALICE, now: () => T0 });
+    f.workspaceState.set(ENABLED_KEY, true);
+    let signIn: (a: GitHubAccount) => void = () => {};
+    f.host.githubAccount = () => new Promise((r) => (signIn = r));
+    const c = new Controller(f.host);
+    const starting = c.init();
+    await new Promise((r) => setImmediate(r));
+    await c.pause();
+    signIn(ALICE);
+    await starting;
+    expect(c.mode).toEqual({ kind: "paused" });
+    expect(f.transports).toEqual([]);
+    expect(f.timers.filter((t) => !t.disposed)).toEqual([]);
+    expect(remote.read(agentPath("alice--aaaaaaaa"))).toBeUndefined();
+  });
+
+  it("a Disable while the lock is being taken gives the lock back", async () => {
+    await transcript();
+    const remote = new MemoryRemote(() => T0);
+    const f = fakeHost({ remote, account: ALICE, now: () => T0 });
+    f.workspaceState.set(ENABLED_KEY, true);
+    const c = new Controller(f.host);
+    const realStart = Daemon.prototype.start;
+    let disabling: Promise<void> | undefined;
+    const spy = vi.spyOn(Daemon.prototype, "start").mockImplementation(async function (
+      this: Daemon,
+    ) {
+      disabling = c.disable(); // the user clicks Disable mid-election
+      return realStart.call(this);
+    });
+    await c.init();
+    await disabling;
+    spy.mockRestore();
+    expect(c.mode).toEqual({ kind: "off" });
+    expect(f.timers.filter((t) => !t.disposed)).toEqual([]);
+    // The lock is free: another window can become the daemon.
+    const other = fakeHost({ remote, account: ALICE, now: () => T0 });
+    other.workspaceState.set(ENABLED_KEY, true);
+    const c2 = new Controller(other.host);
+    await c2.init();
+    expect(c2.mode).toEqual({ kind: "running" });
+    await c2.stop();
+  });
+
+  it("only a lost lock re-elects; other tick errors are retried, and the HEAD timer survives a re-election", async () => {
+    await transcript();
+    const remote = new MemoryRemote(() => T0);
+    const f = fakeHost({ remote, account: ALICE, now: () => T0 });
+    f.workspaceState.set(ENABLED_KEY, true);
+    const c = new Controller(f.host);
+    await c.init();
+    expect(c.mode).toEqual({ kind: "running" });
+    const auth = f.authCalls.length;
+    const tick = vi.spyOn(Daemon.prototype, "tick");
+    tick.mockRejectedValueOnce(Object.assign(new Error("EACCES"), { name: "Error" }));
+    await f.fire(TICK_MS);
+    expect(f.logs).toContain("tick failed (Error); retrying");
+    expect(f.authCalls.length).toBe(auth); // no re-election
+    expect(c.mode).toEqual({ kind: "running" });
+
+    tick.mockRejectedValueOnce(new LockLostError());
+    await f.fire(TICK_MS);
+    await vi.waitFor(() => expect(f.authCalls.length).toBe(auth + 1));
+    await vi.waitFor(() => expect(c.mode).toEqual({ kind: "running" }));
+    tick.mockRestore();
+    const head = f.timers.filter((t) => t.ms === HEAD_REFRESH_MS && !t.disposed);
+    expect(head).toHaveLength(1);
+    await c.stop();
+  });
+
+  it("builds Tier 2 once per start, and stays on Tier 1 when its credential check fails", async () => {
+    await transcript();
+    const remote = new MemoryRemote(() => T0);
+    const f = fakeHost({ remote, account: ALICE, now: () => T0 });
+    f.workspaceState.set(ENABLED_KEY, true);
+    let built = 0;
+    let summarized = 0;
+    const warnings: string[] = [];
+    f.host.tier2 = () => {
+      built++;
+      return {
+        summarize: async () => {
+          summarized++;
+          throw new Error("should not be called");
+        },
+        check: async () => "no_credentials",
+      };
+    };
+    f.host.warn = (m) => warnings.push(m);
+    const c = new Controller(f.host);
+    await c.init();
+    expect(c.mode).toEqual({ kind: "running" });
+    expect(built).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(f.logs).toContain("tier-2: no usable Anthropic credentials; cards stay Tier 1");
+    // A re-election (lock lost) reuses the start's decision.
+    const tick = vi.spyOn(Daemon.prototype, "tick").mockRejectedValueOnce(new LockLostError());
+    await f.fire(TICK_MS);
+    await vi.waitFor(() => expect(c.mode).toEqual({ kind: "running" }));
+    tick.mockRestore();
+    expect(built).toBe(1);
+    expect(summarized).toBe(0);
+    await c.stop();
   });
 });

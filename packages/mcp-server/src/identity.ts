@@ -2,12 +2,15 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeProjectSlug } from "@als/core";
 
-// Session identity — docs/ARCHITECTURE.md §2.5. Claude Code sets
-// CLAUDE_CODE_SESSION_ID in the MCP server's environment (Week-1 spike). Use
-// it when a matching transcript exists; the env var can go stale if the
-// session id changes under a live server (/clear, resume), so otherwise fall
-// back to the MVP rule: the most recently written transcript in this
-// project's slug directory.
+// Session identity — docs/ARCHITECTURE.md §2.5. In order:
+//   1. the session id the SessionStart hook recorded for the Claude Code
+//      process this server runs under (current after /clear or a resume:
+//      review, Nov 2026);
+//   2. CLAUDE_CODE_SESSION_ID from the server's environment (Week-1 spike),
+//      fixed when the server was spawned, so stale after /clear;
+//   3. the MVP rule: the most recently written transcript in this project's
+//      slug directory.
+// Each one only counts when its transcript exists.
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f-]+$/i;
 
@@ -17,6 +20,8 @@ export interface IdentityDeps {
   projectDir: string;
   /** `~/.claude/projects`. */
   projectsDir: string;
+  /** The session id the SessionStart hook recorded for this server's Claude Code process. */
+  recordedSession?: () => Promise<string | undefined>;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -31,6 +36,10 @@ async function exists(path: string): Promise<boolean> {
 /** The 8-hex session prefix of the Claude Code session this server belongs to, if it can tell. */
 export async function currentSid8(deps: IdentityDeps): Promise<string | undefined> {
   const dir = join(deps.projectsDir, claudeProjectSlug(deps.projectDir));
+  const recorded = await deps.recordedSession?.().catch(() => undefined);
+  if (recorded && SESSION_ID.test(recorded) && (await exists(join(dir, `${recorded}.jsonl`)))) {
+    return recorded.slice(0, 8).toLowerCase();
+  }
   const sid = deps.env.CLAUDE_CODE_SESSION_ID;
   if (sid && SESSION_ID.test(sid) && (await exists(join(dir, `${sid}.jsonl`)))) {
     return sid.slice(0, 8).toLowerCase();

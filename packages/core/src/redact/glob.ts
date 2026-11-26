@@ -105,6 +105,19 @@ export function globMatch(glob: string, path: string): boolean {
 }
 
 /**
+ * A claim glob (§2.4): anchored at the repo root, unlike neverSyncPaths, so
+ * `README.md` claims the top-level README only, not every README in the repo
+ * (review, Nov 2026). A glob also claims everything below a directory it
+ * matches (`src/auth` covers `src/auth/refresh.ts`). Case-insensitive.
+ */
+export function matchesClaimGlob(path: string, glob: string): boolean {
+  const clean = path.replaceAll("\\", "/").replace(/^\.?\//, "");
+  const pattern = glob.replace(/^\.?\//, "").replace(/\/+$/, "");
+  if (!pattern) return false;
+  return matchTokens(tokenize(pattern), clean, true);
+}
+
+/**
  * Case-insensitive (`.ENV` is still a secret file), backslashes count as
  * separators, and a pattern also matches as a directory prefix
  * (`secrets` and `secrets/` both cover `secrets/prod/db.txt`).
