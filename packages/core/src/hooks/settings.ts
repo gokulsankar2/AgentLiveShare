@@ -11,7 +11,7 @@ import { writeJsonAtomic } from "../daemon/state.js";
 export const HOOK_MARKER = "--als-hook";
 export const SESSION_START_MATCHER = "startup|resume|clear|compact";
 export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
-/** Hooks block the session (SessionStart) or the tool call (PreToolUse) while they run. */
+/** Hooks block the session while they run (SessionStart, a prompt, before or after a tool call). */
 export const STATUS_TIMEOUT_S = 15;
 export const CHECK_TIMEOUT_S = 10;
 export const UPDATES_TIMEOUT_S = 10;
@@ -27,7 +27,10 @@ export function shellQuote(arg: string): string {
 export interface HookCommands {
   status: string;
   check: string;
-  /** UserPromptSubmit: teammates' agents that finished or started since the last prompt. */
+  /**
+   * UserPromptSubmit and PostToolUse (stdin names the event): teammates' agents
+   * that finished or started since this session last heard.
+   */
   updates: string;
 }
 
@@ -89,6 +92,11 @@ export function mergeAlsHooks(settings: unknown, cmds: HookCommands): Json {
   // UserPromptSubmit takes no matcher.
   hooks.UserPromptSubmit = [
     ...withoutOurs(hooks.UserPromptSubmit),
+    { hooks: [{ type: "command", command: cmds.updates, timeout: UPDATES_TIMEOUT_S }] },
+  ];
+  // The same command after every tool call (no matcher means all tools).
+  hooks.PostToolUse = [
+    ...withoutOurs(hooks.PostToolUse),
     { hooks: [{ type: "command", command: cmds.updates, timeout: UPDATES_TIMEOUT_S }] },
   ];
   return { ...s, hooks };

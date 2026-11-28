@@ -1,6 +1,6 @@
 # Agent Live Share
 
-Real-time context sync for coding agents. Each developer's Claude Code session is distilled into a small (~1 KB), redacted status card and pushed to an orphan `agent-sync` branch of the team's GitHub repo. Teammates' agents read those cards through a local MCP server and Claude Code hooks. So when you ask your agent _"what is my teammate working on?"_, it knows; when a teammate's agent finishes work in the repo, your running agent hears about it at its next prompt; and before it edits a file a teammate's agent is changing (or just changed), it gets a heads-up. A finished agent's card doubles as a handoff: `get_handoff_context` turns it into a brief another agent can pick the work up from.
+Real-time context sync for coding agents. Each developer's Claude Code session is distilled into a small (~1 KB), redacted status card and pushed to an orphan `agent-sync` branch of the team's GitHub repo. Teammates' agents read those cards through a local MCP server and Claude Code hooks. So when you ask your agent _"what is my teammate working on?"_, it knows; when a teammate's agent finishes work in the repo, your running agent hears about it, between tool calls if it's working on its own and otherwise at its next prompt; and before it edits a file a teammate's agent is changing (or just changed), it gets a heads-up. A finished agent's card doubles as a handoff: `get_handoff_context` turns it into a brief another agent can pick the work up from.
 
 There's no backend server: **repo access is the auth boundary.** The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -78,7 +78,7 @@ Then, in a GitHub repository:
 
 1. **Agent Live Share: Preview Card.** This shows exactly what would be shared, built offline, before anything is enabled. Click **Enable Sync for This Workspace** and sign in to GitHub. The opt-in is stored per workspace on your machine.
 2. **Agent Live Share: Set up MCP for Claude Code.** This registers `als-mcp` for this project (`claude mcp add --scope local`).
-3. **Agent Live Share: Set up Hooks for Claude Code.** This adds the SessionStart, UserPromptSubmit and PreToolUse hooks to `.claude/settings.local.json`. A running agent then hears at its next prompt when a teammate's agent finishes work in the repo.
+3. **Agent Live Share: Set up Hooks for Claude Code.** This adds the SessionStart, UserPromptSubmit, PreToolUse and PostToolUse hooks to `.claude/settings.local.json`. A running agent then hears when a teammate's agent finishes work in the repo: between its tool calls during a long task, or at its next prompt. If you set hooks up before PostToolUse was added, run this again.
 4. Start a new Claude Code session and ask _"what are my teammates working on?"_.
 
 The **Teammates** view in the Explorer and the `👥 N active` status bar item show the same thing to you. **Pause Sync** stops all pushes, and teammates then see your card go stale.
@@ -93,15 +93,15 @@ export ALS_GITHUB_TOKEN="$(gh auth token)"
 node packages/cli/dist/index.js daemon --repo <owner>/<repo> --dry-run
 ```
 
-| Command                                 | What it does                                                                                 |
-| --------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `als distill <transcript.jsonl>`        | Print the redacted card for one Claude Code transcript                                       |
-| `als daemon --repo <owner/name>`        | Sync this repo's sessions (`--dry-run` to preview, `--tier2` for Haiku summaries)            |
-| `als status [--brief]`                  | What teammates' agents are doing (the SessionStart hook)                                     |
-| `als check <path>`                      | Warn if a teammate's agent is editing or has claimed `<path>` (the PreToolUse hook)          |
-| `als updates --session <id>`            | Teammates' agents that finished or started since the last prompt (the UserPromptSubmit hook) |
-| `als hooks install --repo <owner/name>` | Add the hooks to `.claude/settings.local.json`                                               |
-| `als-mcp --repo <owner/name>`           | The MCP server (normally started by Claude Code)                                             |
+| Command                                 | What it does                                                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `als distill <transcript.jsonl>`        | Print the redacted card for one Claude Code transcript                                               |
+| `als daemon --repo <owner/name>`        | Sync this repo's sessions (`--dry-run` to preview, `--tier2` for Haiku summaries)                    |
+| `als status [--brief]`                  | What teammates' agents are doing (the SessionStart hook)                                             |
+| `als check <path>`                      | Warn if a teammate's agent is editing or has claimed `<path>` (the PreToolUse hook)                  |
+| `als updates --session <id>`            | Teammates' agents that finished or started since last heard (UserPromptSubmit and PostToolUse hooks) |
+| `als hooks install --repo <owner/name>` | Add the hooks to `.claude/settings.local.json`                                                       |
+| `als-mcp --repo <owner/name>`           | The MCP server (normally started by Claude Code)                                                     |
 
 The CLI requires `--repo` explicitly and never infers it from `origin`, so a development run can't push to a real project's sync branch by accident.
 

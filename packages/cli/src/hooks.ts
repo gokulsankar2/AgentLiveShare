@@ -14,6 +14,7 @@ import {
   installHooks,
   loadView,
   parseHookInput,
+  postToolUseContext,
   preToolUseContext,
   promptSubmitContext,
   psLookup,
@@ -38,21 +39,30 @@ export interface HookIo extends Io {
   agentProcess?: () => AgentProcess | undefined;
 }
 
-const MAX_STDIN = 1024 * 1024;
+/** PostToolUse input carries the tool's whole result, which can be large (images). */
+const MAX_STDIN = 16 * 1024 * 1024;
+
+/**
+ * The stream's text, or undefined past `max` bytes. It's read to the end either
+ * way, so Claude Code never writes into a closed pipe.
+ */
+export async function readCapped(
+  stream: AsyncIterable<unknown>,
+  max: number,
+): Promise<string | undefined> {
+  let chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += (chunk as Buffer).length;
+    if (size > max) chunks = [];
+    else chunks.push(chunk as Buffer);
+  }
+  return size > max ? undefined : Buffer.concat(chunks).toString("utf8");
+}
 
 export const hookIo: HookIo = {
   ...defaultIo,
-  stdin: async () => {
-    if (process.stdin.isTTY) return undefined;
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of process.stdin) {
-      size += (chunk as Buffer).length;
-      if (size > MAX_STDIN) return undefined;
-      chunks.push(chunk as Buffer);
-    }
-    return Buffer.concat(chunks).toString("utf8");
-  },
+  stdin: async () => (process.stdin.isTTY ? undefined : readCapped(process.stdin, MAX_STDIN)),
 };
 
 const REPO_RE = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
@@ -74,7 +84,7 @@ function stateDirFrom(values: {
 }
 
 async function readHookInput(io: HookIo): Promise<HookInput | undefined> {
-  const raw = await io.stdin();
+  const raw = await io.stdin().catch(() => undefined);
   return raw ? parseHookInput(raw) : undefined;
 }
 
@@ -88,7 +98,8 @@ export const STATUS_USAGE =
 export const CHECK_USAGE = "Usage: als check [<path>] (--repo <owner/name> | --state-dir <dir>)\n";
 export const UPDATES_USAGE =
   "Usage: als updates --session <session-id> (--repo <owner/name> | --state-dir <dir>)\n" +
-  "Runs as the UserPromptSubmit hook: teammates' agents that finished or started since this session's last prompt.\n";
+  "Runs as the UserPromptSubmit hook (teammates' agents that finished or started since this session last heard)\n" +
+  "and the PostToolUse hook (finished only, mid-task, at most one check per 20 s).\n";
 
 /** `als status --brief`: the SessionStart hook (or a team summary in a terminal). */
 export async function statusCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
@@ -178,9 +189,9 @@ export async function checkCommand(argv: string[], io: HookIo = hookIo): Promise
 }
 
 /**
- * `als updates`: the UserPromptSubmit hook. Tells a running agent, at its next
- * prompt, which teammates' agents finished (or started) since it last heard.
- * By hand, `--session <id>` runs the same check for that session.
+ * `als updates`: the UserPromptSubmit and PostToolUse hooks. Tells a running
+ * agent which teammates' agents finished (or, at a prompt, started) since it
+ * last heard. By hand, `--session <id>` runs the prompt check for that session.
  */
 export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
   let values: Record<string, unknown>;
@@ -191,6 +202,8 @@ export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promi
       options: { ...common, session: { type: "string" } },
     }).values;
   } catch {
+    // As a hook, exit 2 would hand stderr to the model (after every tool call).
+    if (argv.includes(HOOK_MARKER)) return 0;
     io.stderr(UPDATES_USAGE);
     return 2;
   }
@@ -200,10 +213,12 @@ export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promi
   if (input?.hook_event_name || values[HOOK_MARKER.slice(2)]) {
     try {
       if (!stateDir || !input) return 0;
-      const ctx = await promptSubmitContext({ stateDir, input, now: clock() });
-      if (ctx) io.stdout(`${hookOutput("UserPromptSubmit", ctx)}\n`);
+      const midTask = input.hook_event_name === "PostToolUse";
+      const run = midTask ? postToolUseContext : promptSubmitContext;
+      const ctx = await run({ stateDir, input, now: clock() });
+      if (ctx) io.stdout(`${hookOutput(midTask ? "PostToolUse" : "UserPromptSubmit", ctx)}\n`);
     } catch {
-      // a hook must never block a prompt
+      // a hook must never block a prompt or disturb a tool call
     }
     return 0;
   }
@@ -230,7 +245,8 @@ export const HOOKS_USAGE = `Usage: als hooks install --repo <owner/name> [--repo
 
 Installs the Agent Live Share Claude Code hooks into <repo-root>/.claude/settings.local.json
 (per user, not shared): SessionStart → als status --brief, PreToolUse on edits → als check,
-UserPromptSubmit → als updates (teammates' agents that finished or started since the last prompt).
+UserPromptSubmit → als updates (teammates' agents that finished or started since the last prompt),
+PostToolUse → als updates (finished only, so an agent working by itself hears mid-task).
 `;
 
 /** `als hooks install|uninstall`. */

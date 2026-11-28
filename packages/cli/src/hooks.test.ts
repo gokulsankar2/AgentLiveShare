@@ -1,8 +1,16 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkCommand, type HookIo, hooksCommand, statusCommand } from "./hooks.js";
+import {
+  checkCommand,
+  type HookIo,
+  hooksCommand,
+  readCapped,
+  statusCommand,
+  updatesCommand,
+} from "./hooks.js";
 
 const T0 = Date.parse("2026-11-22T10:00:00Z");
 const REPO = "/work/widgets";
@@ -33,7 +41,7 @@ function io(
   return { h, out, err };
 }
 
-async function bobView() {
+async function bobView(extra: Record<string, unknown> = {}) {
   const card = {
     v: 1,
     agentId: "bob--0badc0de",
@@ -52,6 +60,7 @@ async function bobView() {
     blockers: [],
     notes: [],
     meta: { distillTier: 1, redactions: 0, engine: "0.1.0" },
+    ...extra,
   };
   await writeFile(
     join(root, "view.json"),
@@ -134,6 +143,65 @@ describe("als status / als check as Claude Code hooks", () => {
   });
 });
 
+describe("als updates as the PostToolUse and UserPromptSubmit hooks", () => {
+  const input = (hook_event_name: string) => ({
+    session_id: "aaaaaaaa-1111-4111-8111-111111111111",
+    hook_event_name,
+    cwd: REPO,
+    tool_name: "Read",
+    tool_input: { file_path: `${REPO}/a.ts` },
+    tool_response: { content: "…" },
+  });
+  const run = async (stdin: unknown, argv = ["--state-dir", root, "--als-hook"]) => {
+    const r = io(stdin);
+    return { ...r, code: await updatesCommand(argv, r.h) };
+  };
+
+  it("answers in the event it was called for, once across both, adding only context", async () => {
+    await bobView({ status: "waiting_on_user" });
+    const first = await run(input("PostToolUse"));
+    expect(first.code).toBe(0);
+    expect(first.err).toEqual([]);
+    const json = JSON.parse(first.out.join(""));
+    expect(Object.keys(json)).toEqual(["hookSpecificOutput"]);
+    expect(Object.keys(json.hookSpecificOutput)).toEqual(["hookEventName", "additionalContext"]);
+    expect(json.hookSpecificOutput.hookEventName).toBe("PostToolUse");
+    expect(json.hookSpecificOutput.additionalContext).toContain("finished its work");
+    const second = await run(input("UserPromptSubmit"));
+    expect(second.code).toBe(0);
+    expect(second.out).toEqual([]);
+  });
+
+  it("exits 0 and prints nothing on any problem (exit 2 would feed stderr to the model)", async () => {
+    await bobView({ status: "waiting_on_user" });
+    const cases: [unknown, string[]?][] = [
+      ["garbage"],
+      [undefined],
+      [input("PostToolUse"), ["--state-dir", join(root, "missing"), "--als-hook"]],
+      [input("PostToolUse"), ["--als-hook"]],
+      [input("PostToolUse"), ["--state-dir", root, "--als-hook", "--flag-from-the-future"]],
+    ];
+    for (const [stdin, argv] of cases) {
+      const r = await run(stdin, argv);
+      expect([r.code, r.out, r.err]).toEqual([0, [], []]);
+    }
+    const broken = io(undefined);
+    broken.h.stdin = async () => {
+      throw new Error("stdin closed");
+    };
+    expect(await updatesCommand(["--state-dir", root, "--als-hook"], broken.h)).toBe(0);
+    expect([broken.out, broken.err]).toEqual([[], []]);
+  });
+
+  it("reads a large tool result to the end, and drops one over the cap without cutting the pipe", async () => {
+    const chunks = (n: number) => Array.from({ length: n }, () => Buffer.alloc(10, "a"));
+    expect(await readCapped(Readable.from(chunks(3)), 30)).toBe("a".repeat(30));
+    const big = Readable.from(chunks(8));
+    expect(await readCapped(big, 30)).toBeUndefined();
+    expect(big.readableEnded).toBe(true);
+  });
+});
+
 describe("als hooks install", () => {
   it("writes the hooks into .claude/settings.local.json and warns if it isn't gitignored", async () => {
     const script = join(root, "als.js");
@@ -150,6 +218,9 @@ describe("als hooks install", () => {
     );
     expect(settings.hooks.PreToolUse[0].hooks[0].command).toContain(
       "check --repo acme/widgets --als-hook",
+    );
+    expect(settings.hooks.PostToolUse[0].hooks[0].command).toContain(
+      "updates --repo acme/widgets --als-hook",
     );
     expect(err.join("")).toContain("isn't gitignored");
 
