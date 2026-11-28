@@ -47,9 +47,13 @@ Open the dogfood repo in VS Code. Its `origin` must be on GitHub. Then, from the
 1. **Agent Live Share: Preview Card.** If you've used Claude Code in this repo in the last 30 minutes you'll see your card(s); otherwise it says there's nothing yet. Read it. If anything there shouldn't be shared, stop and tell us.
 2. Click **Enable Sync for This Workspace** and sign in to GitHub when asked. The status bar shows `👥 N active`.
 3. **Agent Live Share: Set up MCP for Claude Code.** This registers the `als` MCP server for this repo, for you only. If `claude` isn't found, copy the command it shows and run it in the repo folder.
-4. **Agent Live Share: Set up Hooks for Claude Code.** This adds two hooks to `.claude/settings.local.json`:
-   - one that gives each new session a teammate summary;
-   - one that gives your agent a heads-up before it edits a file a teammate is on.
+4. **Agent Live Share: Set up Hooks for Claude Code.** This adds four hooks to `.claude/settings.local.json`:
+   - `SessionStart` gives each new session a teammate summary;
+   - `PreToolUse` gives your agent a heads-up before it edits a file a teammate is on;
+   - `UserPromptSubmit` tells it, with your next prompt, which teammates' agents finished or started;
+   - `PostToolUse` tells it between tool calls, during a long task, that a teammate's agent finished.
+
+   If you set up hooks before `PostToolUse` was added, run this command again.
 
    If the message says the file isn't gitignored, add `.claude/settings.local.json` to the repo's `.gitignore`. It holds a path that only exists on your machine.
 5. Start a **new** Claude Code session in the repo. Hooks and MCP servers load at session start.
@@ -85,6 +89,7 @@ Just work as usual. Some things to try:
 - *"Tell the team I'm refactoring session.ts"* uses `post_note` (≤ 200 characters, redacted, readable by everyone with repo access).
 - *"Pick up where \<teammate\> left off"*, or the `resume_from_teammate` prompt, gives you a handoff brief with their branch and next tasks.
 - Edit a file a teammate's agent is on. Your agent should mention the heads-up. It's advisory: the edit is never blocked.
+- Give your agent a long task and have a teammate's agent finish a related change while it works. Within about a minute (sync, plus at most one check every 20 s) and its next tool call, it should compare that change with its plan, and ask you if the way forward isn't clear. While your agent is only waiting on a subagent or one long command, the note arrives when that returns.
 
 The **Teammates** view in the Explorer shows the same information to you.
 
@@ -132,14 +137,14 @@ Record B's screen. On macOS, ⇧⌘5 records a region; convert the video to a GI
 | `👥 error` | Hover for the reason, then check **Output → Agent Live Share**. |
 | Tooltip says another window or `als daemon` is syncing | Expected: only one window per repo syncs, and the others follow it. |
 | The agent has no `als` tools | Run **Set up MCP**, then start a *new* Claude Code session. |
-| No teammate summary at session start, no heads-up | Run **Set up Hooks**, then start a *new* session. Check `.claude/settings.local.json` has two entries ending in `--als-hook`. |
+| No teammate summary at session start, no heads-up | Run **Set up Hooks**, then start a *new* session. Check `.claude/settings.local.json` has four entries ending in `--als-hook` (`SessionStart`, `PreToolUse`, `UserPromptSubmit`, `PostToolUse`). |
 | "the als daemon hasn't fetched…" in tool output | The extension isn't running for this repo: open it in VS Code and check the status bar. |
 | Nothing pushed, Output says the team config is invalid | Fix `.agents/config.json` on `agent-sync` (see step 4). |
 
 ## When we're done
 
 - **Disable Sync for This Workspace** in the dogfood repo.
-- Remove the hooks: delete the two `--als-hook` entries from `.claude/settings.local.json`, or run `node <AgentLiveShare>/packages/cli/dist/index.js hooks uninstall` in the repo.
+- Remove the hooks: delete the four `--als-hook` entries from `.claude/settings.local.json`, or run `node <AgentLiveShare>/packages/cli/dist/index.js hooks uninstall` in the repo.
 - Remove the MCP server: `claude mcp remove als --scope local` in the repo folder.
 - Ended cards are cleaned up automatically after 7 days (any card after 30 days without an update). To remove everything at once, the repo owner deletes the `agent-sync` branch.
 - Send your daily logs and saved Output logs to the project owner.

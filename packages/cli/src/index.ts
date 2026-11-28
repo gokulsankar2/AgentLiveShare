@@ -20,7 +20,7 @@ Commands:
   daemon --repo <owner/name>   Sync this repo's sessions with teammates via the agent-sync branch
   status --repo <owner/name>   What teammates' agents are doing (SessionStart hook with --brief)
   check <path> --repo <o/n>    Warn if a teammate's agent is editing or has claimed <path> (PreToolUse hook)
-  updates --repo <o/n>         Teammates' agents that finished or started since the last prompt (UserPromptSubmit hook)
+  updates --repo <o/n>         Teammates' agents that finished or started (UserPromptSubmit and PostToolUse hooks)
   hooks install --repo <o/n>   Add the status/check/updates hooks to .claude/settings.local.json
 
 Run "als <command> --help" for options.
