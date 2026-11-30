@@ -1,5 +1,5 @@
-import { posix } from "node:path";
 import { MORE_MARKER } from "../distill/card.js";
+import { isAbsolutePath, normalizePath, relativeInside, resolvePath } from "../paths.js";
 import { claimsOn, emptyView, mergeCard } from "../sync/merge.js";
 import type { AgentView, LoadedView } from "./view.js";
 
@@ -257,21 +257,23 @@ export function teammateStatus(
   };
 }
 
-/** Repo-relative POSIX path for a user-supplied path, or undefined if it's outside the repo. */
+/**
+ * Repo-relative "/" path for a user-supplied path, as cards list it, or
+ * undefined if it's outside the repo. Takes Windows and POSIX spellings.
+ */
 export function normalizeRepoPath(
   path: string,
   repoRoot: string,
   cwd?: string,
 ): string | undefined {
-  const p = path.replaceAll("\\", "/");
-  const rel = posix.isAbsolute(p)
-    ? posix.relative(repoRoot, p)
-    : cwd && posix.isAbsolute(cwd)
-      ? posix.relative(repoRoot, posix.resolve(cwd, p))
-      : posix.normalize(p).replace(/^\.\//, "");
-  if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || posix.isAbsolute(rel))
-    return undefined;
-  return rel;
+  const base = cwd && isAbsolutePath(cwd) ? cwd : undefined;
+  if (isAbsolutePath(path) || base) {
+    const abs = base ? resolvePath(base, path) : path;
+    return relativeInside(repoRoot, abs) || undefined;
+  }
+  // No cwd to go by: the path is taken as relative to the repo root.
+  const rel = normalizePath(path);
+  return rel === "." || rel === ".." || rel.startsWith("../") ? undefined : rel;
 }
 
 /** Per path: teammates working on it now, unresponsive ones, and ones that finished work touching it. */

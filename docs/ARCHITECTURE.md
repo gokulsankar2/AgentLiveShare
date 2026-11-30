@@ -122,7 +122,19 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
 
 ### 2.1 Transcript Tailer + Parser (Claude Code adapter)
 
-**Source.** Claude Code writes `~/.claude/projects/<slug>/<sessionId>.jsonl`, where the slug is the cwd with `/` replaced by `-`. Each line is a JSON entry with `type` (`user`, `assistant`, `attachment`, `summary`, …), `message.content[]` (blocks of type `text`, `tool_use`, `tool_result`), `isSidechain`, `gitBranch`, `cwd`, `sessionId`, and `timestamp`.
+**Source.** Claude Code writes `~/.claude/projects/<slug>/<sessionId>.jsonl`, where the slug is the cwd with every non-alphanumeric character replaced by `-` (`C:\Users\a` → `C--Users-a`). Each line is a JSON entry with `type` (`user`, `assistant`, `attachment`, `summary`, …), `message.content[]` (blocks of type `text`, `tool_use`, `tool_result`), `isSidechain`, `gitBranch`, `cwd`, `sessionId`, and `timestamp`.
+
+**Windows paths (Nov 2026).** A teammate may be on Windows. There, `git rev-parse` prints `C:/Users/…`, Claude Code records `cwd` and tool `file_path` as `C:\Users\…`, and VS Code may report the drive as `c:`. All of this was compared with `node:path`'s posix functions, so every file inside the repo counted as outside it: a Windows teammate's cards would have listed no files, and no conflict check could match.
+- *One helper* (`core/src/paths.ts`, pure string work on any host OS) is used wherever paths are compared: card paths, `isInsideRepo`, checkout resolution (cwd minus `--show-prefix`, and the git common-dir comparison), `check_conflicts` / `als check`, and claim-glob validation. It turns `\` into `/`, upper-cases the drive letter, drops duplicate separators and trailing slashes, and resolves `.` and `..`.
+- *Card paths are repo-relative with `/` on every OS*, so `server\routes\tasks.ts` on Windows and `server/routes/tasks.ts` on a Mac match in `check_conflicts`, `overlapsYourFiles` and the PreToolUse heads-up.
+- *Case:* under a drive or UNC root, the drive letter **and the folder names of the root** compare ignoring case, as NTFS does (a terminal opened as `c:\users\…` still sits under git's `C:/Users/…`). The part below the root keeps the spelling the tool used, and cross-machine file matching stays exact. POSIX paths stay case-sensitive.
+- *Outside the repo* is still dropped: another drive, a UNC share (including `\\?\C:\…`), a sibling folder, a `..` climb, and a drive-relative `D:file`. A repo that itself lives on a UNC share works.
+- *Project folders:* the slug of `C:/Users/…` and of `C:\Users\…` is the same `C--Users-…`; Windows slugs are matched ignoring case.
+- *Claim globs:* `C:/…` is rejected as absolute (it passed the old POSIX check). Globs are still written with `/`.
+- *Redaction:* see §2.3.
+- *POSIX is unchanged*, including macOS `/var` vs `/private/var` (the helper never touches the filesystem). Two accepted edge cases: a POSIX filename containing `\` is read as two segments, and a path starting with exactly `//` is read as UNC.
+- *Not handled:* Git Bash / WSL spellings (`/c/Users/…`, `/mnt/c/…`) don't match a `C:/` root, and 8.3 short names or junctions aren't resolved, so such files are left off the card. A file the agent spells in a different case from the teammate's card doesn't match. `als-mcp`'s `/clear` handling uses `ps`, so on Windows it falls back to `CLAUDE_CODE_SESSION_ID`, then the newest transcript (§2.5).
+- *Tested* with Windows-style strings on macOS/Linux (`windows.test.ts`, `paths.test.ts`, the `synthetic-windows` golden). **Not yet run on a Windows machine.**
 
 **Tailing:**
 - Keep a byte offset per file in `local.json`.
@@ -171,7 +183,7 @@ type AgentEvent =
 |---|---|
 | `intent` | First substantive user prompt in the session, replaced by a later prompt if it looks like a new topic. Skip prompts under 20 chars or matching `^(yes\|ok\|continue\|go\|y)\b`. Strip injected blocks (`<system-reminder>`, `<command-name>`, pasted-content tags). First sentence, ≤200 chars. |
 | `tasks` | Latest todo-tool input (`TodoWrite` / plan tool, via a tool-name map). This gives pending tasks almost for free. |
-| `files.modified` | `file_path` from `Edit`, `Write`, `MultiEdit`, `NotebookEdit`. Made repo-relative; anything outside the repo is dropped. Ordered by recency. |
+| `files.modified` | `file_path` from `Edit`, `Write`, `MultiEdit`, `NotebookEdit`. Made repo-relative with `/` separators on every OS (§2.1 *Windows paths*); anything outside the repo is dropped. Ordered by recency. |
 | `files.inProgress` | Subset edited in the last 5 min, only while `status` is `active` (empty once the turn ended, the session went idle or ended). |
 | `status` | Checked in this order: no writes for 30 min → `ended`; a `tool_use` with no result → `active` (a long build or test run writes nothing while it runs); no writes for 5 min → `idle`; `turn_end` with no newer user prompt → `waiting_on_user`; otherwise `active`. |
 | `blockers` | ≥3 `tool_error`s on the same tool in the last 10 tool results → `"Repeated <tool> failures"`. (Counted over tool results, not all events: each call now emits `tool_use` + result, which would make "last 10 events" only ~3 calls.) |
@@ -188,7 +200,7 @@ type AgentEvent =
 - **Known gaps (for the daemon, week 2):**
   - The tailer only detects a rewrite when the file *shrinks*. A same-size or larger rewrite needs a first-line hash in `local.json`.
   - The adapter's tool-id map is in memory. After a restart mid-session, results for calls it never saw are attributed to `unknown` and ignored by the blocker heuristic. They still close nothing, so `status` may read `active` until the next turn ends.
-  - Paths are treated as POSIX (no Windows transcripts yet).
+  - ~~Paths are treated as POSIX (no Windows transcripts yet).~~ Fixed: see *Windows paths* below.
 - **Redact before truncating.** Every free-text value goes through the redactor at full length, then gets cut to its cap. A length cap applied first could cut a secret in half and leave a fragment no rule recognizes. Caps (and the Budgeter's shortening) never cut a `[REDACTED:<rule>]` tag in half either: a partial tag after a keyword reads as an unredacted value, and the egress gate would block the card.
 - **Echo filter:** drop `tool_result`s from `als-mcp` tools. Otherwise your agent reads a teammate's card and your distiller republishes it as your own state.
   - *Nov 2026 review:* the agent's own replies in a turn that called an `als-mcp` tool are also kept out of the Tier-2 input (they usually restate the teammate's card), and the Tier-2 system prompt says teammates' work must never be described as this session's. Hook output (`additionalContext`) is recorded as `attachment` lines (`hook_additional_context`). *Second pass (security review):* when such a line carries our hooks' framed teammate data, the adapter emits `teammate_context` and the rest of that turn is an echo turn too, so a reply repeating a teammate's card ("Bob's agent is…") stays out of the Tier-1 and Tier-2 inputs.
@@ -248,7 +260,7 @@ It runs twice: before Tier 2 (so nothing sensitive goes into the LLM prompt or c
 4. **PII.**
    - emails → `[REDACTED:email]`
    - phone numbers (E.164-ish)
-   - absolute home paths `/Users/<name>/`, `/home/<name>/` → `~/` (this also does part of the repo-relative normalization)
+   - absolute home paths `/Users/<name>/`, `/home/<name>/` → `~/` (this also does part of the repo-relative normalization), and Windows `C:\Users\<name>` → `~`
    - IPv4 outside private ranges
 5. **Team config** (`.agents/config.json` on the sync branch): `extraPatterns[]`, `allowlist[]`, and `neverSyncPaths[]` globs (e.g. `.env*`, `secrets/**`). Files matching those globs are dropped from `files.*` entirely.
 
@@ -269,6 +281,7 @@ It runs twice: before Tier 2 (so nothing sensitive goes into the LLM prompt or c
 - *Layer 5:*
   - `allowlist` entries must be ≥8 chars with no whitespace, and they only protect whole tokens. Allowlisting `ghp_` can't disable the GitHub rule.
   - *Nov 2026 review:* an entry that is a rule's context is ignored: anything containing a secret keyword (`password`, `clientSecret`, `pwd`, `access_key`, …), `://` or `--`, or not starting and ending with a letter or digit (so `-----BEGIN`, `KEY-----` and `//svc-admin` can't hide a PEM header or a URL's scheme). Allowlisted literals are hidden from every rule, so `"password"` used to switch off keyword-assignment redaction for the value after it, and `"postgres://admin"` switched off `url_credentials`.
+  - *Windows home paths (Nov 2026):* any drive, either case, `\` or `/`, also doubled as in pasted JSON (`C:\\Users\\…`). Unlike the POSIX rule, no trailing separator is needed (`cd C:\Users\<name>` is redacted too). A name with spaces or an apostrophe is removed whole when the separator that followed `Users` follows it (at most three extra words, so a sentence isn't swallowed); otherwise only its first word is matched (known gap: the rest of `C:\Users\First Last` at the end of a path survives, as does one with mixed separators). The rule runs before the POSIX one, which otherwise turned `C:/Users/<name>/` into `C:~/`. An allowlist entry of `C:\Users` (any spelling) is ignored: `\` ends a token, so it would have hidden the anchor and switched the rule off for every user.
   - `neverSyncPaths` globs match case-insensitively, treat `\` as `/`, and also match directory prefixes (`secrets` covers `secrets/prod/db.txt`). `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*` and `id_ed25519*` are never synced, whatever the team config says.
   - Globs are matched by a dynamic program (O(path × glob)), not compiled to a JS regex. Team globs are untrusted, and a regex like `*a*a*a*b` backtracks exponentially. Case is compared one UTF-16 unit at a time (equal if the upper- or lower-case forms agree), so the matcher never accepts less than the old `/i` regex did. A differential fuzz against it found no misses.
   - **`extraPatterns` are a safe regex subset in week 1:** ≤200 chars, no groups or lookarounds, no backreferences, at most two quantifiers of any kind with at most one of them unbounded (`+`, `*`, `{n,}`, `{n,m}` with m>16), and they must not match `""`. *(Nov 2026 review: `?` and small `{n,m}` used to go uncounted, and a chain of them backtracks exponentially.)* That keeps matching at O(n²) at worst. They only run on inputs ≤4 KB. Anything longer skips them, and the egress gate (which scans short card strings) blocks instead of leaking. A pattern outside the subset fails closed. JS regexes have no timeout, and the security review broke two shape-check heuristics. Full regexes wait for RE2 or a worker with a timeout (week 4).

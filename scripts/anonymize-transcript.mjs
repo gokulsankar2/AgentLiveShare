@@ -8,8 +8,9 @@
 // - keeps user/assistant/system entries with a whitelist of fields
 //   (drops thinking blocks, usage, request metadata, tool-result payloads);
 // - keeps one stripped sample of every other entry type (format-drift coverage);
-// - rewrites the home dir to /home/dev, the username to "dev", the session id,
-//   and every email to dev@example.com;
+// - rewrites the home dir to /home/dev (Windows homes keep their shape, as
+//   C:\Users\dev), the username to "dev", the session id, and every email to
+//   dev@example.com;
 // - replaces known-format secrets and `<secret-key>=<value>` assignments with
 //   `[REDACTED:<rule>]`, using @als/core's own rules (run `pnpm typecheck`
 //   first so packages/core/dist exists); truncates long strings.
@@ -64,8 +65,16 @@ const originalSession = raw.match(/"sessionId":"([0-9a-f-]{36})"/)?.[1];
 function scrub(s, max) {
   let out = s;
   if (opts.session && originalSession) out = out.replaceAll(originalSession, opts.session);
-  if (opts.home) out = out.replaceAll(opts.home, "/home/dev");
-  out = out.replace(/\/Users\/[^/\s"']+/g, "/home/dev");
+  // Windows homes first, so a Windows fixture stays Windows-shaped: any drive,
+  // either slash. Run --user too: the project-folder name ("C--Users-<name>-…")
+  // holds the username without separators.
+  out = out.replace(
+    /([A-Za-z]:([\\/]+)Users\2)(?!dev(?=[\\/\s"']|$))(?:[^\\/\s"']+(?: [^\\/\s"']+){0,3}(?=\2)|[^\\/\s"']+)/gi,
+    "$1dev",
+  );
+  if (opts.home && !/^[A-Za-z]:/.test(opts.home)) out = out.replaceAll(opts.home, "/home/dev");
+  // Not a drive's "C:/Users/dev", rewritten above.
+  out = out.replace(/(?<![A-Za-z]:)\/Users\/[^/\s"']+/g, "/home/dev");
   out = out.replace(/\/home\/(?!dev(?=[/\s"']|$))[^/\s"']+/g, "/home/dev");
   if (opts.name) out = out.replace(new RegExp(escapeRe(opts.name), "gi"), "Dev User");
   if (opts.user) out = out.replace(new RegExp(escapeRe(opts.user), "gi"), "dev");

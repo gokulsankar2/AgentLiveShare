@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { relativeInside, resolvePath } from "../paths.js";
 import {
   type AgentCard,
   type AgentStatus,
@@ -66,16 +66,16 @@ export function truncateWithMarker(list: readonly string[], maxEntries: number):
   return [...items.slice(0, keep), `+${hidden + items.length - keep} more`];
 }
 
-/** Repo-relative POSIX path, or undefined when the path is outside the repo. */
+/**
+ * Repo-relative path with "/" separators (the same on every OS), or undefined
+ * when the path is outside the repo. `path` is as the tool received it.
+ */
 export function toRepoRelative(
   path: string,
   repoRoot: string,
   cwd: string | undefined,
 ): string | undefined {
-  const abs = posix.isAbsolute(path) ? path : posix.resolve(cwd ?? repoRoot, path);
-  const rel = posix.relative(repoRoot, posix.normalize(abs));
-  if (!rel || rel === ".." || rel.startsWith("../") || posix.isAbsolute(rel)) return undefined;
-  return rel;
+  return relativeInside(repoRoot, resolvePath(cwd ?? repoRoot, path)) || undefined;
 }
 
 export function statusFrom(facts: SessionFacts, now: Date): AgentStatus {

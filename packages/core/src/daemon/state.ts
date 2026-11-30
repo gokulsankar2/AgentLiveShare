@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { normalizePath } from "../paths.js";
 
 // Local daemon state — docs/ARCHITECTURE.md §1.3. Never synced.
 //   ~/.agent-live-share/<repoId>/local.json   per-session seq bookkeeping
@@ -18,6 +19,25 @@ export function defaultStateDir(repoId: string, home = homedir()): string {
 /** Claude Code's project directory name for a cwd: every non-alphanumeric becomes "-". */
 export function claudeProjectSlug(cwd: string): string {
   return cwd.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+/** A Windows slug starts with its drive ("C--Users-…"); a POSIX one with "-". */
+const WINDOWS_SLUG = /^[A-Za-z]--/;
+
+/**
+ * Whether a project directory belongs to `root` or one of its subdirectories
+ * (`<slug>-…`). Windows slugs compare ignoring case: git says `C:/…` where VS
+ * Code may start Claude Code in `c:\…`. A match only makes the transcript a
+ * candidate; the session's own cwd decides.
+ */
+export function isProjectDirFor(dirName: string, root: string): boolean {
+  let slug = claudeProjectSlug(normalizePath(root));
+  let dir = dirName;
+  if (WINDOWS_SLUG.test(slug)) {
+    slug = slug.toLowerCase();
+    dir = dir.toLowerCase();
+  }
+  return dir === slug || dir.startsWith(`${slug}-`);
 }
 
 /**

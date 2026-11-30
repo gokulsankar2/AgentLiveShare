@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "agentId": "dev--deadbeef",
+  "owner": {
+    "login": "dev"
+  },
+  "tool": "claude-code",
+  "seq": 0,
+  "updatedAt": "2026-11-29T10:03:20.000Z",
+  "status": "waiting_on_user",
+  "git": {
+    "branch": "feat/task-filters",
+    "head": "abc1234"
+  },
+  "intent": "Add status filters to the task list in C:\\Users\\dev\\Desktop\\tasklane\\server and keep the API stable.",
+  "summary": "7 files modified.",
+  "tasks": [],
+  "files": {
+    "modified": [
+      "client/src/components/Filters.tsx",
+      "secrets/prod.json",
+      "server/.env",
+      "server/routes/tasks.ts",
+      "client/src/api.ts",
+      "client/src/App.tsx",
+      "server/db.ts"
+    ],
+    "inProgress": []
+  },
+  "claims": [],
+  "decisions": [],
+  "blockers": [],
+  "notes": [],
+  "meta": {
+    "distillTier": 1,
+    "redactions": 0,
+    "engine": "0.1.0"
+  }
+}

@@ -1,3 +1,4 @@
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AgentCard, TARGET_CARD_BYTES } from "@als/core";
 import { describe, expect, it } from "vitest";
@@ -81,6 +82,20 @@ describe("als distill", () => {
     const card = JSON.parse(out.join(""));
     expect(card.git).toEqual({ branch: "feat/refresh-tokens", head: "1a2b3c4" });
     expect(card.files.modified).toContain("src/auth/refresh.ts");
+  });
+
+  it("takes --repo-root relative to the shell, or another OS's absolute root as written", async () => {
+    const run = async (file: string, repoRoot: string) => {
+      const { io, out } = fakeIo();
+      const args = [fixture(file), "--login", "dev", "--head", "abc1234", "--repo-root", repoRoot];
+      expect(await distillCommand([...args, ...NOW], io)).toBe(0);
+      return JSON.parse(out.join("")).files.modified as string[];
+    };
+    const windows = await run("synthetic-windows.jsonl", "c:\\Users\\dev\\Desktop\\tasklane");
+    expect(windows).toContain("server/routes/tasks.ts");
+    expect(
+      await run("synthetic-cli.jsonl", relative(process.cwd(), "/home/dev/project")),
+    ).toContain("src/auth/refresh.ts");
   });
 
   it("exits 2 with a hint when HEAD can't be read", async () => {

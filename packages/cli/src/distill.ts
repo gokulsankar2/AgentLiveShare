@@ -1,10 +1,12 @@
 import { execFile, execFileSync } from "node:child_process";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   ClaudeCodeAdapter,
   distillFacts,
   foldEvents,
   initialTailState,
+  isAbsolutePath,
   parseTranscriptLines,
   readNewLines,
   TARGET_CARD_BYTES,
@@ -147,8 +149,11 @@ async function run(argv: string[], io: Io): Promise<number> {
   }
 
   const cwd = facts.cwd;
+  // A relative --repo-root is relative to this shell. An absolute one is kept as
+  // written: it may be another OS's ("C:/…" for a Windows transcript).
+  const given = values["repo-root"];
   const repoRoot =
-    values["repo-root"] ??
+    (given && !isAbsolutePath(given) ? resolve(given) : given) ??
     (cwd ? io.exec("git", [...SAFE_GIT, "rev-parse", "--show-toplevel"], cwd) : undefined) ??
     cwd;
   if (!repoRoot) {

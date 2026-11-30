@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
+import { isAbsolutePath } from "../paths.js";
 import { type Claim, Claim as ClaimSchema, type Note } from "../schema.js";
 import { readJson, writeJsonAtomic } from "./state.js";
 
@@ -29,7 +30,8 @@ const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 /** A claim glob: repo-relative, no `..` segments, nothing that escapes the repo. */
 export function isValidClaimGlob(glob: string): boolean {
   if (!glob || glob.length > 200 || /[\s\\]/.test(glob)) return false;
-  if (glob.startsWith("/") || posix.isAbsolute(glob)) return false;
+  // "C:/…" is absolute too, and so is a bare drive.
+  if (glob.startsWith("/") || isAbsolutePath(glob)) return false;
   return !glob.split("/").some((seg) => seg === ".." || seg === "");
 }
 

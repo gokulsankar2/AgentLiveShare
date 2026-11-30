@@ -16,9 +16,21 @@ export function mcpAddArgs(serverPath: string, repo: string): string[] {
   return ["mcp", "add", MCP_NAME, "--scope", "local", "--", "node", serverPath, "--repo", repo];
 }
 
-/** The same command, quoted for a shell, for users without the `claude` CLI on PATH. */
-export function mcpAddCommand(serverPath: string, repo: string): string {
-  const quote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replaceAll("'", "'\\''")}'`);
+/**
+ * The same command, quoted for a shell, for users without the `claude` CLI on
+ * PATH. On Windows the user may paste it into cmd.exe, which doesn't treat
+ * single quotes as quotes; double quotes work there, in PowerShell and in Git
+ * Bash, and a Windows path can't contain one.
+ */
+export function mcpAddCommand(
+  serverPath: string,
+  repo: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const quote = (a: string) => {
+    if (/^[\w@%+=:,./-]+$/.test(a)) return a;
+    return platform === "win32" ? `"${a}"` : `'${a.replaceAll("'", "'\\''")}'`;
+  };
   return ["claude", ...mcpAddArgs(serverPath, repo)].map(quote).join(" ");
 }
 

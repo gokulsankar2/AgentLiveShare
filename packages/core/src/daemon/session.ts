@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { basename, dirname, join, posix } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { nextTimeChange, statusFrom, toRepoRelative } from "../distill/card.js";
 import {
   emptyFacts,
@@ -14,6 +14,7 @@ import {
   Tier2Scheduler,
   type Tier2Summarizer,
 } from "../distill/tier2.js";
+import { relativeInside } from "../paths.js";
 import type { RedactConfig } from "../redact/redact.js";
 import { createScrubber, isNeverSyncPath } from "../redact/redact.js";
 import { AgentCard } from "../schema.js";
@@ -72,8 +73,7 @@ export function sid8FromFile(file: string): string | undefined {
 
 /** `cwd` is the repo root or inside it. */
 export function isInsideRepo(cwd: string, repoRoot: string): boolean {
-  const rel = posix.relative(repoRoot, cwd);
-  return rel === "" || (!rel.startsWith("../") && rel !== ".." && !posix.isAbsolute(rel));
+  return relativeInside(repoRoot, cwd) !== undefined;
 }
 
 export interface SessionOptions {

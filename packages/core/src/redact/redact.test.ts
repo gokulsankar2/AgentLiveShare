@@ -164,6 +164,73 @@ describe("redact: layer 4 — PII", () => {
     expect(r("C:\\Users\\carol\\repo")).toBe("~\\repo");
   });
 
+  it("treats a Windows home folder like /Users/<name>/, however it's spelled", () => {
+    for (const [input, out] of [
+      [String.raw`C:\Users\carol\repo\a.ts`, String.raw`~\repo\a.ts`],
+      [String.raw`c:\users\carol\repo`, String.raw`~\repo`],
+      ["C:/Users/carol/repo/a.ts", "~/repo/a.ts"],
+      [String.raw`C:\Users/carol\repo`, String.raw`~\repo`],
+      // JSON-escaped, as in pasted tool output.
+      [String.raw`C:\\Users\\carol\\repo`, String.raw`~\\repo`],
+      [String.raw`C:\Users\Carol Danvers\repo`, String.raw`~\repo`],
+      [String.raw`C:\Users\carol.d-x\repo`, String.raw`~\repo`],
+      [String.raw`C:\Users\Pat O'Brien\repo`, String.raw`~\repo`],
+      [String.raw`D:\Users\CAROL~1\AppData`, String.raw`~\AppData`],
+      // No trailing separator: the name still goes.
+      [String.raw`cd C:\Users\carol`, "cd ~"],
+      [String.raw`It is in C:\Users\carol.`, "It is in ~."],
+      [String.raw`"C:\Users\carol", then`, '"~", then'],
+      ["file:///C:/Users/carol/x.ts", "file:///~/x.ts"],
+      [String.raw`PATH=C:\Users\carol\bin;C:\Users\dana\bin`, String.raw`PATH=~\bin;~\bin`],
+    ] as const)
+      expect(r(input)).toBe(out);
+  });
+
+  it("removes the whole name when a path continues, whatever punctuation it holds", () => {
+    // Differential fuzz against the previous rule, which allowed these.
+    for (const name of ["Doe,Jane", "a=b", "x;y", "[corp]jane", "jane(work)", "{j}"])
+      expect(r(`C:\\Users\\${name}\\repo`)).toBe("~\\repo");
+  });
+
+  it("is stable when run twice, so the egress gate can't block its own output", () => {
+    const atoms = ["C:", "\\", "/", "Users", "home", "name", " ", "'", ".", ",", "[", ":", "~"];
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return (seed >> 16) % n;
+    };
+    for (let i = 0; i < 5_000; i++) {
+      const tail = Array.from({ length: 1 + rnd(12) }, () => atoms[rnd(atoms.length)]).join("");
+      const once = r(i % 2 ? tail : `C:\\Users\\${tail}`);
+      expect(r(once)).toBe(once);
+    }
+  });
+
+  it("doesn't swallow the rest of a sentence after a Windows home folder", () => {
+    expect(r(String.raw`open C:\Users\carol then edit server/routes.ts`)).toBe(
+      "open ~ then edit server/routes.ts",
+    );
+    expect(r(String.raw`copy C:\Users\carol to D:\backup`)).toBe(String.raw`copy ~ to D:\backup`);
+  });
+
+  it("leaves Windows paths that aren't a home folder", () => {
+    for (const p of [
+      String.raw`C:\Program Files\Git\bin`,
+      String.raw`D:\work\Users.cs`,
+      String.raw`C:\Users\<name>\repo`,
+      "C:/Users/",
+      String.raw`src\users\profile.ts`,
+    ])
+      expect(r(p)).toBe(p);
+  });
+
+  it("scans a long run of Windows-path-like text quickly", () => {
+    const long = `${String.raw`C:\Users\a a a a a a a a `.repeat(5_000)}end`;
+    const t0 = performance.now();
+    r(long);
+    expect(performance.now() - t0).toBeLessThan(1_000);
+  });
+
   it("redacts public IPv4 addresses but keeps private ranges (10/8, 172.16/12, 192.168/16)", () => {
     expect(r("8.8.8.8 10.0.0.1 172.20.0.5 192.168.1.10 127.0.0.1")).toBe(
       "[REDACTED:ipv4] 10.0.0.1 172.20.0.5 192.168.1.10 127.0.0.1",
@@ -201,6 +268,19 @@ describe("redact: layer 5 — team config", () => {
     expect(isNeverSyncPath("app/secrets/db.txt", { neverSyncPaths: ["secrets/"] })).toBe(true);
     expect(isNeverSyncPath("APP/.ENV", {})).toBe(true);
     expect(isNeverSyncPath("C:\\p\\id_rsa.pub", {})).toBe(true);
+  });
+
+  it("applies never-sync globs to Windows-style paths and Windows-written globs", () => {
+    const cfg = { neverSyncPaths: [String.raw`secrets\**`, "config/*.local.json"] };
+    for (const p of [
+      String.raw`server\.env`,
+      String.raw`server\.ENV.local`,
+      String.raw`certs\dev.PEM`,
+      String.raw`secrets\prod\db.txt`,
+      String.raw`config\app.local.json`,
+    ])
+      expect(isNeverSyncPath(p, cfg)).toBe(true);
+    expect(isNeverSyncPath(String.raw`server\env.ts`, cfg)).toBe(false);
   });
 
   it("glob semantics: * and ? stay in a segment, ** crosses, **/ may be empty", () => {
@@ -361,6 +441,32 @@ describe("redact: security review regressions", () => {
       ok: false,
       reason: "payload is not valid JSON",
     });
+  });
+
+  it("egress gate blocks every spelling of a Windows home folder", () => {
+    for (const p of [
+      String.raw`C:\Users\alice`,
+      "c:/Users/alice/x",
+      String.raw`C:\\Users\\alice\\x`,
+      String.raw`C:\Users\Alice Smith\x`,
+    ])
+      expect(blocked({ files: [p] })).toBe(true);
+    expect(blocked({ files: [String.raw`~\repo`, "server/routes/tasks.ts"] })).toBe(false);
+  });
+
+  it("an allowlist entry can't switch off the Windows home-path rule", () => {
+    for (const entry of [
+      String.raw`C:\Users`,
+      String.raw`c:\users`,
+      "C:/Users",
+      String.raw`C:\\Users`,
+      String.raw`PATH=C:\Users`,
+      String.raw`file:/C:\Users`,
+    ]) {
+      const cfg = { allowlist: [entry] };
+      expect(redactText(`${entry}${String.raw`\alice\x`}`, cfg).text).not.toContain("alice");
+      expect(blocked({ p: String.raw`C:\Users\alice\x` }, cfg)).toBe(true);
+    }
   });
 
   it("only a complete tag vetoes the keyword rule (no forged [REDACTED prefix)", () => {

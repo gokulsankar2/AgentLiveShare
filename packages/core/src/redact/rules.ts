@@ -128,6 +128,34 @@ export const KEYWORD_RULE: Rule = {
 export const SECRET_KEYWORD =
   /api[_-]?key|secret|token|passw(?:or)?d|pwd|auth(?!or(?:s|ed|ing|ship)?\b)|credential|private[_-]?key|access[_-]?key/i;
 
+/**
+ * A character of a Windows account folder name: not a separator, space, quote
+ * or one Windows forbids. "[", ",", "=" and the like count when the path goes
+ * on; excluding them left names the previous rule had removed (security review).
+ */
+const WIN_NAME_CHAR = String.raw`[^\\/\s"'\x60<>:|?*]`;
+/** For a name that ends the path: punctuation that more likely belongs to the sentence stops it. */
+const WIN_BARE_CHAR = String.raw`[^\\/\s"'\x60<>:|?*\[\];,=(){}]`;
+
+/**
+ * `C:\Users\<name>`: any drive, either case, "\" or "/", also doubled
+ * ("C:\\Users\\…" in pasted JSON). Two forms, tried in order:
+ * - before the same separator that followed "Users", the name may hold up to
+ *   three spaces or apostrophes ("Pat O'Brien"). Requiring that separator, and
+ *   bounding the words, keeps "C:\Users\bob then edit src/a.ts" from being
+ *   swallowed whole;
+ * - otherwise one word, so a path that ends at the name is still redacted
+ *   (a trailing sentence period stays).
+ * Every repeat is separated by a character the name class excludes, so
+ * matching stays linear.
+ */
+function windowsHomeRegex(): RegExp {
+  const sep = String.raw`[\\/]{1,4}`;
+  const spaced = `${WIN_NAME_CHAR}+(?:(?: |'(?=\\w))${WIN_NAME_CHAR}+){0,3}(?=\\1)`;
+  const bare = `${WIN_BARE_CHAR}+(?:'(?=\\w)${WIN_BARE_CHAR}+){0,3}(?<!\\.)`;
+  return new RegExp(`(?<![A-Za-z0-9])[A-Za-z]:${sep}Users(${sep})(?:${spaced}|${bare})`, "gi");
+}
+
 /** Layer 4: PII. */
 export const PII_RULES: readonly Rule[] = [
   {
@@ -136,14 +164,12 @@ export const PII_RULES: readonly Rule[] = [
   },
   { id: "phone", re: /(?<![\w+])\+[1-9]\d{7,14}(?!\d)/g },
   { id: "phone", re: /(?<![\w(])\(?\d{3}\)?[-.\s]\d{3}[-.]\d{4}(?![\w])/g },
+  // Windows first: the POSIX rule below would match the "/Users/<name>/"
+  // inside "C:/Users/<name>/" and leave "C:~/".
+  { id: "home_path", re: windowsHomeRegex(), replace: () => "~" },
   {
     id: "home_path",
     re: /(?:\/Users|\/home)\/[^/\s"'`]+(?=\/)/g,
-    replace: () => "~",
-  },
-  {
-    id: "home_path",
-    re: /\b[A-Za-z]:\\Users\\[^\\\s"'`]+(?=\\)/g,
     replace: () => "~",
   },
   {

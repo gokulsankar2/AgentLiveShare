@@ -114,6 +114,9 @@ function compileExtraPattern(src: unknown): Rule {
   return { id: "custom", re };
 }
 
+/** Ends in "C:\\Users": the part of a Windows home path that the home_path rule anchors on. */
+const WINDOWS_HOME_ANCHOR = /[a-z]:[\\/]+users$/i;
+
 /**
  * Allowlisted literals are hidden from every rule, so an entry must never be
  * the *context* a rule relies on: a secret keyword (`password`,
@@ -132,6 +135,8 @@ export function isUsableAllowlistEntry(a: unknown): a is string {
     // and switch off private_key or url_credentials (security review).
     /^[A-Za-z0-9](?:.*[A-Za-z0-9])?$/.test(a) &&
     !a.includes("--") &&
+    // "\" ends a token, so "C:\Users" would otherwise hide every home path.
+    !WINDOWS_HOME_ANCHOR.test(a) &&
     !SECRET_KEYWORD.test(a) &&
     !a.includes("://")
   );

@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { normalizePath, samePath, withoutSuffix } from "../paths.js";
 import type { Checkout } from "./session.js";
 
 // Which git checkout a session ran in — docs/ARCHITECTURE.md §1.3 ("git
@@ -14,8 +14,10 @@ const SHA = /^[0-9a-f]{7,40}$/;
 /**
  * Resolvers for the daemon's `checkout` and `checkoutRoots` options. A cwd
  * counts as this repo when its git common dir is the repo's (worktrees share
- * it). The root keeps the cwd's own spelling (macOS `/var` vs `/private/var`),
- * so paths in the transcript stay relative to it.
+ * it). The root is derived from the cwd, so it keeps the cwd's own spelling
+ * (macOS `/var` vs `/private/var`) and paths in the transcript stay relative
+ * to it. On Windows the cwd has "\" and git prints "/": the root is returned
+ * normalized.
  */
 export function gitCheckouts(git: GitRunner, repoRoot: string) {
   const commonDir = (cwd: string) =>
@@ -30,14 +32,12 @@ export function gitCheckouts(git: GitRunner, repoRoot: string) {
         git(["rev-parse", "--show-prefix"], cwd),
         git(["rev-parse", "--short", "HEAD"], cwd),
       ]);
-      if (!common || !mine || mine !== common || prefix === undefined) return undefined;
-      const sub = prefix.replace(/\/+$/, "");
-      const norm = posix.normalize(cwd).replace(/\/+$/, "");
-      let root = norm;
-      if (sub) {
-        if (!norm.endsWith(`/${sub}`)) return undefined;
-        root = norm.slice(0, -(sub.length + 1));
-      }
+      if (!common || !mine || prefix === undefined) return undefined;
+      // A worktree's common dir comes from its `.git` file, so on Windows its
+      // drive letter or separators can differ from the main checkout's.
+      if (mine !== common && !samePath(mine, common)) return undefined;
+      const root = prefix ? withoutSuffix(cwd, prefix) : normalizePath(cwd);
+      if (root === undefined) return undefined;
       return { root, head: head && SHA.test(head) ? head : undefined };
     },
     /** This repo's worktrees (`git worktree list --porcelain`). */

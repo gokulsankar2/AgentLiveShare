@@ -351,6 +351,8 @@ describe("distill: golden cards", () => {
   const cases = [
     { name: "synthetic-cli", repoRoot: "/home/dev/project" },
     { name: "cc-2.1.321-scaffold", repoRoot: "/home/dev/Desktop/Projects/AgentLiveShare" },
+    // A Windows transcript, with the root as Git for Windows prints it.
+    { name: "synthetic-windows", repoRoot: "C:/Users/dev/Desktop/tasklane" },
   ];
   for (const { name, repoRoot } of cases) {
     it(`${name}.jsonl → ${name}.expected.json`, () => {

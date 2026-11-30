@@ -132,5 +132,9 @@ describe("extension: Set up MCP", () => {
     expect(failed).toMatchObject({ ok: false, reason: "failed", detail: "boom" });
     expect(mcpAddArgs("/x", "a/b")).toContain("--scope");
     expect(mcpAddCommand("/it's/mcp.js", "a/b")).toContain("'/it'\\''s/mcp.js'");
+    // Windows: cmd.exe doesn't treat single quotes as quotes.
+    expect(mcpAddCommand(String.raw`c:\Users\Dev User\ext\dist\mcp.js`, "a/b", "win32")).toBe(
+      String.raw`claude mcp add als --scope local -- node "c:\Users\Dev User\ext\dist\mcp.js" --repo a/b`,
+    );
   });
 });

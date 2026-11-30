@@ -24,9 +24,9 @@ import {
   type Tier2Attempt,
 } from "./session.js";
 import {
-  claudeProjectSlug,
   DaemonLock,
   ensureStateDir,
+  isProjectDirFor,
   type LockInfo,
   readJson,
   writeJsonAtomic,
@@ -521,11 +521,10 @@ export class Daemon {
     } catch {
       // git unavailable: this checkout only
     }
-    const slugs = roots.map(claudeProjectSlug);
     let dirs: string[];
     try {
       dirs = (await readdir(this.opts.projectsDir)).filter((d) =>
-        slugs.some((slug) => d === slug || d.startsWith(`${slug}-`)),
+        roots.some((root) => isProjectDirFor(d, root)),
       );
     } catch {
       return [];
