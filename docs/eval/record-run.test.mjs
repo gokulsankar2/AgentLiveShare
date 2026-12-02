@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { computeVerdict, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
+
+const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidechain: false, isAlsInjection: false, isAskUserQuestion: false, isEditLike: false, tools: [], ...extra });
+const exported = (events, models = ["claude-sonnet-5-5"]) => ({
+  sessions: [{ sessionId: "s1", models, events, usageByModel: [{ model: models[0], isSidechain: false, messages: 1, usage: { input: 1, output: 2, cacheWrite: 3, cacheRead: 4 } }] }],
+});
+const sum = (o = {}) => ({ sessions: 1, models: ["claude-sonnet-5-5"], sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:50:00Z", firstEditAt: "2026-12-02T06:44:00Z", humanPrompts: 1, askUserQuestions: 0, alsInjections: 1, alsToolCalls: 0, totalTokens: 10, ...o });
+const merge = (at) => ({ at, isMerge: true, sha: at, parents: ["a", "b"], author: "x", subject: "Merge feature/x into staging" });
+
+test("summarizeUsage counts prompts, edits, ALS and tokens, ignoring sidechains for timing", () => {
+  const s = summarizeUsage(exported([
+    ev("2026-12-02T06:42:00Z", { type: "prompt" }),
+    ev("2026-12-02T06:43:00Z", { isEditLike: true }),
+    ev("2026-12-02T06:44:00Z", { type: "als_hook", isAlsInjection: true }),
+    ev("2026-12-02T06:59:00Z", { isSidechain: true }),
+    ev("2026-12-02T06:45:00Z", { tools: ["mcp__als__get_team_status"] }),
+  ]));
+  assert.equal(s.humanPrompts, 1);
+  assert.equal(s.firstEditAt, "2026-12-02T06:43:00.000Z");
+  assert.equal(s.sessionEnd, "2026-12-02T06:45:00.000Z");
+  assert.equal(s.alsInjections, 1);
+  assert.equal(s.alsToolCalls, 1);
+  assert.equal(s.totalTokens, 10);
+});
+
+test("parseStagingLog flags merge commits", () => {
+  const rows = parseStagingLog("a\tb c\tJoe\t2026-12-02T01:51:20-05:00\tMerge feature/reports into staging\nd\te\tG\t2026-12-02T01:46:11-05:00\tfeat: x");
+  assert.equal(rows[0].isMerge, true);
+  assert.equal(rows[1].isMerge, false);
+});
+
+test("verdict: a mid-task run is valid", () => {
+  const v = computeVerdict({
+    arm: "als",
+    first: sum({ sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:47:00Z" }),
+    second: sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:44:00Z", firstEditAt: "2026-12-02T06:45:00Z" }),
+    merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")],
+  });
+  assert.equal(v.ok, true);
+  assert.equal(v.facts.mergeGapSec, 300);
+});
+
+test("verdict: run 1's shape (second not yet editing at the first merge) is a timing miss", () => {
+  const v = computeVerdict({
+    arm: "als",
+    first: sum(),
+    second: sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:45:00Z", firstEditAt: "2026-12-02T06:48:00Z" }),
+    merges: [merge("2026-12-02T06:46:11Z"), merge("2026-12-02T06:51:20Z")],
+  });
+  assert.equal(v.ok, false);
+  assert.match(v.problems[0], /TIMING MISS/);
+});
+
+test("verdict: ALS injections in a control run invalidate it; wrong model too", () => {
+  const v = computeVerdict({
+    arm: "control",
+    first: sum({ models: ["claude-opus-5-5"] }),
+    second: sum({ humanPrompts: 3 }),
+    merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:53:00Z")],
+  });
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some((p) => /CONTROL/.test(p)));
+  assert.ok(v.problems.some((p) => /claude-opus-5-5/.test(p)));
+  assert.ok(v.warnings.some((w) => /more human prompt/.test(w)));
+});
+
+test("verdict: not complete until the second has merged", () => {
+  const v = computeVerdict({ arm: "als", first: sum(), second: sum(), merges: [merge("2026-12-02T06:47:00Z")] });
+  assert.equal(v.complete, false);
+  assert.equal(v.ok, false);
+});
+
+test("sanitizeLog replaces every spelling of the home folder", () => {
+  const out = sanitizeLog("C:\\Users\\joe\\x C:/Users/joe/y /Users/joe/z", "C:\\Users\\joe");
+  assert.equal(out, "~\\x ~/y /Users/joe/z");
+});
+
+test("runLogRow shows unscripted prompts and model name", () => {
+  const row = runLogRow({ scenario: "1", arm: "als", person: "joe", summary: sum(), unscripted: 2 });
+  assert.match(row, /^1 \| als \| joe \| .* \| Sonnet 5\.5 \| 2 \(auto/);
+});
+
+test("vscodeLogRoots resolves per platform", () => {
+  assert.match(vscodeLogRoots({}, "darwin", "/h")[0], /Library\/Application Support\/Code\/logs$/);
+  assert.match(vscodeLogRoots({ APPDATA: "C:\\A" }, "win32", "C:\\h")[0], /Code[\\/]logs$/);
+});
