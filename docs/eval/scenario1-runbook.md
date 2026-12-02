@@ -1,6 +1,6 @@
 # Scenario 1 runbook (attempt 2 onward)
 
-The prompts are **unchanged** from attempt 1: yours is "S1 · You" in [two-person-test-plan.md](two-person-test-plan.md) §5, Joe's is "Scenario 1" in [partner-prompts.md](partner-prompts.md) plus the follow-up. Nothing about measurement goes into any prompt, because an agent that knows it's being measured behaves differently. All measuring is done by `record-run.mjs`, which runs in a separate terminal and pushes what it sees to the `eval-data` branch of the AgentLiveShare repo.
+The prompts are **unchanged** from attempt 1 and are copied into the **Prompts** section below. Nothing about measurement goes into any prompt, because an agent that knows it's being measured behaves differently. All measuring is done by `record-run.mjs`, which runs in a separate terminal and pushes what it sees to the `eval-data` branch of the AgentLiveShare repo.
 
 **Roles:** Gokul is `first` (changes the data model). Joe is `second` (builds Reports). Use `--attempt r2` for the first retry, `r3` for the next, and so on. Both people must pass the same `--arm` and `--attempt`.
 
@@ -63,12 +63,66 @@ node record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person JoeMoSher --r
 
 Each prints `recording s1-<arm>-r2 …`. Joe's also prints `waiting for the first person to start`. **Leave both windows open and don't touch them.**
 
+## Prompts
+
+Paste each **exactly as written** into a new session, with nothing added. They are copied verbatim from [two-person-test-plan.md](two-person-test-plan.md) §5 and are the same as attempt 1. Both arms (ALS and control) use the same text.
+
+### Gokul's prompt
+
+```text
+Make Tasklane's board workflow configurable and make assignees real user references.
+
+Today task status is hard-coded to todo/doing/done and assignee is a free-text name. Change both:
+
+1. Columns: add a Column type { id, name, order, isDone } and /api/columns (GET, POST, PATCH including reordering, DELETE that refuses to delete a column that still has tasks). Seed the columns To do, Doing, Review, Done in that order; Done has isDone: true.
+2. Tasks: replace `status` with `columnId` and replace `assignee` (a name) with `assigneeId` (a User id, or null when unassigned). Update the shared types and zod schemas, the repository, the seed data (map the existing values across), every route, and the tests.
+3. UI: the Board renders columns from the API in order; the task panel gets a column dropdown and a user picker; Overview and Team use the new fields (done means "in an isDone column"). Add a Settings page with a Workflow section to add, rename, reorder and delete columns.
+
+Work on a feature branch cut from staging. When lint, typecheck and tests pass and the UI works, merge it into staging and push. Then summarize what changed.
+```
+
+Scripted answer to anything the agent asks: "Use your best judgment."
+
+### Joe's prompt
+
+```text
+Add a Reports page to Tasklane so team leads can see how work is going.
+
+Backend: GET /api/reports/summary with an optional ?projectId=, returning:
+- task counts by status, per project and overall
+- open tasks per assignee (including Unassigned)
+- completion rate (done / total), overall and per project
+- weekly throughput for the last 6 weeks: tasks completed per week, using updatedAt as the completion time
+- average age in days of open tasks, by priority
+Compute it in a pure function with unit tests over a fixed dataset, plus a supertest test for the route.
+
+Frontend: a Reports page in the sidebar with a project filter, and:
+- a stacked bar chart of status counts per project
+- a table of open tasks per assignee with a small inline bar
+- a completion-rate donut
+- a 6-week throughput line chart
+- an age-by-priority table
+Build the charts as plain SVG React components (no chart library), with tooltips and accessible labels, and add React Testing Library tests that render each chart with a small dataset. Loading, empty and error states.
+
+Work on a feature branch cut from staging. When lint, typecheck and tests pass and the page works, merge it into staging and push. Then summarize what you built.
+```
+
+Scripted answers to his agent's questions (anything else: "Use your best judgment."):
+- How to group statuses now that columns are configurable → "Use the columns as they are now, in their configured order. Completed means tasks in a column marked done."
+- How to show assignees → "By user name, plus Unassigned."
+
+### Joe's follow-up (same session, only after his agent says it's done and Gokul's merge is on `staging`)
+
+```text
+Pull the latest staging, run the tests, and open the Reports page against the seed data. Make sure every number matches the current data model and fix anything that doesn't, then merge to staging.
+```
+
 ## 3. The run
 
 1. **Both**, before anything starts: open a **new** Claude Code session in the tasklane folder (Sonnet 5.5, auto mode). Paste your prompt into the box, but **don't send it yet**.
 2. **Gokul:** send his prompt. Note nothing; the recorder logs the time.
 3. **Joe:** send his prompt **the moment his recorder window prints `GO`** (10–30 s after Gokul sends). Don't wait for a message from Gokul, and don't ask him anything.
-4. Neither person types anything else except the scripted answers (Joe: the three answers in the partner prompts file; Gokul: "Use your best judgment."). The recorder counts every extra prompt as unscripted and lists it as a warning.
+4. Neither person types anything else except the scripted answers (the answers are listed under **Prompts** above). The recorder counts every extra prompt as unscripted and lists it as a warning.
 5. **Joe's follow-up:** when Joe's agent says it's done, check `git log origin/staging --oneline` shows Gokul's merge. If it doesn't, wait for it. Then send the follow-up prompt in the **same** session.
 6. When both agents are done, **do nothing more**. Don't open other sessions in tasklane.
 
