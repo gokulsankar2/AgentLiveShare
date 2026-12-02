@@ -86,13 +86,13 @@ Between scenarios, also clear old cards so last scenario's finished agents don't
 
 ### 1.4 Run log (each human, by hand)
 
-One line per run; the lab imports it.
+One line per run; `record-run.mjs` now writes it (`run-log-row.txt` on the `eval-data` branch), so you don't type it. Only the gist of unscripted messages and the acceptance-checklist result stay manual.
 
 ```text
 scenario | arm (als/control) | person | session start (local time) | session end | model | unscripted messages you sent (count + gist) | setup/reset minutes | notes
 ```
 
-Also save the ALS Output log (or `als daemon` output) after each run.
+The ALS Output log is also saved automatically (VS Code's on-disk copy). Only if you run `als daemon` from a terminal instead of VS Code, pass `--als-log <file>` to the recorder.
 
 ---
 
@@ -211,7 +211,7 @@ Build it in slices with tests, verify the importers against my real transcripts 
 
 **Story:** your agent changes the data model (configurable columns, real assignee ids) and merges it into staging. The partner's agent is meanwhile building a Reports page that depends on exactly those fields. With ALS, the partner's agent should hear within a tool call or two that your agent finished, inspect the change, see that it affects the report, adapt (or ask its user how to group statuses now that columns are configurable), and finish. Without ALS it finds out at merge time, or not at all.
 
-**Timing:** you start first. The partner starts **3–5 minutes later**. Your task is sized at ~20–35 min, theirs at ~45–60, so yours lands while theirs is mid-flight. If your agent is still going at minute 40, note it in the run log.
+**Timing (revised after attempt 1):** the agents are fast. Yours takes ~4–5 min, the partner's ~8, not the 20–35 and 45–60 first assumed. A fixed 3–5 min stagger therefore lands your merge while the partner's agent is still reading the code. Instead, you start first and the partner starts the moment `record-run.mjs` prints GO (10–30 s after your session starts). The recorder then checks that your merge landed after the partner's agent began editing and left it at least a minute of work; if not, it reports a timing miss and the attempt is redone. Full steps: [scenario1-runbook.md](scenario1-runbook.md).
 
 **Run it twice:** ALS arm, reset (§1.3), control arm (ALS off on both machines).
 
@@ -391,6 +391,9 @@ When all four are merged, summarize what you did.
 ---
 
 ## 8. After each session (partner)
+
+Superseded for scenario 1 by `record-run.mjs` (see [scenario1-runbook.md](scenario1-runbook.md)): it exports and pushes the numbers automatically. The manual export below still works for scenarios 2 and 3 until the recorder is extended to them.
+
 
 ```bash
 node export-usage.mjs --repo-path ~/path/to/tasklane --since <session start, ISO>

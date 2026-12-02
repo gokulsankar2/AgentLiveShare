@@ -12,7 +12,7 @@
 # The values both people must share. The repo owner updates these here.
 REPO=gokulsankar2/tasklane
 ALS_REPO=gokulsankar2/AgentLiveShare
-EXPECT_CLAUDE=2.1.332
+EXPECT_CLAUDE=2.1.334
 EXPECT_ALS=bd63bf8
 BASELINE_TAG=v0-baseline
 
