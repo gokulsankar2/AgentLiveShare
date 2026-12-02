@@ -833,9 +833,11 @@ describe("daemon: Nov 2026 review fixes (second pass)", () => {
     await writeFile(file, prompt(SID_A, 0, "Add refresh-token rotation to the auth middleware"));
     const { daemon, logs } = makeDaemon({ login: "alice", files: [file], remote, now: () => now });
     await daemon.start();
-    // Tick every 10 minutes for 9 days: the card goes ended, then is 7 days old.
-    for (let t = 0; t <= 9 * 24 * 6; t++) {
-      now = T0 + t * 10 * 60_000;
+    // Tick hourly (GC's own interval) for 9 days: the card goes ended, then is
+    // 7 days old. Each tick does real file I/O, so finer steps made this time
+    // out under coverage on CI.
+    for (let hour = 0; hour <= 9 * 24; hour++) {
+      now = T0 + hour * 60 * 60_000;
       await daemon.tick();
     }
     expect(logs).toContain("gc: removed alice--aaaaaaaa (ended over 7 days ago)");
