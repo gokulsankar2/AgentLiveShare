@@ -34,6 +34,9 @@ export const DEFAULT_DATA_REMOTE = "https://github.com/gokulsankar2/AgentLiveSha
 /** Human prompts a clean scenario-1 run contains: the task, plus the follow-up for the consumer. */
 export const EXPECTED_PROMPTS = { first: 1, second: 2 };
 export const TEST_MODEL = "claude-sonnet-5-5";
+/** Both people must run this Claude Code build and this effort level (runbook §0). */
+export const TEST_CLAUDE_VERSION = "2.1.337";
+export const TEST_EFFORT = "medium";
 const MIN_GAP_MS = 60_000;
 
 // ---------------------------------------------------------------------------
@@ -44,8 +47,12 @@ const MIN_GAP_MS = 60_000;
 export function summarizeUsage(exported) {
   const events = [];
   const models = new Set();
+  const claudeVersions = new Set();
+  const efforts = new Set();
   for (const s of exported.sessions ?? []) {
     for (const m of s.models ?? []) models.add(m);
+    for (const v of s.claudeVersions ?? []) claudeVersions.add(v);
+    for (const f of s.efforts ?? []) efforts.add(f);
     for (const e of s.events ?? []) events.push(e);
   }
   const main = events.filter((e) => !e.isSidechain);
@@ -65,6 +72,8 @@ export function summarizeUsage(exported) {
   return {
     sessions: seen.size,
     models: [...models].sort(),
+    claudeVersions: [...claudeVersions].sort(),
+    efforts: [...efforts].sort(),
     sessionStart: times.length ? iso(Math.min(...times)) : null,
     sessionEnd: times.length ? iso(Math.max(...times)) : null,
     firstEditAt: firstEdit.length ? iso(Math.min(...firstEdit)) : null,
@@ -111,6 +120,15 @@ export function computeVerdict({ arm, first, second, merges, now = new Date() })
     if (!s) continue;
     if (s.models.some((m) => m !== TEST_MODEL)) {
       problems.push(`${role}: model was ${s.models.join(", ") || "unknown"}, not ${TEST_MODEL}`);
+    }
+    // Compare the set exactly: an empty set means nothing was recorded, which is also a miss.
+    const versions = s.claudeVersions ?? [];
+    if (versions.length !== 1 || versions[0] !== TEST_CLAUDE_VERSION) {
+      problems.push(`${role}: Claude Code was ${versions.join(", ") || "unknown"}, not ${TEST_CLAUDE_VERSION}`);
+    }
+    const efforts = s.efforts ?? [];
+    if (efforts.length !== 1 || efforts[0] !== TEST_EFFORT) {
+      problems.push(`${role}: effort was ${efforts.join(", ") || "unknown"}, not ${TEST_EFFORT}`);
     }
     if (arm === "control" && s.alsInjections > 0) {
       problems.push(`${role}: ${s.alsInjections} ALS injection(s) in a CONTROL run, so ALS was not off`);
@@ -175,7 +193,10 @@ export function runLogRow({ scenario, arm, person, summary, unscripted }) {
     iso
       ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
       : "?";
-  const model = summary.models.map((m) => (m === TEST_MODEL ? "Sonnet 5.5" : m)).join("+") || "?";
+  const models = summary.models.map((m) => (m === TEST_MODEL ? "Sonnet 5.5" : m)).join("+") || "?";
+  const version = summary.claudeVersions?.join("+") || "?";
+  const effort = summary.efforts?.join("+") || "?";
+  const model = `${models}, effort ${effort}, Claude Code ${version}`;
   const gist = unscripted > 0 ? `${unscripted} (auto: prompts beyond the script; read the transcript for the gist)` : "0 (auto)";
   return `${scenario} | ${arm} | ${person} | ${hm(summary.sessionStart)} | ${hm(summary.sessionEnd)} | ${model} | ${gist} | auto | recorded by record-run.mjs`;
 }
