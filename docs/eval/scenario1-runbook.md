@@ -9,16 +9,16 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 ## 0. One-time prep (both)
 
 - Both: `git -C <your AgentLiveShare clone> pull` (the recorder and exporter are in `docs/eval/`). Node 22.12+ and `gh auth status` signed in. The recorder pushes using `gh`'s login, so no extra setup.
-- Both: same Claude Code version (`claude --version`, expected 2.1.334), model Sonnet 5.5, auto mode. Run `bash partner-check.sh <tasklane> <AgentLiveShare>` (Joe: the command in the setup README) and fix any `FAIL`.
+- Both: same Claude Code version (`claude --version`, expected **2.1.337**), model Sonnet 5.5, effort **medium** (set it in the session; the recorder checks both after each run), auto mode. Run `bash partner-check.sh <tasklane> <AgentLiveShare>` (Joe: the command in the setup README) and fix any `FAIL`.
 - Both: clocks set automatically (the verdict compares timestamps from two machines), and the laptop **will not sleep** during the run (macOS: run `caffeinate -dimsu` in a spare terminal; Windows: Settings → Power → never sleep while plugged in). A sleeping laptop stops recording and syncing.
 - Both: VS Code open on the tasklane folder with ALS syncing (`👥` in the status bar), for ALS arms. The recorder reads VS Code's own on-disk Output log, so nothing needs saving by hand.
 
 ## 1. Reset (once, before each arm)
 
-**Gokul**, in the tasklane clone. Archive the finished attempt first, using the prefix `s1-als-r1` for attempt 1 (then `s1-als-r2`, and so on):
+**Gokul**, in the tasklane clone. Archive the run that just finished, named after it: `ARCHIVE=s1-als-r1` for attempt 1's ALS run, `s1-als-r2` after the ALS r2 run, `s1-control-r2` after the control r2 run. Set `ARCHIVE` to that name, then run the command:
 
 ```bash
-git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/$b:refs/archive/s1-als-r1/$b"; done
+ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/$b:refs/archive/$ARCHIVE/$b"; done
 ```
 
 Reset staging and delete the feature branches (remote, then local):
@@ -137,12 +137,14 @@ Each recorder prints a `verdict:` line and, about 10 minutes after the last acti
 | `TIMING MISS: … less than a minute after` | Joe finished almost at once after Gokul's merge. | Redo the same arm. |
 | `INVALID … ALS injection(s) in a CONTROL run` | ALS was not off. | Fix the setup (plan §1.2), reset, redo. |
 | `INVALID … model was …` | Wrong model. | Redo with Sonnet 5.5. |
+| `INVALID … Claude Code was …, not 2.1.337` | One of you is on another build. | Both update to 2.1.337, reset, redo. |
+| `INVALID … effort was …, not medium` | Effort is not medium. | Set medium in the session, reset, redo. |
 
 Two misses in a row means the timing needs a design change, not another attempt: tell me.
 
 ## 5. What was recorded without any work from you
 
-Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). You no longer write a run-log line or save the ALS Output file by hand.
+Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). `summary.json` and `usage.json` also carry the Claude Code version and effort level each person used, and `run-log-row.txt` shows them. You no longer write a run-log line or save the ALS Output file by hand.
 
 ## 6. What is still manual
 
@@ -162,3 +164,14 @@ Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` 
 ## 7. Control arm
 
 Same steps, with `--arm control`, after switching ALS off on **both** machines (plan §1.2) and resetting (§1). Use the **same** start procedure: Joe still waits for GO.
+
+## 8. als-lab (Gokul only)
+
+als-lab is not needed while the runs happen. The recorder pushes to GitHub by itself, so the laptop only has to stay awake. Afterwards, start als-lab so it imports the `eval-data` branch:
+
+1. Pull and rebuild: `git -C ~/Desktop/Projects/als-lab pull && npm install && npm run build`.
+2. Start it: `npm run start` (or the launch agent). Don't run `npm run dev` at the same time; both use port 4780.
+3. Open http://127.0.0.1:4780 → **Settings**: the two GitHub logins must be `gokulsankar2` and `JoeMoSher`, and the test repo path must be your tasklane clone.
+4. **Runs**: each person's copy of an attempt appears as a draft run, and the Auto panel lists the attempt's verdict. Check the verdict, and the Claude Code version and effort in the run log row, before you count it.
+
+als-lab's importer accepts the new version and effort fields and older exports without them, so a run recorded before this change still imports.

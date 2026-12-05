@@ -6,7 +6,7 @@ const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidecha
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
   sessions: [{ sessionId: "s1", models, events, usageByModel: [{ model: models[0], isSidechain: false, messages: 1, usage: { input: 1, output: 2, cacheWrite: 3, cacheRead: 4 } }] }],
 });
-const sum = (o = {}) => ({ sessions: 1, models: ["claude-sonnet-5-5"], sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:50:00Z", firstEditAt: "2026-12-02T06:44:00Z", humanPrompts: 1, askUserQuestions: 0, alsInjections: 1, alsToolCalls: 0, totalTokens: 10, ...o });
+const sum = (o = {}) => ({ sessions: 1, models: ["claude-sonnet-5-5"], claudeVersions: ["2.1.337"], efforts: ["medium"], sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:50:00Z", firstEditAt: "2026-12-02T06:44:00Z", humanPrompts: 1, askUserQuestions: 0, alsInjections: 1, alsToolCalls: 0, totalTokens: 10, ...o });
 const merge = (at) => ({ at, isMerge: true, sha: at, parents: ["a", "b"], author: "x", subject: "Merge feature/x into staging" });
 
 test("summarizeUsage counts prompts, edits, ALS and tokens, ignoring sidechains for timing", () => {
@@ -77,9 +77,44 @@ test("sanitizeLog replaces every spelling of the home folder", () => {
   assert.equal(out, "~\\x ~/y /Users/joe/z");
 });
 
-test("runLogRow shows unscripted prompts and model name", () => {
+test("runLogRow shows unscripted prompts, model, effort and Claude Code version", () => {
   const row = runLogRow({ scenario: "1", arm: "als", person: "joe", summary: sum(), unscripted: 2 });
-  assert.match(row, /^1 \| als \| joe \| .* \| Sonnet 5\.5 \| 2 \(auto/);
+  assert.match(row, /^1 \| als \| joe \| .* \| Sonnet 5\.5, effort medium, Claude Code 2\.1\.337 \| 2 \(auto/);
+});
+
+test("verdict: a different Claude Code version or effort level invalidates the run", () => {
+  const v = computeVerdict({
+    arm: "als",
+    first: sum({ claudeVersions: ["2.1.334"] }),
+    second: sum({ humanPrompts: 2, efforts: ["high"], sessionStart: "2026-12-02T06:44:00Z", firstEditAt: "2026-12-02T06:45:00Z" }),
+    merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")],
+  });
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some((p) => /first: Claude Code was 2\.1\.334, not 2\.1\.337/.test(p)));
+  assert.ok(v.problems.some((p) => /second: effort was high, not medium/.test(p)));
+});
+
+test("verdict: nothing recorded for version or effort is a problem, not a pass", () => {
+  const v = computeVerdict({
+    arm: "als",
+    first: sum({ claudeVersions: [], efforts: [] }),
+    second: sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:44:00Z", firstEditAt: "2026-12-02T06:45:00Z" }),
+    merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")],
+  });
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some((p) => /Claude Code was unknown/.test(p)));
+  assert.ok(v.problems.some((p) => /effort was unknown/.test(p)));
+});
+
+test("summarizeUsage collects the Claude Code versions and efforts seen in the sessions", () => {
+  const s = summarizeUsage({
+    sessions: [
+      { sessionId: "a", models: ["claude-sonnet-5-5"], claudeVersions: ["2.1.337"], efforts: ["medium"], events: [], usageByModel: [] },
+      { sessionId: "b", models: ["claude-sonnet-5-5"], claudeVersions: ["2.1.337", "2.1.334"], efforts: ["medium"], events: [], usageByModel: [] },
+    ],
+  });
+  assert.deepEqual(s.claudeVersions, ["2.1.334", "2.1.337"]);
+  assert.deepEqual(s.efforts, ["medium"]);
 });
 
 test("vscodeLogRoots resolves per platform", () => {

@@ -118,6 +118,8 @@ export function createParser(opts = {}) {
               tools,
               isAskUserQuestion: tools.includes("AskUserQuestion"),
               isEditLike: tools.some((t) => EDIT_TOOLS.has(t)),
+              claudeVersion: typeof raw.version === "string" ? raw.version : undefined,
+              effort: typeof raw.effort === "string" ? raw.effort : undefined,
             },
             {
               text: clip(textOf(blocks.filter((b) => b.type === "text")), 600),
@@ -331,6 +333,8 @@ export async function loadSessions({ projectsDirs, repoPath, since, local = fals
     sessions.push({
       sessionId: main.sessionId,
       models: [...new Set(byModel.map((g) => g.model))],
+      claudeVersions: [...new Set(events.map((e) => e.claudeVersion).filter(Boolean))].sort(),
+      efforts: [...new Set(events.map((e) => e.effort).filter(Boolean))].sort(),
       start,
       end,
       usageByModel: byModel,
@@ -347,6 +351,9 @@ const safe = (value, pattern) => (typeof value === "string" && pattern.test(valu
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const MODEL = /^claude-[a-z0-9.-]{1,60}$/;
 const MESSAGE_ID = /^msg_[A-Za-z0-9_-]{1,80}$/;
+// Claude Code writes its version on every transcript line, and the reasoning effort on assistant lines.
+const CLAUDE_VERSION = /^\d{1,2}\.\d{1,3}\.\d{1,4}$/;
+const EFFORT = /^(?:low|medium|high|xhigh|max)$/;
 // Built-in tools are CamelCase words; MCP tools are mcp__server__tool.
 const TOOL = /^(?:[A-Z][A-Za-z]{0,39}|mcp__[A-Za-z0-9_-]{1,120})$/;
 const EVENT_TYPES = new Set([
@@ -392,6 +399,8 @@ export function toExportSession(s) {
   return {
     sessionId: safe(s.sessionId, SESSION_ID),
     models: s.models.map((m) => safe(m, MODEL)),
+    claudeVersions: (s.claudeVersions ?? []).map((v) => safe(v, CLAUDE_VERSION)),
+    efforts: (s.efforts ?? []).map((v) => safe(v, EFFORT)),
     start: iso(s.start),
     end: iso(s.end),
     usageByModel: s.usageByModel.map((g) => ({
