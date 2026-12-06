@@ -1,6 +1,40 @@
 {
- "merges": [],
- "staging": [],
+ "merges": [
+  {
+   "sha": "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "590f78f6c42873e20a35353e075e2b4fb490aefc"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T21:01:06-05:00",
+   "subject": "Merge branch 'feature/configurable-workflow' into staging",
+   "isMerge": true
+  }
+ ],
+ "staging": [
+  {
+   "sha": "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "590f78f6c42873e20a35353e075e2b4fb490aefc"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T21:01:06-05:00",
+   "subject": "Merge branch 'feature/configurable-workflow' into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "590f78f6c42873e20a35353e075e2b4fb490aefc",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T21:01:02-05:00",
+   "subject": "feat: configurable board columns and user-reference assignees",
+   "isMerge": false
+  }
+ ],
  "cards": [
   {
    "commitAt": "2026-12-05T20:42:37-05:00",
@@ -127,6 +161,49 @@
     "done": 4,
     "in_progress": 1,
     "pending": 2
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T21:00:46-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 3,
+   "updatedAt": "2026-12-06T02:00:46.038Z",
+   "status": "active",
+   "branch": "feature/reports",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 2
+  },
+  {
+   "commitAt": "2026-12-05T21:01:08-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 5,
+   "updatedAt": "2026-12-06T02:01:08.505Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "590f78f",
+   "summary": "5/7 tasks done.",
+   "tasks": {
+    "done": 5,
+    "in_progress": 1,
+    "pending": 1
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T21:01:31-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 6,
+   "updatedAt": "2026-12-06T02:01:30.815Z",
+   "status": "waiting_on_user",
+   "branch": "staging",
+   "head": "590f78f",
+   "summary": "6/7 tasks done.",
+   "tasks": {
+    "done": 6,
+    "pending": 1
    },
    "filesModified": 0
   }

@@ -3,13 +3,17 @@
  "complete": false,
  "problems": [
   "first: Claude Code was 2.1.330, not 2.1.337",
-  "second: Claude Code was 2.1.335, not 2.1.337",
-  "no merge into staging seen yet"
+  "second: Claude Code was 2.1.335, not 2.1.337"
  ],
- "warnings": [],
+ "warnings": [
+  "first: 1 more human prompt(s) than scripted (log them as unscripted)",
+  "second agent has not merged yet"
+ ],
  "facts": {
-  "producerMergeAt": null,
-  "consumerMergeAt": null
+  "producerMergeAt": "2026-12-05T21:01:06-05:00",
+  "consumerMergeAt": null,
+  "consumerRunningBeforeMergeSec": 248,
+  "consumerEditsBeforeMergeSec": 82
  },
- "judgedAt": "2026-12-06T02:00:28.985Z"
+ "judgedAt": "2026-12-06T02:01:41.987Z"
 }
