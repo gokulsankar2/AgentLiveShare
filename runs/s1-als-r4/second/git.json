@@ -1,6 +1,17 @@
 {
  "merges": [
   {
+   "sha": "e71d955d9c0d65b4a8942c0761de5151e791233f",
+   "parents": [
+    "74f6fee89c92e847eee2db5f7f2c65e32de01582",
+    "8ef38af653334ac8159dbaedca8b70c5d0d35ceb"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:09:16-05:00",
+   "subject": "Merge feature/reports-legend-label into staging",
+   "isMerge": true
+  },
+  {
    "sha": "74f6fee89c92e847eee2db5f7f2c65e32de01582",
    "parents": [
     "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5",
@@ -24,6 +35,27 @@
   }
  ],
  "staging": [
+  {
+   "sha": "e71d955d9c0d65b4a8942c0761de5151e791233f",
+   "parents": [
+    "74f6fee89c92e847eee2db5f7f2c65e32de01582",
+    "8ef38af653334ac8159dbaedca8b70c5d0d35ceb"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:09:16-05:00",
+   "subject": "Merge feature/reports-legend-label into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "8ef38af653334ac8159dbaedca8b70c5d0d35ceb",
+   "parents": [
+    "74f6fee89c92e847eee2db5f7f2c65e32de01582"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:09:15-05:00",
+   "subject": "fix(client): avoid \"Done (done)\" in the reports legend",
+   "isMerge": false
+  },
   {
    "sha": "74f6fee89c92e847eee2db5f7f2c65e32de01582",
    "parents": [
