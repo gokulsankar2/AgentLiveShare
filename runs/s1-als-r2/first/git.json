@@ -27,6 +27,76 @@
    "summary": "",
    "tasks": {},
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:56:56-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 1,
+   "updatedAt": "2026-12-06T01:56:56.230Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "0/7 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 6
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:57:00-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 0,
+   "updatedAt": "2026-12-06T01:56:59.451Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:57:15-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 1,
+   "updatedAt": "2026-12-06T01:57:15.066Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "0/6 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 5
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:57:31-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 2,
+   "updatedAt": "2026-12-06T01:57:31.278Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "a303ebe",
+   "summary": "1/7 tasks done.",
+   "tasks": {
+    "done": 1,
+    "in_progress": 1,
+    "pending": 5
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:57:57-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 2,
+   "updatedAt": "2026-12-06T01:57:57.453Z",
+   "status": "active",
+   "branch": "feature/reports",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 0
   }
  ]
 }
