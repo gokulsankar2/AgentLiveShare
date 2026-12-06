@@ -13,6 +13,36 @@
    "summary": "",
    "tasks": {},
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:49:57-05:00",
+   "agentId": "vsankarv--d5769430",
+   "seq": 0,
+   "updatedAt": "2026-12-06T04:49:57.057Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "0/8 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 7
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:49:58-05:00",
+   "agentId": "gokulsankar2--dbffa673",
+   "seq": 1,
+   "updatedAt": "2026-12-06T04:49:56.965Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "a303ebe",
+   "summary": "0/7 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 6
+   },
+   "filesModified": 0
   }
  ]
 }
