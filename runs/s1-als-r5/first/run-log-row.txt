@@ -1,1 +1,1 @@
-1 | als | gokulsankar2 | 23:49 | 23:49 | ?, effort ?, Claude Code ? | 0 (auto) | auto | recorded by record-run.mjs
+1 | als | gokulsankar2 | 23:49 | 23:50 | Sonnet 5.5, effort medium, Claude Code 2.1.330 | 0 (auto) | auto | recorded by record-run.mjs

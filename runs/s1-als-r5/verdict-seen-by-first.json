@@ -2,18 +2,14 @@
  "ok": false,
  "complete": false,
  "problems": [
-  "first: Claude Code version unknown (nothing recorded)",
-  "first: effort was unknown, not medium",
-  "second: Claude Code version unknown (nothing recorded)",
-  "second: effort was unknown, not medium",
   "no merge into staging seen yet"
  ],
  "warnings": [
-  "first: no ALS injection or tool call seen in an ALS run"
+  "first and second ran different Claude Code versions (2.1.330 vs 2.1.335); fine if each stays the same in the other arm"
  ],
  "facts": {
   "producerMergeAt": null,
   "consumerMergeAt": null
  },
- "judgedAt": "2026-12-06T04:49:41.820Z"
+ "judgedAt": "2026-12-06T04:50:53.509Z"
 }
