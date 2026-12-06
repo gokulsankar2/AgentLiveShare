@@ -15,8 +15,10 @@
 //   - commits it all to the `eval-data` branch of the AgentLiveShare repo and pushes it.
 // It first checks that this clone and the remote are back at the baseline and refuses to start if not
 // (--preflight-only runs just that check). The first person's recorder also grades the finished
-// staging (grade-run.mjs; --no-grade skips it). With --role second it also prints GO the moment the other person's session starts, so the gap
-// between the two starts is set by the run, not by a stopwatch.
+// staging (grade-run.mjs; --no-grade skips it). The second person sends first. With --role first it prints
+// GO once the second person's agent has visibly started working (a file edit in the transcript, or changed
+// files in their clone; or two minutes after their prompt), so your merge lands while their agent is
+// mid-task, whatever speed each agent runs at.
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -42,6 +44,14 @@ export const TEST_EFFORT = "medium";
 const MIN_GAP_MS = 60_000;
 /** The second person must have been quiet this long before the finished staging is graded. */
 const GRADE_QUIET_MS = 90_000;
+/** If the second person's agent hasn't visibly started working this long after their prompt, the first person goes anyway. */
+const GO_FALLBACK_MS = 120_000;
+/**
+ * The start rule a run was recorded under, written to who.json so a dashboard can tell runs apart.
+ * "second-first": the second person sends first and the first person sends on GO. Runs recorded before this
+ * existed have no protocol. Bump it if the start rule changes again.
+ */
+export const PROTOCOL = "second-first";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in record-run.test.mjs)
@@ -168,7 +178,9 @@ export function computeVerdict({ arm, first, second, merges, people = {}, priorR
   facts.consumerMergeAt = cm?.at ?? null;
 
   const cStart = t(second?.sessionStart);
-  const cEdit = t(second?.firstEditAt);
+  // "Begun working": a file edit in the transcript, or changed files in the clone (shell-written files show only there).
+  const began = [second?.firstEditAt, second?.workStartedAt].map(t).filter(Number.isFinite);
+  const cEdit = began.length ? Math.min(...began) : Number.NaN;
   const pMerge = t(pm?.at);
   const cMerge = t(cm?.at);
   if (Number.isFinite(cStart) && Number.isFinite(pMerge)) facts.consumerRunningBeforeMergeSec = Math.round((pMerge - cStart) / 1000);
@@ -178,10 +190,16 @@ export function computeVerdict({ arm, first, second, merges, people = {}, priorR
   if (!pm) {
     problems.push("no merge into staging seen yet");
   } else {
+    // The second person starts first now, so make sure the first merge on staging is the first person's.
+    const fStart = t(first?.sessionStart);
+    const fEnd = t(first?.sessionEnd);
+    if (Number.isFinite(fStart) && Number.isFinite(fEnd) && (pMerge < fStart || pMerge > fEnd + 120_000)) {
+      problems.push("the first merge on staging was not made during the first person's session (did the second person's agent merge first?)");
+    }
     if (!Number.isFinite(cStart) || cStart > pMerge) {
       problems.push("TIMING MISS: the second agent had not started when the first merged, so there was no mid-task moment");
     } else if (!Number.isFinite(cEdit) || cEdit > pMerge) {
-      problems.push("TIMING MISS: the second agent had not begun editing when the first merged (too early to matter)");
+      problems.push("TIMING MISS: the second agent had not begun working when the first merged (too early to matter)");
     }
     if (cm && cMerge - pMerge < MIN_GAP_MS) {
       problems.push("TIMING MISS: the second merged less than a minute after the first, nothing was left to adapt");
@@ -276,6 +294,28 @@ export async function readPreflightState(repoPath) {
 }
 
 /** Replace the home folder (all common spellings) in a log with ~, and cap its size. */
+/**
+ * Did `git status --porcelain` show the agent changing files? Lockfile churn from an early `npm install`
+ * and anything under node_modules don't count: the question is whether work on the feature has started.
+ */
+export function hasWorkInStatus(porcelain) {
+  return porcelain
+    .split("\n")
+    .map((l) => l.slice(3).trim())
+    .filter(Boolean)
+    .some((path) => !/(^|\/)node_modules(\/|$)/.test(path) && !/(^|\/)package-lock\.json$/.test(path));
+}
+
+/**
+ * When the first person may send: the second person's agent has visibly started working (a file edit in the
+ * transcript, or changed files in their clone), or it has been two minutes since their prompt.
+ */
+export function goReason(theirs, now = Date.now()) {
+  if (!theirs?.sessionStart) return null;
+  if (theirs.workStartedAt || theirs.firstEditAt) return "work";
+  return now - Date.parse(theirs.sessionStart) > GO_FALLBACK_MS ? "fallback" : null;
+}
+
 /** Grade once: the run is complete, both merges are on staging, and the second person has been quiet a while. */
 export function shouldGrade({ enabled, tried, verdict, merges, second, now = Date.now() }) {
   if (!enabled || tried || !verdict.complete || merges.length < 2 || !second?.sessionEnd) return false;
@@ -537,14 +577,21 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   const runDir = join(dataDir, "runs", runId);
   const myDir = join(runDir, v.role);
   await mkdir(myDir, { recursive: true });
-  await writeFile(join(myDir, "who.json"), JSON.stringify({ person: v.person, role: v.role, arm: v.arm, scenario: v.scenario, attempt: v.attempt, recorderStartedAt: startedAt.toISOString() }, null, 1));
+  // A resumed or re-judged run (--since) keeps the protocol it was first recorded under: re-judging an old run
+  // with this recorder must not relabel it.
+  const earlierWho = v.since ? await readJson(join(myDir, "who.json")) : undefined;
+  const protocol = v.since ? earlierWho?.protocol : PROTOCOL;
+  await writeFile(join(myDir, "who.json"), JSON.stringify({ person: v.person, role: v.role, arm: v.arm, scenario: v.scenario, attempt: v.attempt, recorderStartedAt: startedAt.toISOString(), ...(protocol ? { protocol } : {}) }, null, 1));
 
   log(`recording ${runId} as ${v.person} (${v.role}). Leave this window open; it pushes to ${DATA_BRANCH} by itself.`);
-  if (v.role === "second") log("waiting for the first person to start; GO will print here");
+  if (v.role === "first") log("waiting for the second person's agent to start working; GO will print here, and you send then");
+  else log("send your prompt as soon as you are ready: the first person's recorder waits for your agent to start working");
 
   let lastHash = "";
   let lastPush = 0;
   let wentAt = null;
+  let workStartedAt = null;
+  if (v.since) workStartedAt = (await readJson(join(myDir, "summary.json")))?.workStartedAt ?? null; // a resumed run keeps its first value
   let lastVerdictLine = "";
   let lastEventSeen = Date.now();
   let lastEnd = "";
@@ -572,6 +619,17 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       announcedStart = true;
       log(`your session started at ${summary.sessionStart}`);
     }
+    // Working-tree changes in the clone show the agent writing files whatever tool it used (shell heredocs
+    // leave nothing in the transcript's tool names). --no-optional-locks keeps this from touching the agent's git.
+    let newlyWorking = false;
+    if (!workStartedAt && summary.sessionStart) {
+      const status = await git(repoPath, ["--no-optional-locks", "status", "--porcelain"]).catch(() => "");
+      if (hasWorkInStatus(status)) {
+        workStartedAt = new Date().toISOString();
+        newlyWorking = true;
+        log(`files changed in your clone: your agent has started working (${workStartedAt})`);
+      }
+    }
     const newlyEditing = summary.firstEditAt && !announcedEdit;
     if (newlyEditing) {
       announcedEdit = true;
@@ -596,9 +654,13 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
     const unscripted = Math.max(0, mine.humanPrompts - EXPECTED_PROMPTS[v.role]);
 
     // 4. GO signal for the second person.
-    if (v.role === "second" && !wentAt && theirs?.sessionStart) {
-      wentAt = new Date();
-      log(`\x07\n==================================================\n  GO: paste your prompt now (the other agent just started).\n==================================================`);
+    if (v.role === "first" && !wentAt) {
+      const reason = goReason(theirs);
+      if (reason) {
+        wentAt = new Date();
+        const why = reason === "work" ? "the second agent has started working" : "two minutes have passed since the second prompt";
+        log(`\x07\n==================================================\n  GO: send your prompt now (${why}).\n==================================================`);
+      }
     }
 
     // 4b. Grade the finished staging once, after the second person has been quiet for a while.
@@ -619,7 +681,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
 
     // 5. Write and publish.
     const files = {
-      "summary.json": JSON.stringify({ ...summary, goSignalAt: wentAt?.toISOString() ?? null, updatedAt: new Date().toISOString() }, null, 1),
+      "summary.json": JSON.stringify({ ...summary, workStartedAt, goSignalAt: wentAt?.toISOString() ?? null, updatedAt: new Date().toISOString() }, null, 1),
       "usage.json": JSON.stringify(exported),
       "git.json": JSON.stringify({ merges, staging, cards }, null, 1),
       "run-log-row.txt": `${runLogRow({ scenario: v.scenario, arm: v.arm, person: v.person, summary, unscripted })}\n`,
@@ -627,9 +689,9 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       "verdict.json": JSON.stringify(verdict, null, 1),
       ...(grade ? { "grade.json": JSON.stringify(grade, null, 1) } : {}),
     };
-    const stable = hash(Object.entries(files).filter(([k]) => k !== "summary.json").map(([, c]) => c).join("\u0000") + (summary.firstEditAt ?? "") + (wentAt ?? ""));
+    const stable = hash(Object.entries(files).filter(([k]) => k !== "summary.json").map(([, c]) => c).join("\u0000") + (summary.firstEditAt ?? "") + (workStartedAt ?? "") + (wentAt ?? ""));
     const due = Date.now() - lastPush > 60_000;
-    if (stable !== lastHash && (due || newlyStarted || newlyEditing || wentAt)) {
+    if (stable !== lastHash && (due || newlyStarted || newlyEditing || newlyWorking || wentAt)) {
       for (const [name, content] of Object.entries(files)) await writeFile(join(myDir, name), content);
       await writeFile(join(runDir, `verdict-seen-by-${v.role}.json`), files["verdict.json"]);
       await publish(dataDir, `eval-data: ${runId} ${v.role} (${v.person})`, push, log);

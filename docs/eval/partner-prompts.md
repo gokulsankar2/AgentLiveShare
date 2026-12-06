@@ -8,7 +8,7 @@ Scenario 1 runs twice: once with Agent Live Share on, then once with it off. Bef
 
 ## Scenario 1
 
-**When:** the moment your recorder window prints `GO` (a few seconds after I start mine). Follow [scenario1-runbook.md](scenario1-runbook.md): start the recorder first, open a new session with the prompt typed but not sent, and send it on GO.
+**When:** you send first, as soon as setup is done: I wait for your agent to start working before I send mine. Follow [scenario1-runbook.md](scenario1-runbook.md): start the recorder first, open a new session, paste your prompt and send it.
 
 ```text
 Add a Reports page to Tasklane so team leads can see how work is going.

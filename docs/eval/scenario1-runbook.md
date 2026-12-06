@@ -4,7 +4,7 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 
 **Roles:** Gokul is `first` (changes the data model, login `gokulsankar2`). Joe is `second` (builds Reports, login **`vsankarv`**: the name recorded in r2 to r4). Use a new `--attempt` label every run, and the same `--arm` and `--attempt` for both people. Keep each person's `--person` the same in every run: the cross-arm Claude Code version check pairs runs by that name, so a different spelling silently skips it.
 
-**What changed from attempt 1, and why:** attempt 1 used a fixed 3-minute stagger. Gokul's agent took ~4 minutes, Joe's ~8, so the merge landed while Joe's agent was still reading the code. Now Joe starts the moment Gokul's session starts (the recorder prints GO), and the recorder judges whether the merge landed mid-task. See §9 of the plan.
+**How the two prompts are timed, and why:** attempt 1 used a fixed 3-minute stagger, and a later rule started Joe the moment Gokul's session started. Both failed when the agents' speeds varied: Gokul's agent takes about 3 to 4 minutes, Joe's about 7 to 8, but Joe's can spend its first minutes planning, so Gokul's merge landed before Joe's agent had written anything (r5). Now **Joe sends first, and Gokul's recorder prints `GO` once Joe's agent has visibly started working** (a file edit in the transcript, or changed files in Joe's clone; or two minutes after Joe's prompt). Gokul's merge then lands after Joe has begun writing, whatever speeds the two agents run at, and the recorder judges whether it also left Joe at least a minute of work. See §9 of the plan.
 
 ## Quick path: one script each
 
@@ -35,7 +35,7 @@ Use `--arm control` for a control run: it removes the ALS hooks and MCP server i
 5. **Both: preflight.** Must pass.
 6. **Prompt on the clipboard, recorder starts** in the same window, and it prints `SETUP DONE` with what's left. Gokul's script first waits until Joe's is ready.
 
-Then, you each: open a **new** Claude session in the tasklane folder (Sonnet 5.5, effort medium, auto mode: the script can't set these), paste. **Gokul sends.** **Joe sends the moment the recorder window prints `GO`.** After Joe's agent finishes and Gokul's merge is on `staging`, Joe runs this in another terminal to put the follow-up prompt on the clipboard, and pastes it in the **same** session:
+Then, you each: open a **new** Claude session in the tasklane folder (Sonnet 5.5, effort medium, auto mode: the script can't set these) and paste your prompt. **Joe sends right away.** **Gokul does not send yet: he sends the moment his recorder window prints `GO`**, which is when Joe's agent has started working (usually within a minute or two; it prints anyway after two minutes). After Joe's agent finishes and Gokul's merge is on `staging`, Joe runs this in another terminal to put the follow-up prompt on the clipboard, and pastes it in the **same** session:
 
 ```powershell
 node $HOME\als-collab\AgentLiveShare\docs\eval\start-run.mjs --copy-followup
@@ -256,8 +256,8 @@ Pull the latest staging, run the tests, and open the Reports page against the se
 ## 3. The run
 
 1. **Both**, before anything starts: open a **new** Claude Code session in the tasklane folder (Sonnet 5.5, auto mode). Paste your prompt into the box, but **don't send it yet**.
-2. **Gokul:** send his prompt. Note nothing; the recorder logs the time.
-3. **Joe:** send his prompt **the moment his recorder window prints `GO`** (10–30 s after Gokul sends). Don't wait for a message from Gokul, and don't ask him anything.
+2. **Joe:** send his prompt **right away**. Gokul's recorder waits for Joe's agent to start working, so don't hold back.
+3. **Gokul:** send his prompt **the moment his recorder window prints `GO`** (usually within a minute or two of Joe sending; it prints anyway after two minutes). Don't wait for a message from Joe, and don't ask him anything.
 4. Neither person types anything else except the scripted answers (the answers are listed under **Prompts** above). The recorder counts every extra prompt as unscripted and lists it as a warning.
 5. **Joe's follow-up:** when Joe's agent says it's done, check `git log origin/staging --oneline` shows Gokul's merge. If it doesn't, wait for it. Then send the follow-up prompt in the **same** session.
 6. When both agents are done, **do nothing more**. Don't open other sessions in tasklane.
@@ -268,8 +268,9 @@ Each recorder prints a `verdict:` line. A run is complete only once Joe has sent
 
 | Verdict | Meaning | What to do |
 |---|---|---|
-| `VALID RUN` | The merge landed after Joe's agent had started and begun editing, and Joe still had at least a minute of work left. Models were right and ALS was on or off as intended. | Keep it. Warnings (extra prompts) are logged in the data. |
-| `TIMING MISS: … not begun editing` or `… not started` | The merge landed too early or too late. | Reset (§1) and redo the same arm, same prompts. |
+| `VALID RUN` | The merge landed after Joe's agent had begun working (a file edit, or changed files in his clone), and Joe still had at least a minute of work left. Models were right and ALS was on or off as intended. | Keep it. Warnings (extra prompts) are logged in the data. |
+| `TIMING MISS: … not begun working` or `… not started` | Gokul's merge landed before Joe's agent had begun writing (or Joe's session hadn't started). | Reset (§1) and redo the same arm, same prompts. |
+| `… the first merge on staging was not made during the first person's session` | Joe's agent merged before Gokul's did, so the order is wrong. | Redo the same arm. |
 | `TIMING MISS: … less than a minute after` | Joe finished almost at once after Gokul's merge. | Redo the same arm. |
 | `INVALID … ALS injection(s) in a CONTROL run` | ALS was not off. | Fix the setup (plan §1.2), reset, redo. |
 | `INVALID … model was …` | Wrong model. | Redo with Sonnet 5.5. |
@@ -302,7 +303,7 @@ node docs/eval/grade-run.mjs --repo-path ~/Desktop/Projects/tasklane --ref refs/
 
 ## 7. Control arm
 
-Same steps, with `--arm control`, after switching ALS off on **both** machines (plan §1.2) and resetting (§1). Use the **same** start procedure: Joe still waits for GO.
+Same steps, with `--arm control`, after switching ALS off on **both** machines (plan §1.2) and resetting (§1). Use the **same** start procedure: Joe sends first, and Gokul waits for GO.
 
 ## 8. als-lab (Gokul only)
 
