@@ -4,6 +4,8 @@
  "problems": [
   "first: Claude Code was unknown, not 2.1.337",
   "first: effort was unknown, not medium",
+  "second: Claude Code was unknown, not 2.1.337",
+  "second: effort was unknown, not medium",
   "no merge into staging seen yet"
  ],
  "warnings": [],
@@ -11,5 +13,5 @@
   "producerMergeAt": null,
   "consumerMergeAt": null
  },
- "judgedAt": "2026-12-06T01:52:26.122Z"
+ "judgedAt": "2026-12-06T01:53:37.607Z"
 }
