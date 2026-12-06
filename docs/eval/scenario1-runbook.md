@@ -18,7 +18,7 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 **Gokul**, in the tasklane clone. Archive the run that just finished, named after it: `ARCHIVE=s1-als-r1` for attempt 1's ALS run, `s1-als-r2` after the ALS r2 run, `s1-control-r2` after the control r2 run. Set `ARCHIVE` to that name, then run the command:
 
 ```bash
-ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/$b:refs/archive/$ARCHIVE/$b"; done
+ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
 ```
 
 Reset staging and delete the feature branches (remote, then local):
