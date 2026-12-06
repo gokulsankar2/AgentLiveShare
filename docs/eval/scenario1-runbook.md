@@ -10,7 +10,9 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 
 Each of you runs **one command**. The script does the whole of §0 to §2 below, checking each step, and leaves you with the recorder running and your prompt on the clipboard. What is left for you is exactly this: **reload your VS Code window when it asks, open a new Claude session, paste, send.**
 
-Start it on **both machines at about the same time**, with the same `--arm`. You don't type or agree an attempt label: it uses the next unused one (r6 after r5), worked out from the shared `eval-data` branch.
+**Before the first command, each of you:** in your AgentLiveShare clone run `git checkout main && git pull` (you need the merged script, and the script itself refuses to run on a clone that is behind `main`). Both of you need the same version. Nothing else is needed first: you don't `cd` anywhere, since the script uses full paths for your AgentLiveShare and tasklane clones and runs the recorder itself. (If your tasklane clone is somewhere other than the default paths below, add `--repo-path <path>`.)
+
+Start it on **both machines at about the same time**, with the same `--arm`, and **Joe must start his before Gokul's script gets to the recorder** (the label is worked out when the script starts, and a recorder that has already started makes the next start pick the following label). You don't type or agree an attempt label: it uses the next unused one (r6 after r5), worked out from the shared `eval-data` branch.
 
 **Gokul:**
 
@@ -24,7 +26,7 @@ node ~/Desktop/Projects/AgentLiveShare/docs/eval/start-run.mjs --role first --ar
 node $HOME\als-collab\AgentLiveShare\docs\eval\start-run.mjs --role second --arm als
 ```
 
-Use `--arm control` for a control run: it removes the ALS hooks and MCP server instead of checking them. Each person's `--person` and `--repo-path` default to the right values (`gokulsankar2` and `~/Desktop/Projects/tasklane`; `vsankarv` and `~/als-collab/tasklane`); `--attempt <label>` overrides the label.
+Use `--arm control` for a control run: it removes the ALS hooks and MCP server instead of checking them. At the reload step it also tells you to run **Agent Live Share: Pause Sync** in VS Code (the pause is remembered across reloads, and the script can't do it). After the control runs, run **Resume Sync** before an ALS run; if you forget, the ALS reload check fails and tells you so. Each person's `--person` and `--repo-path` default to the right values (`gokulsankar2` and `~/Desktop/Projects/tasklane`; `vsankarv` and `~/als-collab/tasklane`); `--attempt <label>` overrides the label.
 
 **The only time before you can send a prompt that you do anything** is the VS Code reload, and it sits in the middle, not at the start. That is on purpose: the old cards on `agent-sync` can only be cleared *after* both windows have reloaded, because a window that hasn't reloaded re-creates them. So the script gets everything else ready, pauses for the reload, then finishes. What it does, taking turns with the other person through small signal files on `eval-data`:
 
@@ -45,7 +47,9 @@ The script lists its destructive steps first (force-push, `git reset --hard`, br
 
 **Before you start a new run** wait until the last one is fully finished: both recorders have exited, Gokul's has printed its `grade:` line, and you've opened the Reports page once. The script will not reset over an ungraded run.
 
-**What it can't do:** reload the VS Code window, open the Claude session, set the session's model and effort, or keep a Windows machine awake. The Windows paths of this script have not been run on Windows. If a step stops with `STOPPED: ...`, the message says what to fix; fix it and run the same command again (a re-run starts the hand-off over, so the other person should re-run theirs too).
+**What it does not do:** run `partner-check.sh` (the one-time install check in §0, done once per machine), and it doesn't install the ALS extension or tasklane dependencies (it stops with a message if the extension is missing). If it stops with `gave up waiting`, the other person isn't running it (or is on a different `--arm`); it waits 60 minutes by default (`--wait-minutes`).
+
+**What it can't do:** reload the VS Code window, pause or resume ALS sync, open the Claude session, set the session's model and effort, or keep a Windows machine awake. The Windows paths of this script have not been run on Windows. If a step stops with `STOPPED: ...`, the message says what to fix; fix it and run the same command again (a re-run starts the hand-off over, so the other person should re-run theirs too).
 
 The numbered sections below are what the script automates; use them to do a step by hand or to understand a failure.
 

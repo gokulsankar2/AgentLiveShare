@@ -431,6 +431,7 @@ async function reloadWindow({ ctx }) {
   info("Close every Claude session in the tasklane folder.");
   if (ctx.arm === "control") info("CONTROL arm: in VS Code also run \"Agent Live Share: Pause Sync\" (ALS settings are already off).");
   info("In VS Code: Command Palette > \"Developer: Reload Window\", then check the 👥 status item is back (ALS arm).");
+  if (ctx.arm === "als") info("If the status item says \"paused\" (left over from a control run), run \"Agent Live Share: Resume Sync\" before you reload.");
   if (ctx.dryRun || ctx.rehearsal) return;
   const shown = Date.now();
   for (let tries = 1; ; tries++) {
@@ -443,7 +444,7 @@ async function reloadWindow({ ctx }) {
       ok("saw the ALS daemon restart in VS Code's log");
       return;
     }
-    if (tries >= 3) fail("I can't see the ALS daemon restart in VS Code's Output log, so the reload may not have happened (or ALS sync is off for this folder: the 👥 item should show in the status bar). Reload the window, then run this again.");
+    if (tries >= 3) fail("I can't see the ALS daemon restart in VS Code's Output log, so the reload may not have happened (or ALS sync is off or paused for this folder: the 👥 item should show in the status bar; if it says paused, run \"Agent Live Share: Resume Sync\"). Reload the window, then run this again.");
     warn("I didn't see the ALS daemon restart in VS Code's log. Reload the window (Command Palette > Developer: Reload Window) and press Enter again, or type skip to continue anyway.");
   }
 }
