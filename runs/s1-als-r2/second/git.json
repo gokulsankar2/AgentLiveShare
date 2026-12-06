@@ -13,6 +13,33 @@
    "summary": "",
    "tasks": {},
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:56:56-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 1,
+   "updatedAt": "2026-12-06T01:56:56.230Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "0/7 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 6
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:57:00-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 0,
+   "updatedAt": "2026-12-06T01:56:59.451Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 0
   }
  ]
 }

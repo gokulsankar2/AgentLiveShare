@@ -3,8 +3,7 @@
  "complete": false,
  "problems": [
   "first: Claude Code was 2.1.330, not 2.1.337",
-  "second: Claude Code was unknown, not 2.1.337",
-  "second: effort was unknown, not medium",
+  "second: Claude Code was 2.1.335, not 2.1.337",
   "no merge into staging seen yet"
  ],
  "warnings": [],
@@ -12,5 +11,5 @@
   "producerMergeAt": null,
   "consumerMergeAt": null
  },
- "judgedAt": "2026-12-06T01:56:54.783Z"
+ "judgedAt": "2026-12-06T01:57:08.228Z"
 }
