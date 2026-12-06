@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeVerdict, evaluatePreflight, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
+import { computeVerdict, evaluatePreflight, shouldGrade, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
 
 const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidechain: false, isAlsInjection: false, isAskUserQuestion: false, isEditLike: false, tools: [], ...extra });
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
@@ -209,4 +209,16 @@ test("preflight: off staging, dirty tree, leftover remote branch and missing bas
   assert.deepEqual(evaluatePreflight(s).checks.filter((c) => !c.ok).map((c) => c.name).sort(), ["no leftover remote branches", "this clone is on staging", "working tree is clean"].sort());
   const none = evaluatePreflight({ ...cleanState(), baseline: null });
   assert.equal(none.ok, false);
+});
+
+test("shouldGrade waits for completion, two merges and a quiet second person, and grades once", () => {
+  const base = { enabled: true, tried: false, verdict: { complete: true }, merges: [merge("a"), merge("b")], second: { sessionEnd: "2026-12-06T04:09:39Z" } };
+  const at = (s) => Date.parse("2026-12-06T04:09:39Z") + s * 1000;
+  assert.equal(shouldGrade({ ...base, now: at(30) }), false); // second not quiet yet
+  assert.equal(shouldGrade({ ...base, now: at(120) }), true);
+  assert.equal(shouldGrade({ ...base, now: at(120), tried: true }), false);
+  assert.equal(shouldGrade({ ...base, now: at(120), enabled: false }), false);
+  assert.equal(shouldGrade({ ...base, now: at(120), verdict: { complete: false } }), false);
+  assert.equal(shouldGrade({ ...base, now: at(120), merges: [merge("a")] }), false);
+  assert.equal(shouldGrade({ ...base, now: at(120), second: undefined }), false);
 });

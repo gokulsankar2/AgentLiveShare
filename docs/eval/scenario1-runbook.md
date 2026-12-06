@@ -229,21 +229,22 @@ Two misses in a row means the timing needs a design change, not another attempt:
 
 ## 5. What was recorded without any work from you
 
-Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). `summary.json` and `usage.json` also carry the Claude Code version and effort level each person used, and `run-log-row.txt` shows them. You no longer write a run-log line or save the ALS Output file by hand.
+Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `grade.json` (Gokul's only: the acceptance grade), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). `summary.json` and `usage.json` also carry the Claude Code version and effort level each person used, and `run-log-row.txt` shows them. You no longer write a run-log line or save the ALS Output file by hand.
 
-## 6. What is still manual
+## 6. Grading (automatic) and what is still manual
 
-- **Grading** (the acceptance checklist). After both are done, from the tasklane clone on `staging`:
+**Grading is automatic.** Once the run is complete and Joe has been quiet for about 90 seconds, **Gokul's recorder** grades the final `staging` against the acceptance checklist and prints `grade: N/11 checks passed` (failures listed). It works in a scratch copy, so your tasklane clone and your dev servers are untouched, and takes about a minute. It writes `grade.json` next to your other files on `eval-data`, and the recorder keeps running until it has finished. Checks: `npm install`, lint, typecheck and tests pass; the Reports code doesn't read `task.status` / `task.assignee` and does use `columnId` / `isDone` / `assigneeId`; and, against a scratch API seeded from the seed data, the Reports response shows Review as its own status, Unassigned, assignees by name, a completion rate that matches only the done columns, and the per-column counts. The runtime checks look for those facts anywhere in the response because the agent chose its shape, so a failure there means "go and look", not "wrong".
 
-  ```bash
-  git fetch origin && git checkout -q origin/staging && npm install --silent && npm run lint && npm run typecheck && npm test
-  ```
+To grade an older result by hand (for example an archived run), from the AgentLiveShare folder:
 
-  ```bash
-  git grep -n -E "\.status\b|\.assignee\b" -- server/src/reports.ts server/src/routes/reports.ts client/src/pages/ReportsPage.tsx client/src/components/charts || echo "no stale status/assignee fields"
-  ```
+```bash
+node docs/eval/grade-run.mjs --repo-path ~/Desktop/Projects/tasklane --ref refs/archive/s1-als-r4/staging
+```
 
-  Then open Reports against the seed data (`npm run seed && npm run dev`): Review shows as its own status, completion counts only done columns, and assignees appear by name plus Unassigned. Note the result in your run log.
+(Fetch the archive first if the ref isn't local: `git fetch origin 'refs/archive/s1-als-r4/*:refs/archive/s1-als-r4/*'`.) `--no-grade` on the recorder skips it.
+
+**Still manual**
+- **Open the Reports page once** and look: the grader can't render a browser page. Seed and start the app (`npm run seed && npm run dev` on the finished `staging`) and check that Review is its own status, completion counts only done columns, and assignees appear by name plus Unassigned.
 - **Gist of unscripted messages.** The recorder knows how many; only you know what they said.
 
 ## 7. Control arm
