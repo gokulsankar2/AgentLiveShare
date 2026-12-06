@@ -113,6 +113,22 @@
     "pending": 3
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T20:59:55-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 4,
+   "updatedAt": "2026-12-06T01:59:55.677Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "a303ebe",
+   "summary": "4/7 tasks done.",
+   "tasks": {
+    "done": 4,
+    "in_progress": 1,
+    "pending": 2
+   },
+   "filesModified": 0
   }
  ]
 }
