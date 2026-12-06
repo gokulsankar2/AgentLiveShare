@@ -70,6 +70,22 @@
     "pending": 6
    },
    "filesModified": 4
+  },
+  {
+   "commitAt": "2026-12-05T23:01:32-05:00",
+   "agentId": "gokulsankar2--e468009d",
+   "seq": 2,
+   "updatedAt": "2026-12-06T04:01:32.012Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "a303ebe",
+   "summary": "1/8 tasks done.",
+   "tasks": {
+    "done": 1,
+    "in_progress": 1,
+    "pending": 6
+   },
+   "filesModified": 0
   }
  ]
 }
