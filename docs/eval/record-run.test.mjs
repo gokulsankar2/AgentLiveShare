@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeVerdict, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
+import { computeVerdict, evaluatePreflight, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
 
 const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidechain: false, isAlsInjection: false, isAskUserQuestion: false, isEditLike: false, tools: [], ...extra });
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
@@ -141,4 +141,43 @@ test("summarizeUsage collects the Claude Code versions and efforts seen in the s
 test("vscodeLogRoots resolves per platform", () => {
   assert.match(vscodeLogRoots({}, "darwin", "/h")[0], /Library\/Application Support\/Code\/logs$/);
   assert.match(vscodeLogRoots({ APPDATA: "C:\\A" }, "win32", "C:\\h")[0], /Code[\\/]logs$/);
+});
+
+const BASE = "a303ebe0000000000000000000000000000000aa";
+const cleanState = () => ({
+  baseline: BASE,
+  remote: { staging: BASE, main: BASE, branches: ["main", "staging", "agent-sync", "dev-setup"] },
+  local: { branch: "staging", staging: BASE, main: BASE, branches: ["main", "staging", "agent-sync"], dirty: [] },
+});
+
+test("preflight: a fully reset clone passes", () => {
+  const r = evaluatePreflight(cleanState());
+  assert.equal(r.ok, true);
+  assert.ok(r.checks.every((c) => c.ok));
+});
+
+test("preflight: catches r3's causes (stale local feature branch, main and staging past the baseline)", () => {
+  const s = cleanState();
+  s.local.branches.push("feature/reports");
+  s.remote.main = "b2b9d0b000000000000000000000000000000bb";
+  s.remote.staging = "77844b2000000000000000000000000000000cc";
+  s.local.staging = s.remote.staging;
+  const r = evaluatePreflight(s);
+  assert.equal(r.ok, false);
+  const failed = r.checks.filter((c) => !c.ok).map((c) => c.name);
+  assert.ok(failed.includes("no leftover local branches"));
+  assert.ok(failed.includes("remote main is at the baseline"));
+  assert.ok(failed.includes("remote staging is at the baseline"));
+  assert.ok(failed.includes("local staging is at the baseline"));
+  assert.match(r.checks.find((c) => c.name === "no leftover local branches").detail, /feature\/reports/);
+});
+
+test("preflight: off staging, dirty tree, leftover remote branch and missing baseline all fail", () => {
+  const s = cleanState();
+  s.local.branch = "feature/x";
+  s.local.dirty = [" M server/src/app.ts"];
+  s.remote.branches.push("feature/configurable-workflow");
+  assert.deepEqual(evaluatePreflight(s).checks.filter((c) => !c.ok).map((c) => c.name).sort(), ["no leftover remote branches", "this clone is on staging", "working tree is clean"].sort());
+  const none = evaluatePreflight({ ...cleanState(), baseline: null });
+  assert.equal(none.ok, false);
 });
