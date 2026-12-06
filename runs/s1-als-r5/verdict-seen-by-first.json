@@ -4,12 +4,16 @@
  "problems": [
   "first: Claude Code version unknown (nothing recorded)",
   "first: effort was unknown, not medium",
+  "second: Claude Code version unknown (nothing recorded)",
+  "second: effort was unknown, not medium",
   "no merge into staging seen yet"
  ],
- "warnings": [],
+ "warnings": [
+  "first: no ALS injection or tool call seen in an ALS run"
+ ],
  "facts": {
   "producerMergeAt": null,
   "consumerMergeAt": null
  },
- "judgedAt": "2026-12-06T04:48:53.678Z"
+ "judgedAt": "2026-12-06T04:49:41.820Z"
 }

@@ -1,17 +1,17 @@
 {
- "sessions": 0,
+ "sessions": 1,
  "models": [],
  "claudeVersions": [],
  "efforts": [],
- "sessionStart": null,
- "sessionEnd": null,
+ "sessionStart": "2026-12-06T04:49:37.412Z",
+ "sessionEnd": "2026-12-06T04:49:37.412Z",
  "firstEditAt": null,
- "humanPrompts": 0,
- "lastPromptAt": null,
+ "humanPrompts": 1,
+ "lastPromptAt": "2026-12-06T04:49:37.412Z",
  "askUserQuestions": 0,
  "alsInjections": 0,
  "alsToolCalls": 0,
  "totalTokens": 0,
  "goSignalAt": null,
- "updatedAt": "2026-12-06T04:48:53.678Z"
+ "updatedAt": "2026-12-06T04:49:41.820Z"
 }
