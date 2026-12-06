@@ -18,7 +18,7 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 **Gokul**, in the tasklane clone. Archive the run that just finished, named after it: `ARCHIVE=s1-als-r1` for attempt 1's ALS run, `s1-als-r2` after the ALS r2 run, `s1-control-r2` after the control r2 run. Set `ARCHIVE` to that name, then run the command:
 
 ```bash
-ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/$b:refs/archive/$ARCHIVE/$b"; done
+ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
 ```
 
 Reset staging and delete the feature branches (remote, then local):
@@ -37,11 +37,39 @@ Clear the old cards so the last attempt's agents don't show up as teammates:
 git push origin --delete agent-sync
 ```
 
-**Both**, in your tasklane clone (Joe: Git Bash):
+**Both**, in your tasklane clone (Joe: this in Git Bash, or the PowerShell steps below):
 
 ```bash
 git fetch --prune && git checkout staging && git reset --hard origin/staging && git branch --list 'feature/*' | xargs -r git branch -D && npm run seed
 ```
+
+**Joe in PowerShell** (Windows PowerShell doesn't accept `&&` and has no `xargs`): run these one at a time instead, and stop if one errors. `git reset --hard` discards uncommitted changes in that clone.
+
+```powershell
+cd $HOME\als-collab\tasklane
+```
+
+```powershell
+git fetch --prune
+```
+
+```powershell
+git checkout staging
+```
+
+```powershell
+git reset --hard origin/staging
+```
+
+```powershell
+git branch --list 'feature/*' --format='%(refname:short)' | ForEach-Object { git branch -D $_ }
+```
+
+```powershell
+npm run seed
+```
+
+If PowerShell blocks `npm` ("running scripts is disabled"), use `npm.cmd run seed`. Other bash commands in the setup README or plan (the setup check, switching ALS off for a control arm) should be run in **Git Bash**.
 
 **Both:** run **Developer: Reload Window** in VS Code (restarts the ALS daemon), and check that `👥` comes back. For a **control** arm, switch ALS off first using the steps in the plan §1.2 / setup README, and confirm `grep -c -- '--als-hook' .claude/settings.local.json` prints `0`.
 
@@ -55,11 +83,23 @@ Open a **new terminal** in a folder that is **not** inside tasklane (for example
 node record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person gokulsankar2 --role first --repo-path ~/Desktop/Projects/tasklane
 ```
 
-**Joe** (Git Bash on Windows works the same; use his real clone path):
+**Joe** in Git Bash (use the real clone path):
 
 ```bash
 node record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person JoeMoSher --role second --repo-path ~/als-collab/tasklane
 ```
+
+**Joe in PowerShell**, from the AgentLiveShare clone. Use `$HOME`, not `~`: PowerShell doesn't expand `~` in an argument passed to `node`.
+
+```powershell
+cd $HOME\als-collab\AgentLiveShare
+```
+
+```powershell
+node docs\eval\record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person JoeMoSher --role second --repo-path "$HOME\als-collab\tasklane"
+```
+
+Replace `<arm>` before running: PowerShell rejects a literal `<`.
 
 Each prints `recording s1-<arm>-r2 …`. Joe's also prints `waiting for the first person to start`. **Leave both windows open and don't touch them.**
 

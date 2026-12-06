@@ -65,7 +65,7 @@ Every scenario starts from tag `v0-baseline`. Both arms run one after the other 
 **Archive first, so the finished arm can still be graded.** Before resetting, save the arm's end state under `refs/archive/…`. Plain `git fetch` doesn't fetch that namespace, so the next arm's agents never see it:
 
 ```bash
-git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/$b:refs/archive/s1-als/$b"; done
+git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/s1-als/${b}"; done
 ```
 
 Use `s1-control` (and so on) as the prefix for the other arms. To look at an archived arm later, run `git fetch origin 'refs/archive/*:refs/archive/*'`.
