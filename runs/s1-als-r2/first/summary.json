@@ -1,0 +1,16 @@
+{
+ "sessions": 0,
+ "models": [],
+ "claudeVersions": [],
+ "efforts": [],
+ "sessionStart": null,
+ "sessionEnd": null,
+ "firstEditAt": null,
+ "humanPrompts": 0,
+ "askUserQuestions": 0,
+ "alsInjections": 0,
+ "alsToolCalls": 0,
+ "totalTokens": 0,
+ "goSignalAt": null,
+ "updatedAt": "2026-12-06T01:46:25.275Z"
+}
