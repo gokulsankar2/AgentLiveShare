@@ -1,6 +1,17 @@
 {
  "merges": [
   {
+   "sha": "74f6fee89c92e847eee2db5f7f2c65e32de01582",
+   "parents": [
+    "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5",
+    "3dd2dc517516e2085dbaa613606716bc816a2b52"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:06:35-05:00",
+   "subject": "Merge feature/reports-page into staging",
+   "isMerge": true
+  },
+  {
    "sha": "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5",
    "parents": [
     "a303ebed50e6e61143478fb971de6879b1283700",
@@ -13,6 +24,27 @@
   }
  ],
  "staging": [
+  {
+   "sha": "74f6fee89c92e847eee2db5f7f2c65e32de01582",
+   "parents": [
+    "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5",
+    "3dd2dc517516e2085dbaa613606716bc816a2b52"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:06:35-05:00",
+   "subject": "Merge feature/reports-page into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "3dd2dc517516e2085dbaa613606716bc816a2b52",
+   "parents": [
+    "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T23:06:09-05:00",
+   "subject": "feat: add Reports page with summary API and SVG charts",
+   "isMerge": false
+  },
   {
    "sha": "f9ea6eb556f4f8c37edefd57f3d3b6893557e0d5",
    "parents": [
