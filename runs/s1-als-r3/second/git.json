@@ -65,6 +65,33 @@
     "done": 3
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T22:05:59-05:00",
+   "agentId": "gokulsankar2--b4d31d2c",
+   "seq": 0,
+   "updatedAt": "2026-12-06T03:05:59.489Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T22:06:15-05:00",
+   "agentId": "gokulsankar2--b4d31d2c",
+   "seq": 1,
+   "updatedAt": "2026-12-06T03:06:14.603Z",
+   "status": "active",
+   "branch": "feature/configurable-workflow",
+   "head": "a303ebe",
+   "summary": "0/6 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 5
+   },
+   "filesModified": 0
   }
  ]
 }
