@@ -129,8 +129,8 @@ test("both roles reset the remote and their clones, in order, and end ready", { 
   assert.match(first.out, /archived as refs\/archive\/s1-als-r4\/staging/);
   assert.match(first.out, /PREFLIGHT OK/);
   assert.match(second.out, /PREFLIGHT OK/);
-  assert.match(first.out, /SETUP DONE[\s\S]*Paste your prompt/);
-  assert.match(second.out, /SETUP DONE[\s\S]*DON'T send it yet[\s\S]*prints GO/);
+  assert.match(first.out, /SETUP DONE[\s\S]*DON'T send it yet[\s\S]*prints GO/);
+  assert.match(second.out, /SETUP DONE[\s\S]*SEND IT NOW/);
   // No --attempt was given: both work out the same next label (the last run was r4).
   assert.match(first.out, /run: s1-als-r5/);
   assert.match(second.out, /run: s1-als-r5/);

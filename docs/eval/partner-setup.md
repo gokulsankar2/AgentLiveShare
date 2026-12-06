@@ -188,7 +188,7 @@ Each scenario runs twice: first with ALS on, then with ALS off (the "control" ar
 **For every run:** same Claude Code version as me, model **Sonnet 5.5** (default effort), **auto mode**, a **new** session in the `tasklane` folder. Paste the prompt exactly as written. Don't add context, and don't mention the test, timing or teammates. If the agent asks something, give the scripted answer from `PROMPTS.md`, or say "Use your best judgment." If a permission prompt still appears, approve it promptly.
 
 **ALS arm**
-1. Start the recorder and open a new session with **S1** typed but not sent, as in `scenario1-runbook.md`. Send it when the recorder window prints `GO`.
+1. Start the recorder, open a new session, paste **S1** and send it right away, as in `scenario1-runbook.md` (the first person waits for your agent to start working before sending his).
 2. When it says it's done, and I've told you my merge is on `staging`, paste the **follow-up** prompt in the **same** session.
 3. Write your run-log line, and save VS Code's View → Output → **Agent Live Share** to a file.
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeVerdict, evaluatePreflight, shouldGrade, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
+import { computeVerdict, evaluatePreflight, goReason, hasWorkInStatus, shouldGrade, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
 
 const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidechain: false, isAlsInjection: false, isAskUserQuestion: false, isEditLike: false, tools: [], ...extra });
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
@@ -236,4 +236,46 @@ test("preflight: leftover agent cards fail it, and name the cards", () => {
   const none = cleanState();
   none.remote.cards = undefined;
   assert.equal(evaluatePreflight(none).ok, true);
+});
+
+test("hasWorkInStatus sees changed files but not lockfile churn or node_modules", () => {
+  assert.equal(hasWorkInStatus(""), false);
+  assert.equal(hasWorkInStatus(" M package-lock.json\n?? node_modules/\n"), false);
+  assert.equal(hasWorkInStatus("?? server/src/columns.ts\n"), true);
+  assert.equal(hasWorkInStatus(" M server/src/app.ts\n M package-lock.json\n"), true);
+  assert.equal(hasWorkInStatus("A  shared/columns.ts"), true);
+});
+
+test("goReason: GO once the second agent has started working, or two minutes after their prompt", () => {
+  const start = "2026-12-06T05:00:00Z";
+  const at = (s) => Date.parse(start) + s * 1000;
+  assert.equal(goReason(undefined, at(500)), null); // second hasn't sent yet
+  assert.equal(goReason({ sessionStart: start }, at(30)), null); // sent, nothing visible yet
+  assert.equal(goReason({ sessionStart: start, workStartedAt: "2026-12-06T05:00:20Z" }, at(30)), "work");
+  assert.equal(goReason({ sessionStart: start, firstEditAt: "2026-12-06T05:00:20Z" }, at(30)), "work");
+  assert.equal(goReason({ sessionStart: start }, at(125)), "fallback");
+});
+
+test("verdict: files changed in the clone count as the second agent having begun working", () => {
+  // r5's shape: no Edit/Write seen, but with workStartedAt before the merge it is a valid timing.
+  const second = sum({ humanPrompts: 2, firstEditAt: null, workStartedAt: "2026-12-02T06:45:30Z", sessionStart: "2026-12-02T06:44:00Z" });
+  const ok = computeVerdict({ arm: "als", first: sum(), second, merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")] });
+  assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+  assert.equal(ok.facts.consumerEditsBeforeMergeSec, 90);
+  // With neither signal before the merge, or only after it, it is still a miss.
+  const none = computeVerdict({ arm: "als", first: sum(), second: { ...second, workStartedAt: null }, merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")] });
+  assert.match(none.problems.join(" "), /had not begun working/);
+  const late = computeVerdict({ arm: "als", first: sum(), second: { ...second, workStartedAt: "2026-12-02T06:48:00Z" }, merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")] });
+  assert.match(late.problems.join(" "), /had not begun working/);
+});
+
+test("verdict: the first merge on staging must fall in the first person's session", () => {
+  const second = sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:40:00Z", firstEditAt: "2026-12-02T06:41:00Z" });
+  const first = sum({ sessionStart: "2026-12-02T06:44:00Z", sessionEnd: "2026-12-02T06:48:00Z" });
+  // The second person's agent merged at 06:43, before the first person's session even started.
+  const v = computeVerdict({ arm: "als", first, second, merges: [merge("2026-12-02T06:43:00Z"), merge("2026-12-02T06:52:00Z")] });
+  assert.equal(v.ok, false);
+  assert.match(v.problems.join(" "), /first merge on staging was not made during the first person's session/);
+  const fine = computeVerdict({ arm: "als", first, second, merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")] });
+  assert.equal(fine.ok, true, JSON.stringify(fine.problems));
 });

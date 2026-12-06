@@ -18,6 +18,8 @@
 //   both  : local reset -> you reload the VS Code window (the one step it can't do) ->
 //   first : once both have reloaded, deletes agent-sync and checks it stayed gone
 //   both  : preflight -> prompt copied to the clipboard -> recorder starts in this window.
+//   then  : the SECOND person sends first; the first person's recorder prints GO once the second agent has
+//           started working, and the first person sends then.
 //
 // The destructive steps (force-push staging and main, delete branches, `git reset --hard`) are what the
 // runbook already has you type; they are listed up front and need a typed "yes" unless you pass --yes.
@@ -643,8 +645,8 @@ export async function main(argv) {
     const where = copied ? "on the clipboard" : "in the runbook (the clipboard wasn't available)";
     const session = "Open a NEW Claude session in the tasklane folder: Sonnet 5.5, effort medium, auto mode.";
     const banner = ctx.role === "first"
-      ? `SETUP DONE. Everything else is yours:\n  1. ${session}\n  2. Paste your prompt (it is ${where}) and send it.\n  3. Then leave this window open. Joe's side starts by itself.`
-      : `SETUP DONE. Everything else is yours:\n  1. ${session}\n  2. Paste your prompt (it is ${where}) but DON'T send it yet.\n  3. Send it the moment this window prints GO.\n  4. After your agent finishes and Gokul's merge is on staging, run this in another terminal to get the follow-up on the clipboard, paste it in the SAME session:\n       node ${join(HERE, "start-run.mjs")} --copy-followup`;
+      ? `SETUP DONE. Everything else is yours:\n  1. ${session}\n  2. Paste your prompt (it is ${where}) but DON'T send it yet.\n  3. Joe sends first. Send yours the moment this window prints GO (when Joe's agent has started working: usually within a minute or two; it goes anyway after two minutes).\n  4. Then leave this window open.`
+      : `SETUP DONE. Everything else is yours:\n  1. ${session}\n  2. Paste your prompt (it is ${where}) and SEND IT NOW: you go first, and Gokul's recorder waits for your agent to start working.\n  3. After your agent finishes and Gokul's merge is on staging, run this in another terminal to get the follow-up on the clipboard, and paste it in the SAME session:\n       node ${join(HERE, "start-run.mjs")} --copy-followup`;
     console.log(`\n${"=".repeat(64)}\n  ${banner}\n${"=".repeat(64)}\n`);
     if (ctx.rehearsal) return 0;
     return await recordMain(recorderArgs);
