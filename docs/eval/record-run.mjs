@@ -339,7 +339,7 @@ export async function findAlsLog(roots, sinceMs) {
 
 const GH_CRED = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"];
 
-async function git(cwd, args, { auth = false } = {}) {
+export async function git(cwd, args, { auth = false } = {}) {
   const { stdout } = await run("git", [...(auth ? GH_CRED : []), ...args], {
     cwd,
     maxBuffer: 64 * 1024 * 1024,
@@ -348,7 +348,7 @@ async function git(cwd, args, { auth = false } = {}) {
   return stdout;
 }
 
-async function ensureDataClone(dir, remote, log) {
+export async function ensureDataClone(dir, remote, log) {
   if (!existsSync(join(dir, ".git"))) {
     await mkdir(dir, { recursive: true });
     await git(dir, ["init", "-q"]);
@@ -369,7 +369,7 @@ async function ensureDataClone(dir, remote, log) {
   }
 }
 
-async function publish(dir, message, push, log) {
+export async function publish(dir, message, push, log) {
   await git(dir, ["add", "-A"]);
   const dirty = (await git(dir, ["status", "--porcelain"])).trim();
   if (dirty) {
@@ -387,7 +387,7 @@ async function publish(dir, message, push, log) {
   log("push to eval-data failed 4 times; will retry on the next snapshot");
 }
 
-async function pullData(dir) {
+export async function pullData(dir) {
   await git(dir, ["pull", "-q", "--rebase", "origin", DATA_BRANCH], { auth: true }).catch(() => {});
 }
 
@@ -467,7 +467,7 @@ async function fetchTasklane(repoPath, since) {
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 
-async function preflight(repoPath, log) {
+export async function preflight(repoPath, log) {
   log("checking that this clone and the tasklane remote are back at the baseline...");
   const result = evaluatePreflight(await readPreflightState(repoPath));
   for (const c of result.checks) {
