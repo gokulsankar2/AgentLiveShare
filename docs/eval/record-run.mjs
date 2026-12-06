@@ -46,6 +46,12 @@ const MIN_GAP_MS = 60_000;
 const GRADE_QUIET_MS = 90_000;
 /** If the second person's agent hasn't visibly started working this long after their prompt, the first person goes anyway. */
 const GO_FALLBACK_MS = 120_000;
+/**
+ * The start rule a run was recorded under, written to who.json so a dashboard can tell runs apart.
+ * "second-first": the second person sends first and the first person sends on GO. Runs recorded before this
+ * existed have no protocol. Bump it if the start rule changes again.
+ */
+export const PROTOCOL = "second-first";
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in record-run.test.mjs)
@@ -571,7 +577,11 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   const runDir = join(dataDir, "runs", runId);
   const myDir = join(runDir, v.role);
   await mkdir(myDir, { recursive: true });
-  await writeFile(join(myDir, "who.json"), JSON.stringify({ person: v.person, role: v.role, arm: v.arm, scenario: v.scenario, attempt: v.attempt, recorderStartedAt: startedAt.toISOString() }, null, 1));
+  // A resumed or re-judged run (--since) keeps the protocol it was first recorded under: re-judging an old run
+  // with this recorder must not relabel it.
+  const earlierWho = v.since ? await readJson(join(myDir, "who.json")) : undefined;
+  const protocol = v.since ? earlierWho?.protocol : PROTOCOL;
+  await writeFile(join(myDir, "who.json"), JSON.stringify({ person: v.person, role: v.role, arm: v.arm, scenario: v.scenario, attempt: v.attempt, recorderStartedAt: startedAt.toISOString(), ...(protocol ? { protocol } : {}) }, null, 1));
 
   log(`recording ${runId} as ${v.person} (${v.role}). Leave this window open; it pushes to ${DATA_BRANCH} by itself.`);
   if (v.role === "first") log("waiting for the second person's agent to start working; GO will print here, and you send then");
