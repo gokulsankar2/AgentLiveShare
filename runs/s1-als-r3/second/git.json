@@ -1,6 +1,30 @@
 {
- "merges": [],
- "staging": [],
+ "merges": [
+  {
+   "sha": "77844b26baa757fb4519d7b8bdf1a9b117b8daaa",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "8d20c27c36da31ff78f2900c8cd3f661ababc6b3"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T22:07:47-05:00",
+   "subject": "Merge branch 'feature/reports' into staging",
+   "isMerge": true
+  }
+ ],
+ "staging": [
+  {
+   "sha": "77844b26baa757fb4519d7b8bdf1a9b117b8daaa",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "8d20c27c36da31ff78f2900c8cd3f661ababc6b3"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T22:07:47-05:00",
+   "subject": "Merge branch 'feature/reports' into staging",
+   "isMerge": true
+  }
+ ],
  "cards": [
   {
    "commitAt": "2026-12-05T22:00:45-05:00",
