@@ -1,11 +1,10 @@
 {
- "ok": false,
+ "ok": true,
  "complete": true,
- "problems": [
-  "first: Claude Code was 2.1.330, not 2.1.337",
-  "second: Claude Code was 2.1.335, not 2.1.337"
+ "problems": [],
+ "warnings": [
+  "first and second ran different Claude Code versions (2.1.330 vs 2.1.335); fine if each stays the same in the other arm"
  ],
- "warnings": [],
  "facts": {
   "producerMergeAt": "2026-12-05T23:02:07-05:00",
   "consumerMergeAt": "2026-12-05T23:06:35-05:00",
@@ -13,5 +12,5 @@
   "consumerEditsBeforeMergeSec": 156,
   "mergeGapSec": 268
  },
- "judgedAt": "2026-12-06T04:12:25.354Z"
+ "judgedAt": "2026-12-06T04:15:17.323Z"
 }
