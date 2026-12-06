@@ -31,7 +31,7 @@ Use `--arm control` for a control run: it removes the ALS hooks and MCP server i
 **The only time before you can send a prompt that you do anything** is the VS Code reload, and it sits in the middle, not at the start. That is on purpose: the old cards on `agent-sync` can only be cleared *after* both windows have reloaded, because a window that hasn't reloaded re-creates them. So the script gets everything else ready, pauses for the reload, then finishes. What it does, taking turns with the other person through small signal files on `eval-data`:
 
 1. **Prep checks.** Node version, `gh` signed in, AgentLiveShare up to date with `main` (it pulls and asks you to run it again if it is behind and on `main`), ALS hooks and MCP set for the arm (it fixes them if not), your Claude Code version against your last run, keeps a Mac awake.
-2. **Gokul only: reset the remote.** Archives the last run under its own name, **checks the archive saved**, then resets `staging` and `main` to the baseline and deletes leftover feature branches. It refuses if the last run has no grade yet (so the grade isn't lost), or if the archive name already holds a different result. Joe's script waits for this.
+2. **Gokul only: reset the remote.** Archives the last run under its own name, **checks the archive saved**, then resets `staging` and `main` to the baseline and deletes every other remote branch (the old `agent-sync` cards come out later, after both reloads). It refuses if the last run has no grade yet (so the grade isn't lost), or if the archive name already holds a different result. Joe's script waits for this.
 3. **Both: reset your clone.** `staging` and `main` to the baseline, every other local branch deleted, reseeded, clean tree.
 4. **Both: you reload VS Code.** The script says when: close every tasklane Claude session, run **Developer: Reload Window**, press Enter. For the ALS arm it then **checks VS Code's log** for the ALS daemon restarting and tells you if it didn't see it. Gokul's script waits for Joe's reload, then deletes `agent-sync`, waits a minute, and checks it stayed gone.
 5. **Both: preflight.** Must pass.
@@ -307,7 +307,7 @@ node docs/eval/grade-run.mjs --repo-path ~/Desktop/Projects/tasklane --ref refs/
 
 ## 7. Control arm
 
-Same steps, with `--arm control`, after switching ALS off on **both** machines (plan §1.2) and resetting (§1). Use the **same** start procedure: Joe sends first, and Gokul waits for GO.
+Same quick path with `--arm control` on **both** machines: the script removes the ALS hooks and MCP server and does the reset, and you run **Pause Sync** at the reload step. Use the **same** start procedure: Joe sends first, and Gokul waits for GO.
 
 ## 8. als-lab (Gokul only)
 

@@ -52,6 +52,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ALS_REPO_ROOT = resolve(HERE, "..", "..");
 const IS_WIN = process.platform === "win32";
 const ALLOWED_LOCAL = new Set(["main", "staging", "agent-sync"]);
+const KEEP_REMOTE = new Set(["main", "staging", "agent-sync", "dev-setup"]); // agent-sync is cleared later, after both reload; same list as the preflight
 const ROLE_DEFAULTS = {
   first: { person: "gokulsankar2", repo: join(homedir(), "Desktop", "Projects", "tasklane") },
   second: { person: "vsankarv", repo: join(homedir(), "als-collab", "tasklane") },
@@ -348,7 +349,8 @@ async function remoteReset({ ctx }) {
   const refs = await remoteRefs(ctx.repo);
   const staging = refs.get("refs/heads/staging");
   const main = refs.get("refs/heads/main");
-  const features = [...refs.keys()].filter((r) => r.startsWith("refs/heads/feature/")).map((r) => r.slice("refs/heads/".length));
+  // Every remote branch except the ones the preflight allows (an agent may push a branch not named feature/*).
+  const features = [...refs.keys()].filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice("refs/heads/".length)).filter((b) => !KEEP_REMOTE.has(b));
   info(`baseline ${baseline.slice(0, 7)}; staging ${staging?.slice(0, 7)}; main ${main?.slice(0, 7)}; feature branches: ${features.join(", ") || "none"}`);
 
   const inferred = !ctx.archiveAs;
