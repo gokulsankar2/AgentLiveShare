@@ -1,6 +1,28 @@
 {
  "merges": [
   {
+   "sha": "d0ef57495e99f07f7a1e94851fdb31ebe9e96fec",
+   "parents": [
+    "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
+    "8d20c27c36da31ff78f2900c8cd3f661ababc6b3"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T21:03:14-05:00",
+   "subject": "Merge branch 'feature/reports' into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "8d20c27c36da31ff78f2900c8cd3f661ababc6b3",
+   "parents": [
+    "1cffd00625ef7265e8642ce5a329a6a652bf529b",
+    "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T21:03:13-05:00",
+   "subject": "Merge staging into feature/reports and adapt Reports to configurable columns",
+   "isMerge": true
+  },
+  {
    "sha": "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
    "parents": [
     "a303ebed50e6e61143478fb971de6879b1283700",
@@ -13,6 +35,38 @@
   }
  ],
  "staging": [
+  {
+   "sha": "d0ef57495e99f07f7a1e94851fdb31ebe9e96fec",
+   "parents": [
+    "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
+    "8d20c27c36da31ff78f2900c8cd3f661ababc6b3"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T21:03:14-05:00",
+   "subject": "Merge branch 'feature/reports' into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "8d20c27c36da31ff78f2900c8cd3f661ababc6b3",
+   "parents": [
+    "1cffd00625ef7265e8642ce5a329a6a652bf529b",
+    "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T21:03:13-05:00",
+   "subject": "Merge staging into feature/reports and adapt Reports to configurable columns",
+   "isMerge": true
+  },
+  {
+   "sha": "1cffd00625ef7265e8642ce5a329a6a652bf529b",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700"
+   ],
+   "author": "Sankar Viruthachalam",
+   "at": "2026-12-05T21:01:53-05:00",
+   "subject": "feat: add Reports page and summary API",
+   "isMerge": false
+  },
   {
    "sha": "b2b9d0b10ff77c730a0ef0e4750ef09b1b953c96",
    "parents": [

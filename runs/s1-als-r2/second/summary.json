@@ -10,13 +10,13 @@
   "medium"
  ],
  "sessionStart": "2026-12-06T01:56:57.538Z",
- "sessionEnd": "2026-12-06T02:03:50.036Z",
+ "sessionEnd": "2026-12-06T02:04:03.702Z",
  "firstEditAt": "2026-12-06T01:59:43.630Z",
  "humanPrompts": 1,
  "askUserQuestions": 2,
- "alsInjections": 8,
- "alsToolCalls": 5,
- "totalTokens": 3769062,
+ "alsInjections": 10,
+ "alsToolCalls": 7,
+ "totalTokens": 4354240,
  "goSignalAt": "2026-12-06T01:56:54.783Z",
- "updatedAt": "2026-12-06T02:03:52.736Z"
+ "updatedAt": "2026-12-06T02:04:06.419Z"
 }
