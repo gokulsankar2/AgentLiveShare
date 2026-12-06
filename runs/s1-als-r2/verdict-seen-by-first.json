@@ -6,7 +6,7 @@
   "second: Claude Code was 2.1.335, not 2.1.337"
  ],
  "warnings": [
-  "first: 1 more human prompt(s) than scripted (log them as unscripted)",
+  "first: 2 more human prompt(s) than scripted (log them as unscripted)",
   "second agent has not merged yet"
  ],
  "facts": {
@@ -15,5 +15,5 @@
   "consumerRunningBeforeMergeSec": 248,
   "consumerEditsBeforeMergeSec": 82
  },
- "judgedAt": "2026-12-06T02:01:41.987Z"
+ "judgedAt": "2026-12-06T02:02:54.717Z"
 }

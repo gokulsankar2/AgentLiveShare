@@ -206,6 +206,32 @@
     "pending": 1
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T21:02:03-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 4,
+   "updatedAt": "2026-12-06T02:02:03.699Z",
+   "status": "active",
+   "branch": "feature/reports",
+   "head": "a303ebe",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 3
+  },
+  {
+   "commitAt": "2026-12-05T21:02:30-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 7,
+   "updatedAt": "2026-12-06T02:02:30.597Z",
+   "status": "waiting_on_user",
+   "branch": "main",
+   "head": "b2b9d0b",
+   "summary": "3/3 tasks done.",
+   "tasks": {
+    "done": 3
+   },
+   "filesModified": 0
   }
  ]
 }
