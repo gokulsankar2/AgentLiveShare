@@ -10,14 +10,14 @@
   "medium"
  ],
  "sessionStart": "2026-12-06T03:58:58.622Z",
- "sessionEnd": "2026-12-06T04:02:50.229Z",
+ "sessionEnd": "2026-12-06T04:03:14.294Z",
  "firstEditAt": "2026-12-06T03:59:31.272Z",
  "humanPrompts": 1,
  "lastPromptAt": "2026-12-06T03:58:58.672Z",
  "askUserQuestions": 0,
- "alsInjections": 3,
- "alsToolCalls": 1,
- "totalTokens": 1950483,
+ "alsInjections": 5,
+ "alsToolCalls": 2,
+ "totalTokens": 2209372,
  "goSignalAt": "2026-12-06T03:58:57.033Z",
- "updatedAt": "2026-12-06T04:03:03.375Z"
+ "updatedAt": "2026-12-06T04:03:16.751Z"
 }
