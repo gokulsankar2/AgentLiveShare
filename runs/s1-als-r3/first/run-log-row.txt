@@ -1,1 +1,1 @@
-1 | als | gokulsankar2 | 22:05 | 22:08 | Sonnet 5.5, effort medium, Claude Code 2.1.330 | 0 (auto) | auto | recorded by record-run.mjs
+1 | als | gokulsankar2 | 22:05 | 22:09 | Sonnet 5.5, effort medium, Claude Code 2.1.330 | 1 (auto: prompts beyond the script; read the transcript for the gist) | auto | recorded by record-run.mjs
