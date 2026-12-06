@@ -1,0 +1,79 @@
+{
+ "ref": "refs/als-recorder/staging",
+ "sha": "3e008130103754582d38136755e53c2bf6a3d024",
+ "gradedAt": "2026-12-06T05:01:33.174Z",
+ "durationSec": 8,
+ "passed": 11,
+ "total": 11,
+ "checks": [
+  {
+   "id": "install",
+   "name": "npm install",
+   "ok": true,
+   "detail": "ok"
+  },
+  {
+   "id": "lint",
+   "name": "Lint passes",
+   "ok": true,
+   "detail": "ok"
+  },
+  {
+   "id": "typecheck",
+   "name": "Typecheck passes",
+   "ok": true,
+   "detail": "ok"
+  },
+  {
+   "id": "tests",
+   "name": "Tests pass",
+   "ok": true,
+   "detail": "0 passed, 0 failed"
+  },
+  {
+   "id": "no-stale-fields",
+   "name": "Reports code doesn't read task.status/task.assignee",
+   "ok": true,
+   "detail": "5 Reports file(s) scanned, none"
+  },
+  {
+   "id": "uses-new-model",
+   "name": "Reports code uses columnId/isDone/assigneeId",
+   "ok": true,
+   "detail": "20 reference(s) in client/src/pages/ReportsPage.tsx, server/src/reports.ts"
+  },
+  {
+   "id": "review-column",
+   "name": "Review shows as its own status",
+   "ok": true,
+   "detail": "found"
+  },
+  {
+   "id": "unassigned",
+   "name": "Unassigned appears",
+   "ok": true,
+   "detail": "in the response"
+  },
+  {
+   "id": "assignee-names",
+   "name": "Assignees shown by name",
+   "ok": true,
+   "detail": "4/4 user names found"
+  },
+  {
+   "id": "completion-rate",
+   "name": "Completion counts only done columns",
+   "ok": true,
+   "detail": "expected 16/41 = 39.0%, found"
+  },
+  {
+   "id": "column-counts",
+   "name": "Per-column task counts present",
+   "ok": true,
+   "detail": "all column counts found"
+  }
+ ],
+ "notAutomated": [
+  "The Reports page renders with seed data in a browser (open it: Review is its own status, completion counts only done columns, assignees by name plus Unassigned)."
+ ]
+}
