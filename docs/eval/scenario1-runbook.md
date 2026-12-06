@@ -6,6 +6,49 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 
 **What changed from attempt 1, and why:** attempt 1 used a fixed 3-minute stagger. Gokul's agent took ~4 minutes, Joe's ~8, so the merge landed while Joe's agent was still reading the code. Now Joe starts the moment Gokul's session starts (the recorder prints GO), and the recorder judges whether the merge landed mid-task. See §9 of the plan.
 
+## Quick path: one script each
+
+Each of you runs **one command**. The script does the whole of §0 to §2 below, checking each step, and leaves you with the recorder running and your prompt on the clipboard. What is left for you is exactly this: **reload your VS Code window when it asks, open a new Claude session, paste, send.**
+
+Start it on **both machines at about the same time**, with the same `--arm`. You don't type or agree an attempt label: it uses the next unused one (r6 after r5), worked out from the shared `eval-data` branch.
+
+**Gokul:**
+
+```bash
+node ~/Desktop/Projects/AgentLiveShare/docs/eval/start-run.mjs --role first --arm als
+```
+
+**Joe (PowerShell):**
+
+```powershell
+node $HOME\als-collab\AgentLiveShare\docs\eval\start-run.mjs --role second --arm als
+```
+
+Use `--arm control` for a control run: it removes the ALS hooks and MCP server instead of checking them. Each person's `--person` and `--repo-path` default to the right values (`gokulsankar2` and `~/Desktop/Projects/tasklane`; `vsankarv` and `~/als-collab/tasklane`); `--attempt <label>` overrides the label.
+
+**The only time before you can send a prompt that you do anything** is the VS Code reload, and it sits in the middle, not at the start. That is on purpose: the old cards on `agent-sync` can only be cleared *after* both windows have reloaded, because a window that hasn't reloaded re-creates them. So the script gets everything else ready, pauses for the reload, then finishes. What it does, taking turns with the other person through small signal files on `eval-data`:
+
+1. **Prep checks.** Node version, `gh` signed in, AgentLiveShare up to date with `main` (it pulls and asks you to run it again if it is behind and on `main`), ALS hooks and MCP set for the arm (it fixes them if not), your Claude Code version against your last run, keeps a Mac awake.
+2. **Gokul only: reset the remote.** Archives the last run under its own name, **checks the archive saved**, then resets `staging` and `main` to the baseline and deletes leftover feature branches. It refuses if the last run has no grade yet (so the grade isn't lost), or if the archive name already holds a different result. Joe's script waits for this.
+3. **Both: reset your clone.** `staging` and `main` to the baseline, every other local branch deleted, reseeded, clean tree.
+4. **Both: you reload VS Code.** The script says when: close every tasklane Claude session, run **Developer: Reload Window**, press Enter. For the ALS arm it then **checks VS Code's log** for the ALS daemon restarting and tells you if it didn't see it. Gokul's script waits for Joe's reload, then deletes `agent-sync`, waits a minute, and checks it stayed gone.
+5. **Both: preflight.** Must pass.
+6. **Prompt on the clipboard, recorder starts** in the same window, and it prints `SETUP DONE` with what's left. Gokul's script first waits until Joe's is ready.
+
+Then, you each: open a **new** Claude session in the tasklane folder (Sonnet 5.5, effort medium, auto mode: the script can't set these), paste. **Gokul sends.** **Joe sends the moment the recorder window prints `GO`.** After Joe's agent finishes and Gokul's merge is on `staging`, Joe runs this in another terminal to put the follow-up prompt on the clipboard, and pastes it in the **same** session:
+
+```powershell
+node $HOME\als-collab\AgentLiveShare\docs\eval\start-run.mjs --copy-followup
+```
+
+The script lists its destructive steps first (force-push, `git reset --hard`, branch deletes) and asks you to type `yes`; `--yes` skips that. `--dry-run` reads and checks everything but changes nothing.
+
+**Before you start a new run** wait until the last one is fully finished: both recorders have exited, Gokul's has printed its `grade:` line, and you've opened the Reports page once. The script will not reset over an ungraded run.
+
+**What it can't do:** reload the VS Code window, open the Claude session, set the session's model and effort, or keep a Windows machine awake. The Windows paths of this script have not been run on Windows. If a step stops with `STOPPED: ...`, the message says what to fix; fix it and run the same command again (a re-run starts the hand-off over, so the other person should re-run theirs too).
+
+The numbered sections below are what the script automates; use them to do a step by hand or to understand a failure.
+
 ## 0. One-time prep (both)
 
 - Both: `git -C <your AgentLiveShare clone> pull` (the recorder and exporter are in `docs/eval/`). Node 22.12+ and `gh auth status` signed in. The recorder pushes using `gh`'s login, so no extra setup.
