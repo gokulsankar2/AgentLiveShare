@@ -167,6 +167,50 @@
     "pending": 6
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:07:29-05:00",
+   "agentId": "gokulsankar2--e468009d",
+   "seq": 4,
+   "updatedAt": "2026-12-06T04:07:29.123Z",
+   "status": "idle",
+   "branch": "staging",
+   "head": "f9ea6eb",
+   "summary": "2/8 tasks done.",
+   "tasks": {
+    "done": 2,
+    "pending": 6
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:07:38-05:00",
+   "agentId": "vsankarv--a445fde1",
+   "seq": 3,
+   "updatedAt": "2026-12-06T04:07:38.035Z",
+   "status": "waiting_on_user",
+   "branch": "staging",
+   "head": "74f6fee",
+   "summary": "1/8 tasks done, 7 files modified.",
+   "tasks": {
+    "pending": 7
+   },
+   "filesModified": 4
+  },
+  {
+   "commitAt": "2026-12-05T23:08:10-05:00",
+   "agentId": "vsankarv--a445fde1",
+   "seq": 4,
+   "updatedAt": "2026-12-06T04:08:10.354Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "74f6fee",
+   "summary": "0/4 tasks done, 7 files modified.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 3
+   },
+   "filesModified": 7
   }
  ]
 }
