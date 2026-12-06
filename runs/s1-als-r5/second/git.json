@@ -191,6 +191,21 @@
     "pending": 7
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:59:08-05:00",
+   "agentId": "vsankarv--d5769430",
+   "seq": 2,
+   "updatedAt": "2026-12-06T04:59:08.254Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "3e00813",
+   "summary": "0/4 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 3
+   },
+   "filesModified": 0
   }
  ]
 }
