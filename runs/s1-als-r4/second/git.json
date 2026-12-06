@@ -40,6 +40,21 @@
    "summary": "",
    "tasks": {},
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T22:59:18-05:00",
+   "agentId": "vsankarv--a445fde1",
+   "seq": 1,
+   "updatedAt": "2026-12-06T03:59:18.702Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "0/8 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 7
+   },
+   "filesModified": 0
   }
  ]
 }
