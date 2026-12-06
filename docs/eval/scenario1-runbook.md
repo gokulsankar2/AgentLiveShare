@@ -168,7 +168,7 @@ Pull the latest staging, run the tests, and open the Reports page against the se
 
 ## 4. Check the result
 
-Each recorder prints a `verdict:` line and, about 10 minutes after the last activity, `run complete and idle; final snapshot pushed` and exits (Ctrl-C also does a final snapshot).
+Each recorder prints a `verdict:` line. A run is complete only once Joe has sent the follow-up after their merge; until then both recorders keep waiting, however long that takes. About 10 minutes after the last activity of a complete run, each prints `run complete and idle; final snapshot pushed` and exits (Ctrl-C also does a final snapshot). Both people need this version of the recorder.
 
 | Verdict | Meaning | What to do |
 |---|---|---|

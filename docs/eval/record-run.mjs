@@ -68,6 +68,7 @@ export function summarizeUsage(exported) {
     }
     seen.add(s.sessionId);
   }
+  const prompts = main.filter((e) => e.type === "prompt").map(ts).filter(Number.isFinite);
   const iso = (n) => new Date(n).toISOString();
   return {
     sessions: seen.size,
@@ -78,6 +79,7 @@ export function summarizeUsage(exported) {
     sessionEnd: times.length ? iso(Math.max(...times)) : null,
     firstEditAt: firstEdit.length ? iso(Math.min(...firstEdit)) : null,
     humanPrompts: main.filter((e) => e.type === "prompt").length,
+    lastPromptAt: prompts.length ? iso(Math.max(...prompts)) : null,
     askUserQuestions: events.filter((e) => e.isAskUserQuestion).length,
     alsInjections: events.filter((e) => e.isAlsInjection).length,
     alsToolCalls: events.reduce(
@@ -169,7 +171,11 @@ export function computeVerdict({ arm, first, second, merges, now = new Date() })
     if (!cm) warnings.push("second agent has not merged yet");
   }
 
-  const done = Boolean(cm) && Boolean(second?.sessionEnd);
+  // The run isn't over at the second merge: the follow-up is a prompt sent after it. A prompt count
+  // alone can't tell, because a typed answer to the agent's question is also a prompt.
+  const followUp = Number.isFinite(cMerge) && t(second?.lastPromptAt) > cMerge;
+  if (cm && !followUp) warnings.push("waiting for the second person's follow-up prompt");
+  const done = followUp && Boolean(second?.sessionEnd);
   return {
     ok: problems.length === 0 && done,
     complete: done,

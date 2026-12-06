@@ -6,7 +6,7 @@ const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidecha
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
   sessions: [{ sessionId: "s1", models, events, usageByModel: [{ model: models[0], isSidechain: false, messages: 1, usage: { input: 1, output: 2, cacheWrite: 3, cacheRead: 4 } }] }],
 });
-const sum = (o = {}) => ({ sessions: 1, models: ["claude-sonnet-5-5"], claudeVersions: ["2.1.337"], efforts: ["medium"], sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:50:00Z", firstEditAt: "2026-12-02T06:44:00Z", humanPrompts: 1, askUserQuestions: 0, alsInjections: 1, alsToolCalls: 0, totalTokens: 10, ...o });
+const sum = (o = {}) => ({ sessions: 1, models: ["claude-sonnet-5-5"], claudeVersions: ["2.1.337"], efforts: ["medium"], sessionStart: "2026-12-02T06:42:00Z", sessionEnd: "2026-12-02T06:50:00Z", firstEditAt: "2026-12-02T06:44:00Z", humanPrompts: 1, lastPromptAt: "2026-12-02T06:55:00Z", askUserQuestions: 0, alsInjections: 1, alsToolCalls: 0, totalTokens: 10, ...o });
 const merge = (at) => ({ at, isMerge: true, sha: at, parents: ["a", "b"], author: "x", subject: "Merge feature/x into staging" });
 
 test("summarizeUsage counts prompts, edits, ALS and tokens, ignoring sidechains for timing", () => {
@@ -64,6 +64,27 @@ test("verdict: ALS injections in a control run invalidate it; wrong model too", 
   assert.ok(v.problems.some((p) => /CONTROL/.test(p)));
   assert.ok(v.problems.some((p) => /claude-opus-5-5/.test(p)));
   assert.ok(v.warnings.some((w) => /more human prompt/.test(w)));
+});
+
+test("verdict: not complete until the follow-up is sent after the second merge", () => {
+  const merges = [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")];
+  // Two prompts, both before the merge (e.g. a typed answer to a question): still waiting.
+  const second = sum({ humanPrompts: 2, lastPromptAt: "2026-12-02T06:49:00Z" });
+  const v = computeVerdict({ arm: "als", first: sum(), second, merges });
+  assert.equal(v.complete, false);
+  assert.equal(v.ok, false);
+  assert.ok(v.warnings.some((w) => /follow-up/.test(w)));
+  const after = computeVerdict({ arm: "als", first: sum(), second: { ...second, lastPromptAt: "2026-12-02T07:52:00Z" }, merges });
+  assert.equal(after.complete, true);
+});
+
+test("summarizeUsage reports the last human prompt", () => {
+  const s = summarizeUsage(exported([
+    ev("2026-12-02T06:42:00Z", { type: "prompt" }),
+    ev("2026-12-02T06:50:00Z", { type: "prompt" }),
+    ev("2026-12-02T06:59:00Z", { type: "prompt", isSidechain: true }),
+  ]));
+  assert.equal(s.lastPromptAt, "2026-12-02T06:50:00.000Z");
 });
 
 test("verdict: not complete until the second has merged", () => {
