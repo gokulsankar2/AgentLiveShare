@@ -1,0 +1,15 @@
+{
+ "ok": false,
+ "complete": false,
+ "problems": [
+  "first: Claude Code was unknown, not 2.1.337",
+  "first: effort was unknown, not medium",
+  "no merge into staging seen yet"
+ ],
+ "warnings": [],
+ "facts": {
+  "producerMergeAt": null,
+  "consumerMergeAt": null
+ },
+ "judgedAt": "2026-12-06T03:57:29.388Z"
+}
