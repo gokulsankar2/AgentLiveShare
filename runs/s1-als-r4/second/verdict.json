@@ -6,13 +6,14 @@
   "second: Claude Code was 2.1.335, not 2.1.337"
  ],
  "warnings": [
-  "second agent has not merged yet"
+  "waiting for the second person's follow-up prompt"
  ],
  "facts": {
   "producerMergeAt": "2026-12-05T23:02:07-05:00",
-  "consumerMergeAt": null,
+  "consumerMergeAt": "2026-12-05T23:06:35-05:00",
   "consumerRunningBeforeMergeSec": 188,
-  "consumerEditsBeforeMergeSec": 156
+  "consumerEditsBeforeMergeSec": 156,
+  "mergeGapSec": 268
  },
- "judgedAt": "2026-12-06T04:06:55.843Z"
+ "judgedAt": "2026-12-06T04:07:09.523Z"
 }
