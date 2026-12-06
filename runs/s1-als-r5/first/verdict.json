@@ -2,14 +2,16 @@
  "ok": false,
  "complete": false,
  "problems": [
-  "no merge into staging seen yet"
+  "TIMING MISS: the second agent had not begun editing when the first merged (too early to matter)"
  ],
  "warnings": [
-  "first and second ran different Claude Code versions (2.1.330 vs 2.1.335); fine if each stays the same in the other arm"
+  "first and second ran different Claude Code versions (2.1.330 vs 2.1.335); fine if each stays the same in the other arm",
+  "second agent has not merged yet"
  ],
  "facts": {
-  "producerMergeAt": null,
-  "consumerMergeAt": null
+  "producerMergeAt": "2026-12-05T23:52:43-05:00",
+  "consumerMergeAt": null,
+  "consumerRunningBeforeMergeSec": 171
  },
- "judgedAt": "2026-12-06T04:51:54.067Z"
+ "judgedAt": "2026-12-06T04:53:06.155Z"
 }
