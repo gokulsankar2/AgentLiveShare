@@ -6,12 +6,13 @@
  ],
  "warnings": [
   "first and second ran different Claude Code versions (2.1.330 vs 2.1.335); fine if each stays the same in the other arm",
-  "second agent has not merged yet"
+  "waiting for the second person's follow-up prompt"
  ],
  "facts": {
   "producerMergeAt": "2026-12-05T23:52:43-05:00",
-  "consumerMergeAt": null,
-  "consumerRunningBeforeMergeSec": 171
+  "consumerMergeAt": "2026-12-05T23:57:27-05:00",
+  "consumerRunningBeforeMergeSec": 171,
+  "mergeGapSec": 284
  },
- "judgedAt": "2026-12-06T04:56:44.852Z"
+ "judgedAt": "2026-12-06T04:57:57.016Z"
 }
