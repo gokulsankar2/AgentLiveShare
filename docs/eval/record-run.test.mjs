@@ -103,16 +103,45 @@ test("runLogRow shows unscripted prompts, model, effort and Claude Code version"
   assert.match(row, /^1 \| als \| joe \| .* \| Sonnet 5\.5, effort medium, Claude Code 2\.1\.337 \| 2 \(auto/);
 });
 
-test("verdict: a different Claude Code version or effort level invalidates the run", () => {
-  const v = computeVerdict({
-    arm: "als",
-    first: sum({ claudeVersions: ["2.1.334"] }),
-    second: sum({ humanPrompts: 2, efforts: ["high"], sessionStart: "2026-12-02T06:44:00Z", firstEditAt: "2026-12-02T06:45:00Z" }),
-    merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")],
-  });
+const goodSecond = (o = {}) => sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:44:00Z", firstEditAt: "2026-12-02T06:45:00Z", ...o });
+const goodMerges = () => [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")];
+
+test("verdict: effort other than medium invalidates the run", () => {
+  const v = computeVerdict({ arm: "als", first: sum(), second: goodSecond({ efforts: ["high"] }), merges: goodMerges() });
   assert.equal(v.ok, false);
-  assert.ok(v.problems.some((p) => /first: Claude Code was 2\.1\.334, not 2\.1\.337/.test(p)));
   assert.ok(v.problems.some((p) => /second: effort was high, not medium/.test(p)));
+});
+
+test("verdict: two people on different Claude Code versions is only a warning", () => {
+  const v = computeVerdict({ arm: "als", first: sum({ claudeVersions: ["2.1.330"] }), second: goodSecond({ claudeVersions: ["2.1.335"] }), merges: goodMerges() });
+  assert.equal(v.ok, true);
+  assert.ok(v.warnings.some((w) => /different Claude Code versions \(2\.1\.330 vs 2\.1\.335\)/.test(w)));
+});
+
+test("verdict: a version that changed during the run is a problem", () => {
+  const v = computeVerdict({ arm: "als", first: sum({ claudeVersions: ["2.1.330", "2.1.337"] }), second: goodSecond(), merges: goodMerges() });
+  assert.equal(v.ok, false);
+  assert.ok(v.problems.some((p) => /first: Claude Code changed during the run \(2\.1\.330, 2\.1\.337\)/.test(p)));
+});
+
+test("verdict: a person's version must match their run in the other arm", () => {
+  const people = { first: "gokul", second: "joe" };
+  const prior = [
+    { runId: "s1-als-r2", arm: "als", role: "first", person: "gokul", claudeVersions: ["2.1.330"], updatedAt: "2026-12-06T02:00:00Z" },
+    { runId: "s1-als-r2", arm: "als", role: "second", person: "joe", claudeVersions: ["2.1.335"], updatedAt: "2026-12-06T02:00:00Z" },
+    { runId: "s1-control-r1", arm: "control", role: "first", person: "gokul", claudeVersions: ["2.1.330"], updatedAt: "2026-12-01T00:00:00Z" },
+  ];
+  const ok = computeVerdict({ arm: "control", first: sum({ claudeVersions: ["2.1.330"], alsInjections: 0 }), second: goodSecond({ claudeVersions: ["2.1.335"], alsInjections: 0 }), merges: goodMerges(), people, priorRuns: prior });
+  assert.equal(ok.ok, true);
+  const bad = computeVerdict({ arm: "control", first: sum({ claudeVersions: ["2.1.337"], alsInjections: 0 }), second: goodSecond({ claudeVersions: ["2.1.335"], alsInjections: 0 }), merges: goodMerges(), people, priorRuns: prior });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.problems.some((p) => /first: Claude Code was 2\.1\.337 here but 2\.1\.330 in s1-als-r2 \(als arm\)/.test(p)));
+  // Same-arm retries and other people's runs are not compared.
+  const onlyAls = prior.filter((p) => p.arm === "als");
+  const sameArm = computeVerdict({ arm: "als", first: sum({ claudeVersions: ["2.1.337"] }), second: goodSecond(), merges: goodMerges(), people, priorRuns: onlyAls });
+  assert.equal(sameArm.ok, true);
+  const otherPerson = computeVerdict({ arm: "control", first: sum({ claudeVersions: ["2.1.337"], alsInjections: 0 }), second: goodSecond({ claudeVersions: ["2.1.335"], alsInjections: 0 }), merges: goodMerges(), people: { first: "someone-else", second: "joe" }, priorRuns: prior });
+  assert.equal(otherPerson.ok, true);
 });
 
 test("verdict: nothing recorded for version or effort is a problem, not a pass", () => {
@@ -123,7 +152,7 @@ test("verdict: nothing recorded for version or effort is a problem, not a pass",
     merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")],
   });
   assert.equal(v.ok, false);
-  assert.ok(v.problems.some((p) => /Claude Code was unknown/.test(p)));
+  assert.ok(v.problems.some((p) => /Claude Code version unknown/.test(p)));
   assert.ok(v.problems.some((p) => /effort was unknown/.test(p)));
 });
 
