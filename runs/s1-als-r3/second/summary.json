@@ -1,17 +1,23 @@
 {
- "sessions": 0,
- "models": [],
- "claudeVersions": [],
- "efforts": [],
- "sessionStart": null,
- "sessionEnd": null,
+ "sessions": 1,
+ "models": [
+  "claude-sonnet-5-5"
+ ],
+ "claudeVersions": [
+  "2.1.335"
+ ],
+ "efforts": [
+  "medium"
+ ],
+ "sessionStart": "2026-12-06T03:06:18.274Z",
+ "sessionEnd": "2026-12-06T03:06:28.235Z",
  "firstEditAt": null,
- "humanPrompts": 0,
- "lastPromptAt": null,
+ "humanPrompts": 1,
+ "lastPromptAt": "2026-12-06T03:06:18.332Z",
  "askUserQuestions": 0,
- "alsInjections": 0,
+ "alsInjections": 2,
  "alsToolCalls": 0,
- "totalTokens": 0,
+ "totalTokens": 139365,
  "goSignalAt": "2026-12-06T03:06:16.809Z",
- "updatedAt": "2026-12-06T03:06:16.809Z"
+ "updatedAt": "2026-12-06T03:06:30.409Z"
 }
