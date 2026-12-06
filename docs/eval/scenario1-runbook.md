@@ -13,37 +13,57 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 - Both: clocks set automatically (the verdict compares timestamps from two machines), and the laptop **will not sleep** during the run (macOS: run `caffeinate -dimsu` in a spare terminal; Windows: Settings → Power → never sleep while plugged in). A sleeping laptop stops recording and syncing.
 - Both: VS Code open on the tasklane folder with ALS syncing (`👥` in the status bar), for ALS arms. The recorder reads VS Code's own on-disk Output log, so nothing needs saving by hand.
 
-## 1. Reset (once, before each arm)
+## 1. Reset (before every run: each arm and each retry)
 
-**Gokul**, in the tasklane clone. Archive the run that just finished, named after it: `ARCHIVE=s1-als-r1` for attempt 1's ALS run, `s1-als-r2` after the ALS r2 run, `s1-control-r2` after the control r2 run. Set `ARCHIVE` to that name, then run the command:
+Anything left over from the last run leaks into the next one. Attempt r3 was spoiled by exactly that: Joe's clone still had r2's `feature/reports` branch, his agent merged it into `staging`, and r2's work came back. `main` can also drift (in r2 an agent pushed `main` forward). So the reset covers four places: the remote `staging` **and `main`**, leftover branches, the agent cards, and **every** local clone. The recorder runs a preflight check and refuses to start unless all of it is back at the baseline (`v0-baseline`), on each machine.
+
+### A. The remote (Gokul only, in the tasklane clone)
+
+1. Archive the run that just finished, named after it, so it can still be graded. Set `ARCHIVE` to its name: `s1-als-r1`, `s1-als-r2`, `s1-als-r3`, or `s1-control-r4` for a control run. Archive a spoiled run too; it is evidence.
 
 ```bash
-ARCHIVE=s1-als-r2 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
+ARCHIVE=s1-als-r3 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
 ```
 
-Reset staging and delete the feature branches (remote, then local):
+2. Check that it saved. You must see a line ending `refs/archive/<name>/staging` before you continue:
+
+```bash
+git ls-remote origin "refs/archive/${ARCHIVE}/*"
+```
+
+3. Reset **both** `staging` and `main` to the baseline:
 
 ```bash
 git push -f origin v0-baseline:refs/heads/staging
 ```
 
 ```bash
-for b in $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin --delete "$b"; done
+git push -f origin v0-baseline:refs/heads/main
 ```
 
-Clear the old cards so the last attempt's agents don't show up as teammates:
+4. Delete any remote feature branches (prints nothing if there are none), then clear the old agent cards so finished agents don't show up as teammates (an error saying the ref doesn't exist is fine):
+
+```bash
+for b in $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin --delete "$b"; done
+```
 
 ```bash
 git push origin --delete agent-sync
 ```
 
-**Both**, in your tasklane clone (Joe: this in Git Bash, or the PowerShell steps below):
+5. Tell Joe step A is done. Joe must not start B until then.
+
+### B. Every local clone (both of you; Joe's is the one that failed in r3)
+
+This resets `staging` and `main`, deletes **every** local branch except `main`, `staging` and `agent-sync`, and reseeds. `git reset --hard` discards uncommitted changes in that clone; it is a test clone.
+
+**Mac, Linux, or Git Bash on Windows**, in your tasklane clone:
 
 ```bash
-git fetch --prune && git checkout staging && git reset --hard origin/staging && git branch --list 'feature/*' | xargs -r git branch -D && npm run seed
+git fetch --prune && git checkout staging && git reset --hard origin/staging && git branch -f main origin/main && git for-each-ref --format='%(refname:short)' refs/heads | grep -v -x -E 'main|staging|agent-sync' | xargs -r git branch -D && npm run seed
 ```
 
-**Joe in PowerShell** (Windows PowerShell doesn't accept `&&` and has no `xargs`): run these one at a time instead, and stop if one errors. `git reset --hard` discards uncommitted changes in that clone.
+**Windows PowerShell** (older versions reject `&&` and there is no `xargs`): run these one at a time and stop if one errors.
 
 ```powershell
 cd $HOME\als-collab\tasklane
@@ -62,20 +82,42 @@ git reset --hard origin/staging
 ```
 
 ```powershell
-git branch --list 'feature/*' --format='%(refname:short)' | ForEach-Object { git branch -D $_ }
+git branch -f main origin/main
+```
+
+```powershell
+git for-each-ref --format='%(refname:short)' refs/heads | Where-Object { $_ -notin 'main','staging','agent-sync' } | ForEach-Object { git branch -D $_ }
 ```
 
 ```powershell
 npm run seed
 ```
 
-If PowerShell blocks `npm` ("running scripts is disabled"), use `npm.cmd run seed`. Other bash commands in the setup README or plan (the setup check, switching ALS off for a control arm) should be run in **Git Bash**.
+If PowerShell blocks `npm` ("running scripts is disabled"), use `npm.cmd run seed`. If the check in C reports changed files, run `git status`, deal with what it lists (`git clean -fd` removes untracked files), and check again. Other bash commands in the setup README or plan (the setup check, switching ALS off for a control arm) should be run in **Git Bash**.
+
+### C. Check the reset (both of you; do not skip)
+
+Each of you runs this. It must end with `PREFLIGHT OK`. It touches nothing: it reads the remote and your clone.
+
+```bash
+node ~/Desktop/Projects/AgentLiveShare/docs/eval/record-run.mjs --preflight-only --repo-path ~/Desktop/Projects/tasklane
+```
+
+**Joe in PowerShell:**
+
+```powershell
+node $HOME\als-collab\AgentLiveShare\docs\eval\record-run.mjs --preflight-only --repo-path "$HOME\als-collab\tasklane"
+```
+
+It checks that the remote `staging` and `main` are at the baseline, that no leftover remote or local branches exist, that your clone is on `staging` at the baseline with a clean tree, and prints a fix next to anything that fails. A failure on the remote means Gokul's step A isn't finished. The recorder in §2 runs the same check and will not start if it fails.
+
+### D. Last steps
 
 **Both:** run **Developer: Reload Window** in VS Code (restarts the ALS daemon), and check that `👥` comes back. For a **control** arm, switch ALS off first using the steps in the plan §1.2 / setup README, and confirm `grep -c -- '--als-hook' .claude/settings.local.json` prints `0`.
 
 ## 2. Start the recorders (before anyone pastes a prompt)
 
-Open a **new terminal** in a folder that is **not** inside tasklane (for example your AgentLiveShare clone's `docs/eval` folder). Do not start it from Claude Code. Replace `<arm>` with `als` or `control`.
+The recorder first repeats the §1 check and **refuses to start** if the reset isn't complete: fix what it lists and start it again. Open a **new terminal** in a folder that is **not** inside tasklane (for example your AgentLiveShare clone's `docs/eval` folder). Do not start it from Claude Code. Replace `<arm>` with `als` or `control`.
 
 **Gokul:**
 

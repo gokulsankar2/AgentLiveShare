@@ -13,7 +13,8 @@
 //   - reads staging and agent-sync history from the tasklane remote (read-only fetch into private refs),
 //   - writes a run-log row and a timing verdict,
 //   - commits it all to the `eval-data` branch of the AgentLiveShare repo and pushes it.
-// With --role second it also prints GO the moment the other person's session starts, so the gap
+// It first checks that this clone and the remote are back at the baseline and refuses to start if not
+// (--preflight-only runs just that check). With --role second it also prints GO the moment the other person's session starts, so the gap
 // between the two starts is set by the run, not by a stopwatch.
 
 import { execFile } from "node:child_process";
@@ -186,6 +187,61 @@ export function computeVerdict({ arm, first, second, merges, now = new Date() })
   };
 }
 
+const REMOTE_BRANCHES_OK = new Set(["main", "staging", "agent-sync", "dev-setup"]);
+const LOCAL_BRANCHES_OK = new Set(["main", "staging", "agent-sync"]);
+
+/**
+ * Is this tasklane clone, and the shared remote, back at the baseline? Pure: `state` comes from
+ * readPreflightState(). Catches the failures that spoiled earlier attempts: a leftover local
+ * feature branch the agent then merges, `main` or `staging` left past the baseline, a dirty tree.
+ */
+export function evaluatePreflight(state) {
+  const short = (sha) => (sha ? sha.slice(0, 7) : "missing");
+  const checks = [];
+  const add = (name, ok, detail, fix) => checks.push({ name, ok, detail, fix: ok ? undefined : fix });
+  const base = state.baseline;
+  add("baseline tag found on the remote", Boolean(base), base ? `v0-baseline = ${short(base)}` : "no v0-baseline tag on origin", "Ask Gokul: the baseline tag is missing from the tasklane remote.");
+  const R = state.remote;
+  const L = state.local;
+  add("remote staging is at the baseline", Boolean(base) && R.staging === base, `origin/staging = ${short(R.staging)}`, "Gokul: reset the remote (runbook §1, step A): git push -f origin v0-baseline:refs/heads/staging");
+  add("remote main is at the baseline", Boolean(base) && R.main === base, `origin/main = ${short(R.main)}`, "Gokul: reset the remote (runbook §1, step A): git push -f origin v0-baseline:refs/heads/main");
+  const strayRemote = R.branches.filter((b) => !REMOTE_BRANCHES_OK.has(b));
+  add("no leftover remote branches", strayRemote.length === 0, strayRemote.length ? `origin has: ${strayRemote.join(", ")}` : "none", "Gokul: delete them (runbook §1, step A): git push origin --delete <branch>");
+  add("this clone is on staging", L.branch === "staging", `checked out: ${L.branch ?? "detached HEAD"}`, "git checkout staging");
+  add("local staging is at the baseline", Boolean(base) && L.staging === base, `staging = ${short(L.staging)}`, "Reset this clone (runbook §1, step B).");
+  add("local main is at the baseline", Boolean(base) && L.main === base, `main = ${short(L.main)}`, "Reset this clone (runbook §1, step B): git branch -f main origin/main");
+  const strayLocal = L.branches.filter((b) => !LOCAL_BRANCHES_OK.has(b));
+  add("no leftover local branches", strayLocal.length === 0, strayLocal.length ? `this clone has: ${strayLocal.join(", ")}` : "none", "Delete them (runbook §1, step B): git branch -D <branch>");
+  add("working tree is clean", L.dirty.length === 0, L.dirty.length ? `${L.dirty.length} changed file(s), e.g. ${L.dirty[0]}` : "clean", "Reset this clone (runbook §1, step B).");
+  return { ok: checks.every((c) => c.ok), checks };
+}
+
+/** Read-only: asks the remote and the local clone. `fetch` is only of tags and branch tips into the clone's normal refs. */
+export async function readPreflightState(repoPath) {
+  const out = (args) => git(repoPath, args).catch(() => "");
+  const remoteText = await git(repoPath, ["ls-remote", "--heads", "--tags", "origin"]).catch(() => "");
+  const refs = new Map();
+  for (const line of remoteText.split("\n").filter(Boolean)) {
+    const [sha, ref] = line.split("\t");
+    refs.set(ref, sha);
+  }
+  const baseline = refs.get("refs/tags/v0-baseline^{}") ?? refs.get("refs/tags/v0-baseline") ?? null;
+  const remoteBranches = [...refs.keys()].filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice("refs/heads/".length));
+  const local = async (ref) => ((await out(["rev-parse", "--verify", "-q", ref])).trim() || null);
+  const branchNames = (await out(["for-each-ref", "--format=%(refname:short)", "refs/heads"])).split("\n").filter(Boolean);
+  return {
+    baseline,
+    remote: { staging: refs.get("refs/heads/staging") ?? null, main: refs.get("refs/heads/main") ?? null, branches: remoteBranches },
+    local: {
+      branch: (await out(["symbolic-ref", "--short", "-q", "HEAD"])).trim() || null,
+      staging: await local("refs/heads/staging"),
+      main: await local("refs/heads/main"),
+      branches: branchNames,
+      dirty: (await out(["status", "--porcelain"])).split("\n").filter(Boolean),
+    },
+  };
+}
+
 /** Replace the home folder (all common spellings) in a log with ~, and cap its size. */
 export function sanitizeLog(text, home = homedir(), cap = 5_000_000) {
   const variants = new Set([home, home.replaceAll("\\", "/"), home.replaceAll("/", "\\"), home.replaceAll("\\", "\\\\")]);
@@ -349,6 +405,17 @@ async function fetchTasklane(repoPath, since) {
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 
+async function preflight(repoPath, log) {
+  log("checking that this clone and the tasklane remote are back at the baseline...");
+  const result = evaluatePreflight(await readPreflightState(repoPath));
+  for (const c of result.checks) {
+    log(`  ${c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
+    if (!c.ok) log(`        fix: ${c.fix}`);
+  }
+  log(result.ok ? "PREFLIGHT OK" : "PREFLIGHT FAILED");
+  return result.ok;
+}
+
 // ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
@@ -371,9 +438,18 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       "idle-exit-minutes": { type: "string", default: "10" },
       "no-push": { type: "boolean", default: false },
       once: { type: "boolean", default: false },
+      "skip-preflight": { type: "boolean", default: false },
+      "preflight-only": { type: "boolean", default: false },
       since: { type: "string" }, // replay an old run: treat this ISO time as the recorder start
     },
   });
+  if (v["preflight-only"]) {
+    if (!v["repo-path"]) {
+      log("Usage: node record-run.mjs --preflight-only --repo-path <tasklane clone>");
+      return 2;
+    }
+    return (await preflight(resolve(v["repo-path"]), log)) ? 0 : 1;
+  }
   const need = ["arm", "person", "role", "repo-path"].filter((k) => !v[k]);
   if (need.length || !["als", "control"].includes(v.arm) || !["first", "second"].includes(v.role)) {
     log(`Missing or invalid: ${need.join(", ") || "arm (als|control) / role (first|second)"}`);
@@ -389,6 +465,11 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   const intervalMs = Math.max(5, Number(v.interval)) * 1000;
   const push = !v["no-push"];
 
+  // A replay (--since) reads an old run; everything else must start from a clean baseline.
+  if (!v["skip-preflight"] && !v.since && !(await preflight(repoPath, log))) {
+    log("Not starting: fix the items above (runbook §1), then run this again. (--skip-preflight overrides, and the run will probably be invalid.)");
+    return 1;
+  }
   await ensureDataClone(dataDir, v["data-remote"], log);
   const runDir = join(dataDir, "runs", runId);
   const myDir = join(runDir, v.role);
