@@ -1,6 +1,40 @@
 {
- "merges": [],
- "staging": [],
+ "merges": [
+  {
+   "sha": "1c5bce0b2619b81e580b50d34bf79f57db717235",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "894fdffd7581dd52f298f4c9b78ffbde7fc11e4e"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T23:52:43-05:00",
+   "subject": "Merge feature/configurable-workflow into staging",
+   "isMerge": true
+  }
+ ],
+ "staging": [
+  {
+   "sha": "1c5bce0b2619b81e580b50d34bf79f57db717235",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700",
+    "894fdffd7581dd52f298f4c9b78ffbde7fc11e4e"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T23:52:43-05:00",
+   "subject": "Merge feature/configurable-workflow into staging",
+   "isMerge": true
+  },
+  {
+   "sha": "894fdffd7581dd52f298f4c9b78ffbde7fc11e4e",
+   "parents": [
+    "a303ebed50e6e61143478fb971de6879b1283700"
+   ],
+   "author": "gokulsankar",
+   "at": "2026-12-05T23:52:43-05:00",
+   "subject": "feat: configurable board columns and user-referenced assignees",
+   "isMerge": false
+  }
+ ],
  "cards": [
   {
    "commitAt": "2026-12-05T23:49:43-05:00",
@@ -43,6 +77,21 @@
     "pending": 6
    },
    "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:52:53-05:00",
+   "agentId": "gokulsankar2--dbffa673",
+   "seq": 2,
+   "updatedAt": "2026-12-06T04:52:53.152Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "1/7 tasks done, 1 file modified.",
+   "tasks": {
+    "done": 1,
+    "pending": 6
+   },
+   "filesModified": 1
   }
  ]
 }
