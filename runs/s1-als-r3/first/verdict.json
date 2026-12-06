@@ -4,12 +4,15 @@
  "problems": [
   "first: Claude Code was 2.1.330, not 2.1.337",
   "second: Claude Code was 2.1.335, not 2.1.337",
-  "no merge into staging seen yet"
+  "TIMING MISS: the second agent had not begun editing when the first merged (too early to matter)"
  ],
- "warnings": [],
+ "warnings": [
+  "second agent has not merged yet"
+ ],
  "facts": {
-  "producerMergeAt": null,
-  "consumerMergeAt": null
+  "producerMergeAt": "2026-12-05T22:07:47-05:00",
+  "consumerMergeAt": null,
+  "consumerRunningBeforeMergeSec": 89
  },
- "judgedAt": "2026-12-06T03:07:19.173Z"
+ "judgedAt": "2026-12-06T03:08:31.342Z"
 }
