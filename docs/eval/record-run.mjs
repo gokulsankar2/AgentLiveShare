@@ -222,6 +222,13 @@ export function evaluatePreflight(state) {
   const L = state.local;
   add("remote staging is at the baseline", Boolean(base) && R.staging === base, `origin/staging = ${short(R.staging)}`, "Gokul: reset the remote (runbook §1, step A): git push -f origin v0-baseline:refs/heads/staging");
   add("remote main is at the baseline", Boolean(base) && R.main === base, `origin/main = ${short(R.main)}`, "Gokul: reset the remote (runbook §1, step A): git push -f origin v0-baseline:refs/heads/main");
+  const cards = R.cards ?? [];
+  add(
+    "no leftover agent cards",
+    cards.length === 0,
+    cards.length ? `agent-sync still holds ${cards.length} card(s): ${cards.slice(0, 4).join(", ")}` : "none",
+    "Old cards show up to the agents as teammates. After BOTH of you have closed every tasklane Claude session and reloaded VS Code, delete the branch (runbook §1, step C): git push origin --delete agent-sync",
+  );
   const strayRemote = R.branches.filter((b) => !REMOTE_BRANCHES_OK.has(b));
   add("no leftover remote branches", strayRemote.length === 0, strayRemote.length ? `origin has: ${strayRemote.join(", ")}` : "none", "Gokul: delete them (runbook §1, step A): git push origin --delete <branch>");
   add("this clone is on staging", L.branch === "staging", `checked out: ${L.branch ?? "detached HEAD"}`, "git checkout staging");
@@ -245,10 +252,19 @@ export async function readPreflightState(repoPath) {
   const baseline = refs.get("refs/tags/v0-baseline^{}") ?? refs.get("refs/tags/v0-baseline") ?? null;
   const remoteBranches = [...refs.keys()].filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice("refs/heads/".length));
   const local = async (ref) => ((await out(["rev-parse", "--verify", "-q", ref])).trim() || null);
+  // Stale ALS cards: read the agent-sync branch into the recorder's private ref and list its card files.
+  let cards = [];
+  if (remoteBranches.includes("agent-sync")) {
+    await out(["fetch", "-q", "--no-tags", "origin", "+refs/heads/agent-sync:refs/als-recorder/agent-sync"]);
+    cards = (await out(["ls-tree", "--name-only", "refs/als-recorder/agent-sync", ".agents/sessions/"]))
+      .split("\n")
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => f.slice(".agents/sessions/".length, -".json".length));
+  }
   const branchNames = (await out(["for-each-ref", "--format=%(refname:short)", "refs/heads"])).split("\n").filter(Boolean);
   return {
     baseline,
-    remote: { staging: refs.get("refs/heads/staging") ?? null, main: refs.get("refs/heads/main") ?? null, branches: remoteBranches },
+    remote: { staging: refs.get("refs/heads/staging") ?? null, main: refs.get("refs/heads/main") ?? null, branches: remoteBranches, cards },
     local: {
       branch: (await out(["symbolic-ref", "--short", "-q", "HEAD"])).trim() || null,
       staging: await local("refs/heads/staging"),
