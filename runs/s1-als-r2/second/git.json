@@ -284,6 +284,18 @@
    "summary": "",
    "tasks": {},
    "filesModified": 3
+  },
+  {
+   "commitAt": "2026-12-05T21:04:21-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 6,
+   "updatedAt": "2026-12-06T02:04:21.295Z",
+   "status": "waiting_on_user",
+   "branch": "staging",
+   "head": "d0ef574",
+   "summary": "",
+   "tasks": {},
+   "filesModified": 3
   }
  ]
 }
