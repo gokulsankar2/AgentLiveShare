@@ -7,6 +7,7 @@
   "TIMING MISS: the second agent had not begun editing when the first merged (too early to matter)"
  ],
  "warnings": [
+  "first: 1 more human prompt(s) than scripted (log them as unscripted)",
   "second agent has not merged yet"
  ],
  "facts": {
@@ -14,5 +15,5 @@
   "consumerMergeAt": null,
   "consumerRunningBeforeMergeSec": 89
  },
- "judgedAt": "2026-12-06T03:09:29.389Z"
+ "judgedAt": "2026-12-06T03:09:43.577Z"
 }
