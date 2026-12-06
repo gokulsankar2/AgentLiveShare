@@ -14,7 +14,8 @@
 //   - writes a run-log row and a timing verdict,
 //   - commits it all to the `eval-data` branch of the AgentLiveShare repo and pushes it.
 // It first checks that this clone and the remote are back at the baseline and refuses to start if not
-// (--preflight-only runs just that check). With --role second it also prints GO the moment the other person's session starts, so the gap
+// (--preflight-only runs just that check). The first person's recorder also grades the finished
+// staging (grade-run.mjs; --no-grade skips it). With --role second it also prints GO the moment the other person's session starts, so the gap
 // between the two starts is set by the run, not by a stopwatch.
 
 import { execFile } from "node:child_process";
@@ -27,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
 import { defaultProjectsDirs, main as exportMain } from "./export-usage.mjs";
+import { gradeRun } from "./grade-run.mjs";
 
 const run = promisify(execFile);
 
@@ -38,6 +40,8 @@ export const TEST_MODEL = "claude-sonnet-5-5";
 /** Both people must run this Claude Code build and this effort level (runbook §0). */
 export const TEST_EFFORT = "medium";
 const MIN_GAP_MS = 60_000;
+/** The second person must have been quiet this long before the finished staging is graded. */
+const GRADE_QUIET_MS = 90_000;
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit-tested in record-run.test.mjs)
@@ -256,6 +260,12 @@ export async function readPreflightState(repoPath) {
 }
 
 /** Replace the home folder (all common spellings) in a log with ~, and cap its size. */
+/** Grade once: the run is complete, both merges are on staging, and the second person has been quiet a while. */
+export function shouldGrade({ enabled, tried, verdict, merges, second, now = Date.now() }) {
+  if (!enabled || tried || !verdict.complete || merges.length < 2 || !second?.sessionEnd) return false;
+  return now - Date.parse(second.sessionEnd) > GRADE_QUIET_MS;
+}
+
 export function sanitizeLog(text, home = homedir(), cap = 5_000_000) {
   const variants = new Set([home, home.replaceAll("\\", "/"), home.replaceAll("/", "\\"), home.replaceAll("\\", "\\\\")]);
   let out = text;
@@ -473,6 +483,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       interval: { type: "string", default: "10" },
       "idle-exit-minutes": { type: "string", default: "10" },
       "no-push": { type: "boolean", default: false },
+      "no-grade": { type: "boolean", default: false },
       once: { type: "boolean", default: false },
       "skip-preflight": { type: "boolean", default: false },
       "preflight-only": { type: "boolean", default: false },
@@ -523,6 +534,11 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   let lastEnd = "";
   let announcedEdit = false;
   let announcedStart = false;
+  // Only the first person grades (it has Node and npm set up for the clone; the staging result is the same
+  // for both), and never on a replay: a replay's staging may have been reset since.
+  const gradeEnabled = v.role === "first" && !v["no-grade"] && !v.since;
+  let gradeTried = false;
+  let grade = null;
   const tmp = join(tmpdir(), `als-recorder-usage-${process.pid}.json`);
 
   const tick = async () => {
@@ -569,6 +585,22 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       log(`\x07\n==================================================\n  GO: paste your prompt now (the other agent just started).\n==================================================`);
     }
 
+    // 4b. Grade the finished staging once, after the second person has been quiet for a while.
+    if (shouldGrade({ enabled: gradeEnabled, tried: gradeTried, verdict, merges, second: theirs })) {
+      gradeTried = true;
+      log("both agents are done: grading the final staging against the acceptance checklist (about a minute)...");
+      try {
+        grade = await gradeRun({ repoPath, ref: "refs/als-recorder/staging", log });
+        log(`grade: ${grade.passed}/${grade.total} checks passed`);
+        for (const c of grade.checks.filter((x) => x.ok === false)) log(`  FAIL  ${c.name}: ${String(c.detail).slice(0, 160)}`);
+        log(`  still manual: ${grade.notAutomated[0]}`);
+      } catch (err) {
+        grade = { error: err instanceof Error ? err.message : String(err), gradedAt: new Date().toISOString() };
+        log(`grading failed: ${grade.error}`);
+      }
+      lastPush = 0; // push the grade now
+    }
+
     // 5. Write and publish.
     const files = {
       "summary.json": JSON.stringify({ ...summary, goSignalAt: wentAt?.toISOString() ?? null, updatedAt: new Date().toISOString() }, null, 1),
@@ -577,6 +609,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       "run-log-row.txt": `${runLogRow({ scenario: v.scenario, arm: v.arm, person: v.person, summary, unscripted })}\n`,
       "als-output.txt": alsText,
       "verdict.json": JSON.stringify(verdict, null, 1),
+      ...(grade ? { "grade.json": JSON.stringify(grade, null, 1) } : {}),
     };
     const stable = hash(Object.entries(files).filter(([k]) => k !== "summary.json").map(([, c]) => c).join("\u0000") + (summary.firstEditAt ?? "") + (wentAt ?? ""));
     const due = Date.now() - lastPush > 60_000;
@@ -611,7 +644,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       log(`snapshot failed (will retry): ${err instanceof Error ? err.message : String(err)}`);
     }
     if (v.once) return 0;
-    const finished = result?.verdict.complete && Date.now() - lastEventSeen > idleMs;
+    const finished = result?.verdict.complete && Date.now() - lastEventSeen > idleMs && (!gradeEnabled || gradeTried);
     if (stop || finished) {
       lastHash = "";
       lastPush = 0;
