@@ -2,7 +2,7 @@
 
 The prompts are **unchanged** from attempt 1 and are copied into the **Prompts** section below. Nothing about measurement goes into any prompt, because an agent that knows it's being measured behaves differently. All measuring is done by `record-run.mjs`, which runs in a separate terminal and pushes what it sees to the `eval-data` branch of the AgentLiveShare repo.
 
-**Roles:** Gokul is `first` (changes the data model). Joe is `second` (builds Reports). Use `--attempt r2` for the first retry, `r3` for the next, and so on. Both people must pass the same `--arm` and `--attempt`.
+**Roles:** Gokul is `first` (changes the data model, login `gokulsankar2`). Joe is `second` (builds Reports, login **`vsankarv`**: the name recorded in r2 to r4). Use a new `--attempt` label every run, and the same `--arm` and `--attempt` for both people. Keep each person's `--person` the same in every run: the cross-arm Claude Code version check pairs runs by that name, so a different spelling silently skips it.
 
 **What changed from attempt 1, and why:** attempt 1 used a fixed 3-minute stagger. Gokul's agent took ~4 minutes, Joe's ~8, so the merge landed while Joe's agent was still reading the code. Now Joe starts the moment Gokul's session starts (the recorder prints GO), and the recorder judges whether the merge landed mid-task. See §9 of the plan.
 
@@ -20,10 +20,10 @@ Anything left over from the last run leaks into the next one. Attempt r3 was spo
 
 ### A. The remote (Gokul only, in the tasklane clone)
 
-1. Archive the run that just finished, named after it, so it can still be graded. Set `ARCHIVE` to its name: `s1-als-r1`, `s1-als-r2`, `s1-als-r3`, or `s1-control-r4` for a control run. Archive a spoiled run too; it is evidence.
+1. Archive the run that just finished, named after it, so it can still be graded. Set `ARCHIVE` to its name: `s1-als-r5`, `s1-als-r6`, then `s1-control-r7` and so on, matching the `--attempt` you used. Archive a spoiled run too; it is evidence.
 
 ```bash
-ARCHIVE=s1-als-r3 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
+ARCHIVE=s1-als-r5 && git fetch --prune origin && for b in staging $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin "refs/remotes/origin/${b}:refs/archive/${ARCHIVE}/${b}"; done
 ```
 
 2. Check that it saved. You must see a line ending `refs/archive/<name>/staging` before you continue:
@@ -42,14 +42,10 @@ git push -f origin v0-baseline:refs/heads/staging
 git push -f origin v0-baseline:refs/heads/main
 ```
 
-4. Delete any remote feature branches (prints nothing if there are none), then clear the old agent cards so finished agents don't show up as teammates (an error saying the ref doesn't exist is fine):
+4. Delete any remote feature branches (prints nothing if there are none). The old agent cards come out later, in step C, in a specific order:
 
 ```bash
 for b in $(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/feature/*'); do git push -q origin --delete "$b"; done
-```
-
-```bash
-git push origin --delete agent-sync
 ```
 
 5. Tell Joe step A is done. Joe must not start B until then.
@@ -96,9 +92,27 @@ npm run seed
 
 If PowerShell blocks `npm` ("running scripts is disabled"), use `npm.cmd run seed`. If the check in C reports changed files, run `git status`, deal with what it lists (`git clean -fd` removes untracked files), and check again. Other bash commands in the setup README or plan (the setup check, switching ALS off for a control arm) should be run in **Git Bash**.
 
-### C. Check the reset (both of you; do not skip)
+### C. Close sessions, reload VS Code, then clear the old cards (in this order)
 
-Each of you runs this. It must end with `PREFLIGHT OK`. It touches nothing: it reads the remote and your clone.
+The ALS cards on `agent-sync` are written by the VS Code extension, and a window that is still running re-creates the branch with old cards even after you delete it (this happened after r4: two idle r4 cards were back at 23:29). Old cards show up to the agents as teammates, so Joe's agent could read Gokul's task before Gokul starts. So the order matters:
+
+1. **Both:** close every Claude session in the tasklane folder.
+2. **Both:** run **Developer: Reload Window** in VS Code (restarts the ALS daemon) and check that `👥` comes back. For a **control** arm, switch ALS off first using the steps in the plan §1.2 / setup README, and confirm `grep -c -- '--als-hook' .claude/settings.local.json` prints `0`.
+3. **Gokul:** only after both have reloaded, delete the branch (an error saying the ref doesn't exist is fine):
+
+```bash
+git push origin --delete agent-sync
+```
+
+4. Wait a minute, then check that it didn't come back. You want no output, or only cards from sessions you haven't started yet (there are none):
+
+```bash
+git ls-remote origin refs/heads/agent-sync
+```
+
+### D. Check the reset (both of you; do not skip)
+
+Each of you runs this **after C**. It must end with `PREFLIGHT OK`. It touches nothing: it reads the remote and your clone.
 
 ```bash
 node ~/Desktop/Projects/AgentLiveShare/docs/eval/record-run.mjs --preflight-only --repo-path ~/Desktop/Projects/tasklane
@@ -110,26 +124,22 @@ node ~/Desktop/Projects/AgentLiveShare/docs/eval/record-run.mjs --preflight-only
 node $HOME\als-collab\AgentLiveShare\docs\eval\record-run.mjs --preflight-only --repo-path "$HOME\als-collab\tasklane"
 ```
 
-It checks that the remote `staging` and `main` are at the baseline, that no leftover remote or local branches exist, that your clone is on `staging` at the baseline with a clean tree, and prints a fix next to anything that fails. A failure on the remote means Gokul's step A isn't finished. The recorder in §2 runs the same check and will not start if it fails.
-
-### D. Last steps
-
-**Both:** run **Developer: Reload Window** in VS Code (restarts the ALS daemon), and check that `👥` comes back. For a **control** arm, switch ALS off first using the steps in the plan §1.2 / setup README, and confirm `grep -c -- '--als-hook' .claude/settings.local.json` prints `0`.
+It checks that the remote `staging` and `main` are at the baseline, that no leftover agent cards or remote or local branches exist, that your clone is on `staging` at the baseline with a clean tree, and prints a fix next to anything that fails. A failure on the remote means Gokul's step A or C isn't finished. The recorder in §2 runs the same check and will not start if it fails.
 
 ## 2. Start the recorders (before anyone pastes a prompt)
 
-The recorder first repeats the §1 check and **refuses to start** if the reset isn't complete: fix what it lists and start it again. Open a **new terminal** in a folder that is **not** inside tasklane (for example your AgentLiveShare clone's `docs/eval` folder). Do not start it from Claude Code. Replace `<arm>` with `als` or `control`.
+The recorder first repeats the §1 check and **refuses to start** if the reset isn't complete: fix what it lists and start it again. Open a **new terminal** in a folder that is **not** inside tasklane (for example your AgentLiveShare clone's `docs/eval` folder). Do not start it from Claude Code. Replace `<arm>` with `als` or `control`, and `r5` with the run's attempt label: **a new one every run** (r5, r6 for ALS, then r7, r8 for control). Reusing a label mixes two runs' data.
 
 **Gokul:**
 
 ```bash
-node record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person gokulsankar2 --role first --repo-path ~/Desktop/Projects/tasklane
+node record-run.mjs --scenario 1 --arm <arm> --attempt r5 --person gokulsankar2 --role first --repo-path ~/Desktop/Projects/tasklane
 ```
 
 **Joe** in Git Bash (use the real clone path):
 
 ```bash
-node record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person JoeMoSher --role second --repo-path ~/als-collab/tasklane
+node record-run.mjs --scenario 1 --arm <arm> --attempt r5 --person vsankarv --role second --repo-path ~/als-collab/tasklane
 ```
 
 **Joe in PowerShell**, from the AgentLiveShare clone. Use `$HOME`, not `~`: PowerShell doesn't expand `~` in an argument passed to `node`.
@@ -139,12 +149,12 @@ cd $HOME\als-collab\AgentLiveShare
 ```
 
 ```powershell
-node docs\eval\record-run.mjs --scenario 1 --arm <arm> --attempt r2 --person JoeMoSher --role second --repo-path "$HOME\als-collab\tasklane"
+node docs\eval\record-run.mjs --scenario 1 --arm <arm> --attempt r5 --person vsankarv --role second --repo-path "$HOME\als-collab\tasklane"
 ```
 
 Replace `<arm>` before running: PowerShell rejects a literal `<`.
 
-Each prints `recording s1-<arm>-r2 …`. Joe's also prints `waiting for the first person to start`. **Leave both windows open and don't touch them.**
+Each prints `recording s1-<arm>-r5 …`. Joe's also prints `waiting for the first person to start`. **Leave both windows open and don't touch them.**
 
 ## Prompts
 
@@ -229,7 +239,7 @@ Two misses in a row means the timing needs a design change, not another attempt:
 
 ## 5. What was recorded without any work from you
 
-Under `runs/s1-<arm>-r2/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `grade.json` (Gokul's only: the acceptance grade), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). `summary.json` and `usage.json` also carry the Claude Code version and effort level each person used, and `run-log-row.txt` shows them. You no longer write a run-log line or save the ALS Output file by hand.
+Under `runs/s1-<arm>-<attempt>/` on the `eval-data` branch: per person, `summary.json` (start and end, first edit, human prompts, tokens, ALS injections), `usage.json` (per-event numbers), `als-output.txt` (VS Code's ALS log, home folder replaced by `~`), `git.json` (staging merges and every `agent-sync` card version since the start), `grade.json` (Gokul's only: the acceptance grade), `run-log-row.txt` (the run-log line, including the count of unscripted prompts) and `verdict.json`. No prompt text, assistant text, tool inputs, file paths or code are written (the exporter allowlists fields; the log sanitizer only removes your home folder). `summary.json` and `usage.json` also carry the Claude Code version and effort level each person used, and `run-log-row.txt` shows them. You no longer write a run-log line or save the ALS Output file by hand.
 
 ## 6. Grading (automatic) and what is still manual
 
@@ -257,7 +267,7 @@ als-lab is not needed while the runs happen. The recorder pushes to GitHub by it
 
 1. Pull and rebuild: `git -C ~/Desktop/Projects/als-lab pull && npm install && npm run build`.
 2. Start it: `npm run start` (or the launch agent). Don't run `npm run dev` at the same time; both use port 4780.
-3. Open http://127.0.0.1:4780 → **Settings**: the two GitHub logins must be `gokulsankar2` and `JoeMoSher`, and the test repo path must be your tasklane clone.
+3. Open http://127.0.0.1:4780 → **Settings**: the two GitHub logins must be `gokulsankar2` and `vsankarv`, and the test repo path must be your tasklane clone.
 4. **Runs**: each person's copy of an attempt appears as a draft run, and the Auto panel lists the attempt's verdict. Check the verdict, and the Claude Code version and effort in the run log row, before you count it.
 
 als-lab's importer accepts the new version and effort fields and older exports without them, so a run recorded before this change still imports.

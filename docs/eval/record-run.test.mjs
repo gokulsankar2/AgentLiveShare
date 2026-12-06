@@ -175,7 +175,7 @@ test("vscodeLogRoots resolves per platform", () => {
 const BASE = "a303ebe0000000000000000000000000000000aa";
 const cleanState = () => ({
   baseline: BASE,
-  remote: { staging: BASE, main: BASE, branches: ["main", "staging", "agent-sync", "dev-setup"] },
+  remote: { staging: BASE, main: BASE, branches: ["main", "staging", "agent-sync", "dev-setup"], cards: [] },
   local: { branch: "staging", staging: BASE, main: BASE, branches: ["main", "staging", "agent-sync"], dirty: [] },
 });
 
@@ -221,4 +221,19 @@ test("shouldGrade waits for completion, two merges and a quiet second person, an
   assert.equal(shouldGrade({ ...base, now: at(120), verdict: { complete: false } }), false);
   assert.equal(shouldGrade({ ...base, now: at(120), merges: [merge("a")] }), false);
   assert.equal(shouldGrade({ ...base, now: at(120), second: undefined }), false);
+});
+
+test("preflight: leftover agent cards fail it, and name the cards", () => {
+  const s = cleanState();
+  s.remote.cards = ["gokulsankar2--e468009d", "vsankarv--a445fde1"];
+  const r = evaluatePreflight(s);
+  assert.equal(r.ok, false);
+  const c = r.checks.find((x) => x.name === "no leftover agent cards");
+  assert.equal(c.ok, false);
+  assert.match(c.detail, /2 card\(s\).*gokulsankar2--e468009d/);
+  assert.match(c.fix, /delete the branch/);
+  // No agent-sync branch at all is fine, and so is a state from an older reader with no cards field.
+  const none = cleanState();
+  none.remote.cards = undefined;
+  assert.equal(evaluatePreflight(none).ok, true);
 });
