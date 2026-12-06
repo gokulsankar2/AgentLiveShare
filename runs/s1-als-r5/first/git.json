@@ -161,6 +161,66 @@
     "pending": 6
    },
    "filesModified": 1
+  },
+  {
+   "commitAt": "2026-12-05T23:58:06-05:00",
+   "agentId": "gokulsankar2--dbffa673",
+   "seq": 4,
+   "updatedAt": "2026-12-06T04:58:05.505Z",
+   "status": "idle",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "1/7 tasks done, 1 file modified.",
+   "tasks": {
+    "done": 1,
+    "pending": 6
+   },
+   "filesModified": 1
+  },
+  {
+   "commitAt": "2026-12-05T23:58:46-05:00",
+   "agentId": "vsankarv--d5769430",
+   "seq": 1,
+   "updatedAt": "2026-12-06T04:58:46.133Z",
+   "status": "waiting_on_user",
+   "branch": "staging",
+   "head": "3e00813",
+   "summary": "1/8 tasks done.",
+   "tasks": {
+    "done": 1,
+    "pending": 7
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T23:59:08-05:00",
+   "agentId": "vsankarv--d5769430",
+   "seq": 2,
+   "updatedAt": "2026-12-06T04:59:08.254Z",
+   "status": "active",
+   "branch": "staging",
+   "head": "3e00813",
+   "summary": "0/4 tasks done.",
+   "tasks": {
+    "in_progress": 1,
+    "pending": 3
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-06T00:00:01-05:00",
+   "agentId": "vsankarv--d5769430",
+   "seq": 3,
+   "updatedAt": "2026-12-06T05:00:01.829Z",
+   "status": "waiting_on_user",
+   "branch": "staging",
+   "head": "3e00813",
+   "summary": "1/4 tasks done.",
+   "tasks": {
+    "done": 1,
+    "pending": 3
+   },
+   "filesModified": 0
   }
  ]
 }
