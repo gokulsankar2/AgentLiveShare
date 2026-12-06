@@ -1,0 +1,70 @@
+{
+ "merges": [],
+ "staging": [],
+ "cards": [
+  {
+   "commitAt": "2026-12-05T22:00:45-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 12,
+   "updatedAt": "2026-12-06T03:00:43.247Z",
+   "status": "idle",
+   "branch": "staging",
+   "head": "d0ef574",
+   "summary": "5/5 tasks done,…",
+   "tasks": {},
+   "filesModified": 3
+  },
+  {
+   "commitAt": "2026-12-05T22:01:27-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 13,
+   "updatedAt": "2026-12-06T03:01:27.389Z",
+   "status": "idle",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "5/5 tasks done,…",
+   "tasks": {},
+   "filesModified": 3
+  },
+  {
+   "commitAt": "2026-12-05T22:01:38-05:00",
+   "agentId": "vsankarv--17f2e3fd",
+   "seq": 14,
+   "updatedAt": "2026-12-06T03:01:38.652Z",
+   "status": "idle",
+   "branch": "staging",
+   "head": "a303ebe",
+   "summary": "5/5 tasks done,…",
+   "tasks": {},
+   "filesModified": 3
+  },
+  {
+   "commitAt": "2026-12-05T22:01:44-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 10,
+   "updatedAt": "2026-12-06T03:01:43.872Z",
+   "status": "ended",
+   "branch": "main",
+   "head": "a303ebe",
+   "summary": "3/3 tasks done.",
+   "tasks": {
+    "done": 3
+   },
+   "filesModified": 0
+  },
+  {
+   "commitAt": "2026-12-05T22:01:50-05:00",
+   "agentId": "gokulsankar2--8daedd2a",
+   "seq": 11,
+   "updatedAt": "2026-12-06T03:01:49.861Z",
+   "status": "ended",
+   "branch": "main",
+   "head": "a303ebe",
+   "summary": "3/3 tasks done.",
+   "tasks": {
+    "done": 3
+   },
+   "filesModified": 0
+  }
+ ]
+}
