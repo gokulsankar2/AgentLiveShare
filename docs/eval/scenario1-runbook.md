@@ -9,7 +9,8 @@ The prompts are **unchanged** from attempt 1 and are copied into the **Prompts**
 ## 0. One-time prep (both)
 
 - Both: `git -C <your AgentLiveShare clone> pull` (the recorder and exporter are in `docs/eval/`). Node 22.12+ and `gh auth status` signed in. The recorder pushes using `gh`'s login, so no extra setup.
-- Both: same Claude Code version (`claude --version`, expected **2.1.337**), model Sonnet 5.5, effort **medium** (set it in the session; the recorder checks both after each run), auto mode. Run `bash partner-check.sh <tasklane> <AgentLiveShare>` (Joe: the command in the setup README) and fix any `FAIL`.
+- Both: model Sonnet 5.5, effort **medium** (set it in the session; the recorder checks both after each run), auto mode. Run `bash partner-check.sh <tasklane> <AgentLiveShare>` (Joe: the command in the setup README) and fix any `FAIL`.
+- Both: **Claude Code version.** `claude --version` is **not** the version your sessions run if you use the desktop app: the app runs its own bundled copy (check the first line of the recorder's verdict, which reads the version from your transcripts). There is no required version. What matters is that **your version stays the same in the ALS run and the control run**, so don't update the Claude desktop app or the CLI between arms (turn off auto-update if it offers). You and Joe may differ; that only shows as a warning. The recorder marks a control run invalid if your version changed since your ALS run.
 - Both: clocks set automatically (the verdict compares timestamps from two machines), and the laptop **will not sleep** during the run (macOS: run `caffeinate -dimsu` in a spare terminal; Windows: Settings → Power → never sleep while plugged in). A sleeping laptop stops recording and syncing.
 - Both: VS Code open on the tasklane folder with ALS syncing (`👥` in the status bar), for ALS arms. The recorder reads VS Code's own on-disk Output log, so nothing needs saving by hand.
 
@@ -219,7 +220,9 @@ Each recorder prints a `verdict:` line. A run is complete only once Joe has sent
 | `TIMING MISS: … less than a minute after` | Joe finished almost at once after Gokul's merge. | Redo the same arm. |
 | `INVALID … ALS injection(s) in a CONTROL run` | ALS was not off. | Fix the setup (plan §1.2), reset, redo. |
 | `INVALID … model was …` | Wrong model. | Redo with Sonnet 5.5. |
-| `INVALID … Claude Code was …, not 2.1.337` | One of you is on another build. | Both update to 2.1.337, reset, redo. |
+| `INVALID … Claude Code was X here but Y in s1-…` | That person's Claude Code version changed since their other-arm run. | Get back to the version of the earlier run (or redo both arms on the new one), reset, redo. |
+| `INVALID … Claude Code changed during the run` | The app updated mid-run. | Redo the run. |
+| warning `ran different Claude Code versions` | You and Joe differ. | Nothing, as long as each of you stays the same across arms. |
 | `INVALID … effort was …, not medium` | Effort is not medium. | Set medium in the session, reset, redo. |
 
 Two misses in a row means the timing needs a design change, not another attempt: tell me.

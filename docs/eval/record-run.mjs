@@ -36,7 +36,6 @@ export const DEFAULT_DATA_REMOTE = "https://github.com/gokulsankar2/AgentLiveSha
 export const EXPECTED_PROMPTS = { first: 1, second: 2 };
 export const TEST_MODEL = "claude-sonnet-5-5";
 /** Both people must run this Claude Code build and this effort level (runbook §0). */
-export const TEST_CLAUDE_VERSION = "2.1.337";
 export const TEST_EFFORT = "medium";
 const MIN_GAP_MS = 60_000;
 
@@ -113,21 +112,35 @@ export function parseStagingLog(text) {
  * Judge one scenario-1 attempt from both people's summaries and the staging merges.
  * `first` produced the change, `second` consumes it.
  */
-export function computeVerdict({ arm, first, second, merges, now = new Date() }) {
+export function computeVerdict({ arm, first, second, merges, people = {}, priorRuns = [], now = new Date() }) {
   const problems = [];
   const warnings = [];
   const facts = {};
   const t = (iso) => (iso ? Date.parse(iso) : Number.NaN);
 
+  const [fv, sv] = [first?.claudeVersions ?? [], second?.claudeVersions ?? []];
+  if (fv.length === 1 && sv.length === 1 && fv[0] !== sv[0]) {
+    warnings.push(`first and second ran different Claude Code versions (${fv[0]} vs ${sv[0]}); fine if each stays the same in the other arm`);
+  }
   for (const [role, s] of [["first", first], ["second", second]]) {
     if (!s) continue;
     if (s.models.some((m) => m !== TEST_MODEL)) {
       problems.push(`${role}: model was ${s.models.join(", ") || "unknown"}, not ${TEST_MODEL}`);
     }
-    // Compare the set exactly: an empty set means nothing was recorded, which is also a miss.
+    // The version that counts is the one the transcript records, not `claude --version`: the desktop
+    // app runs its own bundled copy. There is no fixed target; what must hold is that it did not
+    // change during the run and is the same as in this person's run in the other arm (below).
     const versions = s.claudeVersions ?? [];
-    if (versions.length !== 1 || versions[0] !== TEST_CLAUDE_VERSION) {
-      problems.push(`${role}: Claude Code was ${versions.join(", ") || "unknown"}, not ${TEST_CLAUDE_VERSION}`);
+    if (versions.length === 0) problems.push(`${role}: Claude Code version unknown (nothing recorded)`);
+    else if (versions.length > 1) problems.push(`${role}: Claude Code changed during the run (${versions.join(", ")})`);
+    else {
+      const person = people[role];
+      const earlier = priorRuns
+        .filter((p) => p.role === role && p.arm !== arm && p.person === person && p.claudeVersions?.length === 1)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+      if (person && earlier && earlier.claudeVersions[0] !== versions[0]) {
+        problems.push(`${role}: Claude Code was ${versions[0]} here but ${earlier.claudeVersions[0]} in ${earlier.runId} (${earlier.arm} arm); keep each person's version the same across arms`);
+      }
     }
     const efforts = s.efforts ?? [];
     if (efforts.length !== 1 || efforts[0] !== TEST_EFFORT) {
@@ -352,6 +365,29 @@ async function pullData(dir) {
   await git(dir, ["pull", "-q", "--rebase", "origin", DATA_BRANCH], { auth: true }).catch(() => {});
 }
 
+/** Every other attempt's per-person summary in the data clone, for the cross-arm version check. */
+export async function readPriorRuns(dataDir, currentRunId, scenario) {
+  const out = [];
+  let ids = [];
+  try {
+    ids = await readdir(join(dataDir, "runs"));
+  } catch {
+    return out;
+  }
+  for (const runId of ids) {
+    const m = /^s(\d+)-(als|control)-/.exec(runId);
+    if (!m || m[1] !== String(scenario) || runId === currentRunId) continue;
+    for (const role of ["first", "second"]) {
+      const who = await readJson(join(dataDir, "runs", runId, role, "who.json"));
+      const sum = await readJson(join(dataDir, "runs", runId, role, "summary.json"));
+      if (who?.person && Array.isArray(sum?.claudeVersions)) {
+        out.push({ runId, arm: m[2], role, person: who.person, claudeVersions: sum.claudeVersions, updatedAt: sum.updatedAt ?? "" });
+      }
+    }
+  }
+  return out;
+}
+
 async function readJson(path) {
   try {
     return JSON.parse(await readFile(path, "utf8"));
@@ -521,7 +557,10 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
     const theirs = await readJson(join(runDir, other, "summary.json"));
     const first = v.role === "first" ? mine : theirs;
     const second = v.role === "second" ? mine : theirs;
-    const verdict = computeVerdict({ arm: v.arm, first, second, merges });
+    const theirWho = await readJson(join(runDir, other, "who.json"));
+    const people = { [v.role]: v.person, [other]: theirWho?.person };
+    const priorRuns = await readPriorRuns(dataDir, runId, v.scenario);
+    const verdict = computeVerdict({ arm: v.arm, first, second, merges, people, priorRuns });
     const unscripted = Math.max(0, mine.humanPrompts - EXPECTED_PROMPTS[v.role]);
 
     // 4. GO signal for the second person.
