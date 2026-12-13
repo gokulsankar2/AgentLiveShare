@@ -58,8 +58,8 @@ anything else; 2 means a usage error or a refusal.
    and both ALS state dirs are wiped. The recorder's own preflight must pass for both clones.
 3. **ALS, headless.** It starts one `als daemon` per developer (`packages/cli`), each with its own login
    (`als-sim-first` / `als-sim-second`) and state dir. Each session also gets the ALS hooks (the same events and
-   matchers `als hooks install` writes, pointed at that developer's state dir) and the `als` MCP server, passed
-   with `--settings` and `--mcp-config --strict-mcp-config`. Nothing is written into the clones. Tier-2 is off, as
+   matchers `als hooks install` writes, pointed at that developer's state dir), the `als` MCP server and the stub
+   task-list server (`ccd_turn`, see below), passed with `--settings` and `--mcp-config --strict-mcp-config`. Nothing is written into the clones. Tier-2 is off, as
    it was in every recorded human run.
 4. **Sessions.** The second developer starts first. The first developer starts on GO: once the second agent has
    visibly begun working (a file edit in its transcript or changed files in its clone), or after 2 minutes. Once
@@ -132,6 +132,22 @@ always writes them (`~/.claude/projects/`): treat them as private, and anonymize
   `packages/core` at a 1 s tick. [ARCHITECTURE.md](../../ARCHITECTURE.md) §1.1 says "The extension is the only
   process that syncs". The CLI daemon (Week 2) predates this runner, and the spec doesn't describe it as a
   supported sync process. Flagged, not changed.
+- **A stub task-list tool stands in for the desktop app's.** ALS fills a card's `tasks` from a todo tool
+  (ARCHITECTURE.md §2.2). The human runs got them from the desktop app's `mcp__ccd_turn__update_plan` (26
+  calls across r2 to r5, 5 to 8 tasks per card). Headless `claude -p` 2.1.337 has no todo tool at all (no
+  `TodoWrite`, no `TaskCreate`), so in the first live run (`auto-20261213-043851`) every card had 0 tasks.
+  `src/plan-tool-server.ts` is now registered as the `ccd_turn` MCP server with `update_plan` and `wrap_up`. It
+  only acknowledges calls, but the transcript records them under the names ALS maps. Its tool descriptions and
+  server instructions are our own wording, asking for the same behaviour as the desktop app (plan first, advance
+  per step, recap at the end). A Sonnet 5.5 smoke session used all three, and `als distill` turned the transcript
+  into a card with its tasks. How often the simulated agents keep the plan in a full scenario run, compared with
+  the humans, is not measured yet.
+- **Files are missing from the cards in both kinds of run.** The agents write almost everything through Bash
+  (heredocs, `python3` scripts, `sed -i`): 12 to 56 Bash calls per human session against 0 to 8 Edit/Write
+  calls, and 0 Edit/Write in the simulated run. ALS takes `files.modified` only from Edit, Write, MultiEdit
+  and NotebookEdit (§2.2), and the PreToolUse `check` hook only matches those tools. So cards list few or no
+  files (human cards 0 to 7, simulated 0), and the conflict check rarely fires. This is the same in both runs, so
+  comparisons aren't skewed by it, but it is an ALS gap.
 - **No scripted answers.** `AskUserQuestion` is disabled, so where a human would have typed "Use your best
   judgment", the agent decides alone. Joe's two specific scripted answers (status grouping, assignee display)
   can't be given.

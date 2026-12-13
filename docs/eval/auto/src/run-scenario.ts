@@ -120,7 +120,10 @@ export async function runScenario(argv: string[]): Promise<number> {
       );
     }
     const existing = ROLES.map(cloneDir).filter((c) => existsSync(join(c, ".git")));
-    if (existing.length) await preflightBoth(existing, log);
+    if (existing.length && !(await preflightBoth(existing, log)))
+      log(
+        "(expected after a previous run: a real run resets the remote and both clones before its own preflight)",
+      );
     console.log("dry run: nothing was changed");
     return 0;
   }
@@ -175,6 +178,7 @@ export async function runScenario(argv: string[]): Promise<number> {
         node: process.execPath,
         alsJs: bins.alsJs,
         mcpJs: bins.mcpJs,
+        planToolJs: bins.planToolJs,
         stateDir: stateDir(r),
         clone: clones[r],
       });

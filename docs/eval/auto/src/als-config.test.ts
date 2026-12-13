@@ -94,10 +94,12 @@ describe("hooks and mcp config", () => {
       "UserPromptSubmit",
     ]);
   });
-  it("names the MCP server exactly als", () => {
-    const m = buildMcpConfig("node", "/m.js", "/s", "/c");
-    expect(Object.keys(m.mcpServers)).toEqual(["als"]);
+  it("names the MCP servers exactly als and ccd_turn", () => {
+    const m = buildMcpConfig("node", "/m.js", "/s", "/c", "/plan.ts");
+    expect(Object.keys(m.mcpServers)).toEqual(["als", "ccd_turn"]);
     expect(m.mcpServers.als.args).toEqual(["/m.js", "--state-dir", "/s", "--repo-root", "/c"]);
+    // ALS maps mcp__ccd_turn__update_plan / wrap_up to card tasks (core TODO_TOOLS).
+    expect(m.mcpServers.ccd_turn).toEqual({ type: "stdio", command: "node", args: ["/plan.ts"] });
   });
 });
 
@@ -106,7 +108,8 @@ describe("binaries", () => {
     const b = resolveBinaries("/repo/docs/eval/auto/src/als-config.ts");
     expect(b.alsJs).toBe("/repo/packages/cli/dist/index.js");
     expect(b.mcpJs).toBe("/repo/packages/mcp-server/dist/index.js");
-    expect(missingBinaries(b, () => false)).toHaveLength(2);
-    expect(missingBinaries(b, (p) => p === b.alsJs)).toEqual([b.mcpJs]);
+    expect(b.planToolJs).toBe("/repo/docs/eval/auto/src/plan-tool-server.ts");
+    expect(missingBinaries(b, () => false)).toHaveLength(3);
+    expect(missingBinaries(b, (p) => p !== b.mcpJs)).toEqual([b.mcpJs]);
   });
 });

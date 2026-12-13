@@ -9,6 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@als/core": "workspace:*"
+    "@als/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
   }
 }

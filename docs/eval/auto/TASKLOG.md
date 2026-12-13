@@ -17,4 +17,7 @@ it.
 | 7   | README, this log                                                                              | orchestrator                                                   | claude-opus-5-5                                                                  | high   | done                                                                                                                                                                                            |
 | 8   | One live scenario-1 run on tasklane-auto, with plan usage measured                            | orchestrator                                                   | claude-opus-5-5 (runner); simulated developers claude-sonnet-5-5, medium (fixed) | high   | see the final report                                                                                                                                                                            |
 
+| 9 | Investigate the Bash-only edits: tool lists, the human-run tool counts, the cards | orchestrator | claude-opus-5-5 | high | done. Bash editing matches the human runs; the real gap was no todo tool in headless `claude -p` (0 tasks on cards). |
+| 10 | Stub task-list MCP server (`ccd_turn`) + tests + wiring; Sonnet smoke session (about $0.09) | orchestrator (small, high-judgment wording) | claude-opus-5-5 (smoke session claude-sonnet-5-5, medium) | high | done; `als distill` shows tasks on the card |
+
 No task failed at its tier, so nothing was moved up a tier.

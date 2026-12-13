@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_MARKER, type HookCommands, mergeAlsHooks, shellQuote } from "@als/core";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import type { LaunchRequest } from "./orchestrate.ts";
+import { PLAN_SERVER_NAME } from "./plan-tool-server.ts";
 
 /** Same shape as core's alsHookCommands, but each simulated developer has its own state dir instead of --repo. */
 export function buildHookCommands(node: string, alsJs: string, stateDir: string): HookCommands {
@@ -20,7 +21,17 @@ export function buildHookCommands(node: string, alsJs: string, stateDir: string)
 export const buildHookSettings = (cmds: HookCommands) => mergeAlsHooks({}, cmds);
 
 /** The server must be named exactly "als": export-usage recognises ALS tools as mcp__als__*. */
-export function buildMcpConfig(node: string, mcpJs: string, stateDir: string, repoRoot: string) {
+/**
+ * The session's MCP servers: ALS, plus the stub task-list server (plan-tool-server.ts) registered as "ccd_turn" so
+ * its calls carry the tool names ALS maps to card tasks, as the desktop app's did in the human runs.
+ */
+export function buildMcpConfig(
+  node: string,
+  mcpJs: string,
+  stateDir: string,
+  repoRoot: string,
+  planToolJs: string,
+) {
   return {
     mcpServers: {
       als: {
@@ -28,6 +39,7 @@ export function buildMcpConfig(node: string, mcpJs: string, stateDir: string, re
         command: node,
         args: [mcpJs, "--state-dir", stateDir, "--repo-root", repoRoot],
       },
+      [PLAN_SERVER_NAME]: { type: "stdio", command: node, args: [planToolJs] },
     },
   };
 }
@@ -92,14 +104,15 @@ export function resolveBinaries(here: string = fileURLToPath(import.meta.url)) {
     repoRoot: root,
     alsJs: join(root, "packages", "cli", "dist", "index.js"),
     mcpJs: join(root, "packages", "mcp-server", "dist", "index.js"),
+    planToolJs: join(dirname(here), "plan-tool-server.ts"),
   };
 }
 
 export function missingBinaries(
-  b: { alsJs: string; mcpJs: string },
+  b: { alsJs: string; mcpJs: string; planToolJs: string },
   exists = existsSync,
 ): string[] {
-  return [b.alsJs, b.mcpJs].filter((p) => !exists(p));
+  return [b.alsJs, b.mcpJs, b.planToolJs].filter((p) => !exists(p));
 }
 
 export type Role = "first" | "second";
@@ -111,6 +124,7 @@ export async function writeRoleConfigs(o: {
   node: string;
   alsJs: string;
   mcpJs: string;
+  planToolJs: string;
   stateDir: string;
   clone: string;
 }): Promise<{ settingsPath: string; mcpPath: string }> {
@@ -121,7 +135,7 @@ export async function writeRoleConfigs(o: {
   await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   await writeFile(
     mcpPath,
-    `${JSON.stringify(buildMcpConfig(o.node, o.mcpJs, o.stateDir, o.clone), null, 2)}\n`,
+    `${JSON.stringify(buildMcpConfig(o.node, o.mcpJs, o.stateDir, o.clone, o.planToolJs), null, 2)}\n`,
   );
   return { settingsPath, mcpPath };
 }
