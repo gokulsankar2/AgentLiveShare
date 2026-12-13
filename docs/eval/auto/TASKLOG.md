@@ -27,4 +27,29 @@ it.
 | 14 | Third live run (`auto-20261213-053936`) and its review: pass 11/11, daemons up, 7 and 5 tasks on cards; the previous run's sessions leaked in as idle cards; plans never advanced | orchestrator | claude-opus-5-5 (devs claude-sonnet-5-5, medium) | high | done; run counted as contaminated |
 | 15 | Per-run session scoping (`--session` with IDs created up front) and the `strayCards` → `invalid` backstop | orchestrator (small) | claude-opus-5-5 | high | done; checked with a real dry-run daemon on a transcript created late, and the detector run on run 3's data |
 
+| 16 | Research: als-lab import pipeline and the recorder's eval-data layout | Explore worker | claude-haiku-5-5 | low | spot-checked (store.ts defaults, resolvePerson): accurate |
+| 17 | Control arm (`--arm control`) and publishing each run through record-run.mjs to tasklane-auto's eval-data, plus `auto.json` | worker | claude-sonnet-5-5 | medium | accepted after review of the reset/guard changes and a live control run |
+| 18 | als-lab: separate "simulated runs" source (source=sim, Human/Simulated toggle, sim counting rules) | worker | claude-sonnet-5-5 | medium | accepted; checked against the real published run on a copy of the DB |
+| 19 | Recorder fix: one fetch for staging and agent-sync failed whenever agent-sync was missing (every control run), so staging was judged stale. `rejudge.ts` | orchestrator | claude-opus-5-5 | high | done; regression test fails on the old code |
+| 20 | als-lab: simulated card history and detection latency per source | worker | claude-sonnet-5-5 | medium | accepted |
+| 21 | Grade at the consumer's merge (`gradeAtConsumerMerge`), before the follow-up | orchestrator | claude-opus-5-5 | high | done |
+| 22 | Recorder replay didn't know when the consumer began working (agents write through Bash), and the second role's own verdict ignored it. `--work-started-at`, the second role's verdict fix, and repairs of two published verdicts | orchestrator | claude-opus-5-5 | high | done; affects human runs too |
+
 No task failed at its tier, so nothing was moved up a tier.
+
+## Series status (scenario 1, simulated)
+
+Valid runs count only if the runner status is pass or low_score and the recorder verdict is ok.
+
+| Run                  | Arm     | Result                                                    |
+| -------------------- | ------- | --------------------------------------------------------- |
+| auto-20261213-060039 | control | valid, 11/11 (re-judged after the fetch fix)              |
+| auto-20261213-202801 | als     | valid, 11/11 (published verdict repaired)                 |
+| auto-20261213-203514 | control | timing miss (merge gap 51 s); 4/7 at the consumer's merge |
+| auto-20261213-204300 | control | valid, 11/11 (published verdict repaired)                 |
+| auto-20261213-205125 | als     | timing miss (31 s); 4/7 at the consumer's merge           |
+| auto-20261213-205837 | als     | timing miss (10 s); 4/7 at the consumer's merge           |
+
+Earlier runs (043851, 052750, 053936) predate publishing and the control arm and aren't counted.
+Timing misses: 3 of the last 6. The simulated producer and consumer finish close together, and the human rule
+needs the consumer's merge at least 60 s after the producer's.
