@@ -545,6 +545,9 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       "no-push": { type: "boolean", default: false },
       "no-grade": { type: "boolean", default: false },
       "grade-file": { type: "string" }, // a precomputed grade JSON, written as grade.json by the first role
+      // When the agent began working (ISO), seen live by another process. A replay can't see git status timing, and
+      // agents that write files through the shell leave no edit event, so without it a replay judges "not begun".
+      "work-started-at": { type: "string" },
       once: { type: "boolean", default: false },
       "skip-preflight": { type: "boolean", default: false },
       "preflight-only": { type: "boolean", default: false },
@@ -597,6 +600,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   let wentAt = null;
   let workStartedAt = null;
   if (v.since) workStartedAt = (await readJson(join(myDir, "summary.json")))?.workStartedAt ?? null; // a resumed run keeps its first value
+  if (v["work-started-at"] && Number.isFinite(Date.parse(v["work-started-at"]))) workStartedAt = new Date(v["work-started-at"]).toISOString();
   let lastVerdictLine = "";
   let lastEventSeen = Date.now();
   let lastEnd = "";

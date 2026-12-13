@@ -57,6 +57,18 @@ function fakes(o: { code?: (n: number) => number; remoteHead?: string; hasGit?: 
 }
 
 describe("buildRecordArgs", () => {
+  it("hands the second role the probe's work start, which a replay can't see (agents write through Bash)", () => {
+    const withStart = {
+      ...input(),
+      result: { ...result, workStartedAt: "2026-12-13T10:01:00.000Z" },
+    };
+    expect(flag(buildRecordArgs(withStart as PublishInput, "second"), "--work-started-at")).toBe(
+      "2026-12-13T10:01:00.000Z",
+    );
+    expect(buildRecordArgs(withStart as PublishInput, "first")).not.toContain("--work-started-at");
+    expect(buildRecordArgs(input(), "second")).not.toContain("--work-started-at");
+  });
+
   it("replays a finished als role with its daemon log", () => {
     const a = buildRecordArgs(input(), "second");
     expect(a).toEqual([

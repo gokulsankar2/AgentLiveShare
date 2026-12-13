@@ -149,6 +149,8 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
   });
   (result as RunResult & { gradeAtConsumerMerge?: unknown }).gradeAtConsumerMerge =
     gradeAtConsumerMerge;
+  // When the second agent began working, as the runner's probe saw it: the recorder's replay needs it (publish.ts).
+  (result as RunResult & { workStartedAt?: string | null }).workStartedAt = i.workStartedAt;
   // The recorder reads this precomputed grade (record-run.mjs --grade-file) instead of grading again.
   if (grade) await writeFile(join(runDir, "grade.json"), `${JSON.stringify(grade, null, 1)}\n`);
   await writeResult(runDir, result, log);

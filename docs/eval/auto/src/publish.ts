@@ -12,6 +12,9 @@ import type { RunResult } from "./result.ts";
 
 type Role = "first" | "second";
 
+const workStartedAt = (r: RunResult): string | null =>
+  (r as RunResult & { workStartedAt?: string | null }).workStartedAt ?? null;
+
 /** The recorder's own run id for an attempt (record-run.mjs: `s<scenario>-<arm>-<attempt>`). */
 export const recorderRunId = (arm: Arm, runId: string) => `s1-${arm}-${runId}`;
 
@@ -87,6 +90,10 @@ export function buildRecordArgs(i: PublishInput, role: Role): string[] {
     "--als-log",
     alsLog,
     ...(role === "first" ? ["--grade-file", join(i.runDir, "grade.json")] : []),
+    // Only the second role's start matters to the verdict, and only the runner's probe saw it live.
+    ...(role === "second" && workStartedAt(i.result)
+      ? ["--work-started-at", workStartedAt(i.result) as string]
+      : []),
   ];
 }
 
