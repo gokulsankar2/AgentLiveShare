@@ -1,0 +1,14 @@
+{
+  "name": "@als/eval-auto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Headless scenario-1 runner for the ALS eval loop (docs/eval/auto/README.md).",
+  "scripts": {
+    "run-scenario": "node src/run-scenario.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@als/core": "workspace:*"
+  }
+}
