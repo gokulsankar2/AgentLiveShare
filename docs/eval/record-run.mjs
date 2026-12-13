@@ -652,7 +652,10 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
     const alsText = alsPath ? sanitizeLog(await readFile(alsPath, "utf8")) : "";
 
     // 3. Verdict from both people's latest summaries.
-    const mine = summary;
+    // My own summary as the verdict should see it, including the work start (seen live, or handed in for a replay).
+    // Without it the second person's own verdict ignored workStartedAt and, being newest, overrode the first
+    // person's correct one with "had not begun working" (s1-als-auto-20261213-205837).
+    const mine = { ...summary, workStartedAt };
     const theirs = await readJson(join(runDir, other, "summary.json"));
     const first = v.role === "first" ? mine : theirs;
     const second = v.role === "second" ? mine : theirs;
