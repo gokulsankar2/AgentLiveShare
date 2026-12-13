@@ -20,4 +20,8 @@ it.
 | 9 | Investigate the Bash-only edits: tool lists, the human-run tool counts, the cards | orchestrator | claude-opus-5-5 | high | done. Bash editing matches the human runs; the real gap was no todo tool in headless `claude -p` (0 tasks on cards). |
 | 10 | Stub task-list MCP server (`ccd_turn`) + tests + wiring; Sonnet smoke session (about $0.09) | orchestrator (small, high-judgment wording) | claude-opus-5-5 (smoke session claude-sonnet-5-5, medium) | high | done; `als distill` shows tasks on the card |
 
+| 11 | Second live run (`auto-20261213-052750`) and its review: daemons killed by an agent's `pkill -f tasklane`; `update_plan` called without its schema | orchestrator | claude-opus-5-5 (devs claude-sonnet-5-5, medium) | high | done: pass and 11/11, but ALS was down from 05:30:56 and the cards had 0 tasks |
+| 12 | Daemon watchdog: restart, `restarts`/`downtime`/`gaveUp` in result.json, `invalid` on give-up | worker | claude-sonnet-5-5 | medium | accepted after review and a real-process kill test (restart in about 1.2 s) |
+| 13 | `daemon-host.ts` (no repo name in the daemon's command line); `update_plan` returns a shape-teaching error on empty calls | orchestrator | claude-opus-5-5 | high | done; checked with pgrep and a real MCP client in tests |
+
 No task failed at its tier, so nothing was moved up a tier.

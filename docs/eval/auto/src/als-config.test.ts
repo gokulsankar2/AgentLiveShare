@@ -6,10 +6,12 @@ import {
   buildHookCommands,
   buildHookSettings,
   buildMcpConfig,
+  daemonCliArgs,
   missingBinaries,
   resolveBinaries,
 } from "./als-config.ts";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
+import { decodeArgs } from "./daemon-host.ts";
 
 const o = { settingsPath: "/r/s.json", mcpPath: "/r/m.json", sessionBudgetUsd: 15 };
 const req = {
@@ -46,30 +48,38 @@ describe("buildClaudeArgs", () => {
 });
 
 describe("buildDaemonArgs", () => {
-  it("builds the daemon argv", () => {
-    expect(
-      buildDaemonArgs({
-        alsJs: "/a.js",
-        testRepo: "o/n",
-        login: "als-sim-first",
-        clone: "/c",
-        stateDir: "/s",
-        projectsDir: "/p",
-      }),
-    ).toEqual([
-      "/a.js",
+  const d = {
+    alsJs: "/a.js",
+    testRepo: "gokulsankar2/tasklane-auto",
+    login: "als-sim-first",
+    clone: "/home/x/clones/first",
+    stateDir: "/s",
+    projectsDir: "/p",
+  };
+  it("runs the CLI through daemon-host.ts with the CLI arguments encoded", () => {
+    const a = buildDaemonArgs(d);
+    expect(a).toHaveLength(3);
+    expect(a[0]).toMatch(/\/docs\/eval\/auto\/src\/daemon-host\.ts$/);
+    expect(a[1]).toBe("/a.js");
+    expect(decodeArgs(a[2] ?? "")).toEqual(daemonCliArgs(d));
+    expect(daemonCliArgs(d)).toEqual([
       "daemon",
       "--repo",
-      "o/n",
+      "gokulsankar2/tasklane-auto",
       "--login",
       "als-sim-first",
       "--repo-root",
-      "/c",
+      "/home/x/clones/first",
       "--state-dir",
       "/s",
       "--projects-dir",
       "/p",
     ]);
+  });
+  it("keeps the repo name out of the command line, so `pkill -f tasklane` misses the daemon", () => {
+    const cmdline = buildDaemonArgs(d).join(" ");
+    expect(cmdline).not.toMatch(/tasklane/i);
+    expect(cmdline).not.toContain("gokulsankar2");
   });
 });
 

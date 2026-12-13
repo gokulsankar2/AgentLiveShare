@@ -32,6 +32,17 @@ export function summarizePlanUsage(
   };
 }
 
+export interface DaemonStat {
+  restarts: number;
+  downtimeSec: number;
+  gaveUp: boolean;
+}
+export type DaemonStats = { first: DaemonStat; second: DaemonStat };
+export const noDaemonStats = (): DaemonStats => ({
+  first: { restarts: 0, downtimeSec: 0, gaveUp: false },
+  second: { restarts: 0, downtimeSec: 0, gaveUp: false },
+});
+
 export interface SessionRecord {
   role: Role;
   phase: Phase;
@@ -65,6 +76,7 @@ export interface RunResult {
   mergesOnStaging: number;
   cardVersions: number;
   planUsage: PlanUsageSummary;
+  daemons: DaemonStats;
   status: "pass" | "fail" | "low_score" | "invalid";
   statusReasons: string[];
 }
@@ -94,8 +106,24 @@ export function classify(i: {
   grade: { passed: number; total: number; error?: string } | null;
   observedModels: string[];
   observedEfforts: string[];
+  daemons?: DaemonStats;
 }): { status: RunResult["status"]; reasons: string[] } {
   if (i.failure) return { status: "fail", reasons: [i.failure.detail] };
+
+  const daemons = i.daemons ?? noDaemonStats();
+  const gaveUp = (["first", "second"] as const).filter((r) => daemons[r].gaveUp);
+  if (gaveUp.length > 0) {
+    return {
+      status: "invalid",
+      reasons: gaveUp.map((r) => `ALS daemon for ${r} stopped and could not be restarted`),
+    };
+  }
+  const daemonNotes = (["first", "second"] as const)
+    .filter((r) => daemons[r].restarts > 0)
+    .map(
+      (r) =>
+        `ALS daemon for ${r} restarted ${daemons[r].restarts} time(s), down ${daemons[r].downtimeSec}s`,
+    );
 
   const badModels = i.observedModels.filter((m) => m !== DEV_MODEL);
   const badEfforts = i.observedEfforts.filter((e) => e !== DEV_EFFORT);
@@ -107,7 +135,10 @@ export function classify(i: {
       reasons.push(`unexpected effort(s): ${badEfforts.join(", ")} (expected ${DEV_EFFORT})`);
     return { status: "invalid", reasons };
   }
-  const notes = i.observedEfforts.length === 0 ? ["effort not recorded in transcripts"] : [];
+  const notes = [
+    ...(i.observedEfforts.length === 0 ? ["effort not recorded in transcripts"] : []),
+    ...daemonNotes,
+  ];
 
   if (!i.verdict?.complete || !i.verdict.ok) {
     const problems = i.verdict?.problems ?? [];
@@ -144,6 +175,7 @@ export function buildResult(i: {
   cardVersions: number;
   observedModels: string[];
   observedEfforts: string[];
+  daemons?: DaemonStats;
 }): RunResult {
   const o = i.orchestration;
   const { status, reasons } = classify({
@@ -152,6 +184,7 @@ export function buildResult(i: {
     grade: i.grade,
     observedModels: i.observedModels,
     observedEfforts: i.observedEfforts,
+    ...(i.daemons ? { daemons: i.daemons } : {}),
   });
   return {
     schema: "als-eval-auto/1",
@@ -170,6 +203,7 @@ export function buildResult(i: {
     mergesOnStaging: i.mergesOnStaging,
     cardVersions: i.cardVersions,
     planUsage: summarizePlanUsage(o.outcomes),
+    daemons: i.daemons ?? noDaemonStats(),
     status,
     statusReasons: reasons,
   };

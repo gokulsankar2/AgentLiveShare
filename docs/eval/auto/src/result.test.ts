@@ -111,3 +111,31 @@ describe("toSessionRecord / buildResult", () => {
     });
   });
 });
+
+describe("classify with daemon watchdog stats", () => {
+  const ok = { restarts: 0, downtimeSec: 0, gaveUp: false };
+  it("gave up is invalid", () => {
+    const r = classify({
+      ...base,
+      daemons: { first: ok, second: { restarts: 5, downtimeSec: 300, gaveUp: true } },
+    });
+    expect(r.status).toBe("invalid");
+    expect(r.reasons).toEqual(["ALS daemon for second stopped and could not be restarted"]);
+  });
+  it("restarts alone only add a note", () => {
+    const r = classify({
+      ...base,
+      daemons: { first: { restarts: 2, downtimeSec: 7, gaveUp: false }, second: ok },
+    });
+    expect(r.status).toBe("pass");
+    expect(r.reasons).toEqual(["ALS daemon for first restarted 2 time(s), down 7s"]);
+  });
+  it("a failure still wins", () => {
+    const r = classify({
+      ...base,
+      failure: { kind: "turns", detail: "d" },
+      daemons: { first: { restarts: 1, downtimeSec: 1, gaveUp: true }, second: ok },
+    });
+    expect(r.status).toBe("fail");
+  });
+});

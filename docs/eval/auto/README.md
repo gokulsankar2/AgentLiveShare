@@ -59,8 +59,15 @@ anything else; 2 means a usage error or a refusal.
 3. **ALS, headless.** It starts one `als daemon` per developer (`packages/cli`), each with its own login
    (`als-sim-first` / `als-sim-second`) and state dir. Each session also gets the ALS hooks (the same events and
    matchers `als hooks install` writes, pointed at that developer's state dir), the `als` MCP server and the stub
-   task-list server (`ccd_turn`, see below), passed with `--settings` and `--mcp-config --strict-mcp-config`. Nothing is written into the clones. Tier-2 is off, as
-   it was in every recorded human run.
+   task-list server (`ccd_turn`, see below), passed with `--settings` and `--mcp-config --strict-mcp-config`.
+   Nothing is written into the clones. Tier-2 is off, as it was in every recorded human run.
+
+   Each daemon starts through `src/daemon-host.ts`, with its arguments passed encoded, so its command line names
+   neither the repo nor a path. In run `auto-20261213-052750` an agent stopped its dev servers with
+   `pkill -f "tasklane"`, which matched both daemons' `--repo …/tasklane-auto`. ALS was down for the second half
+   of that run. In the human runs the daemon lived in VS Code's extension host, which no such pattern matches. A
+   watchdog also restarts a daemon that exits on its own (up to 5 times, 1 s apart, same state dir). Restarts and
+   downtime go into `result.json`, and a daemon that could not be restarted makes the run `invalid`.
 4. **Sessions.** The second developer starts first. The first developer starts on GO: once the second agent has
    visibly begun working (a file edit in its transcript or changed files in its clone), or after 2 minutes. Once
    the second session has ended and the first developer's commit is on `staging`, the follow-up prompt is sent by
@@ -94,7 +101,8 @@ Everything goes under `~/.als-eval-auto/` (`--work-dir` to change it):
 
 - `runs/<runId>/result.json`:
   - status: `pass`, `fail`, `low_score` (grade below 80%) or `invalid` (a model or effort other than the fixed
-    ones showed up in the transcripts), with the reasons
+    ones showed up in the transcripts, or an ALS daemon stopped and could not be restarted), with the reasons
+  - `daemons`: each daemon's restarts, downtime in seconds, and whether the watchdog gave up
   - each session's role, phase, session id, model, effort, turns, cost and duration, and any breach
   - the recorder's verdict and the grader's checks
   - usage summaries: numbers only, the same allowlisted export the recorder pushes
@@ -140,8 +148,10 @@ always writes them (`~/.claude/projects/`): treat them as private, and anonymize
   only acknowledges calls, but the transcript records them under the names ALS maps. Its tool descriptions and
   server instructions are our own wording, asking for the same behaviour as the desktop app (plan first, advance
   per step, recap at the end). A Sonnet 5.5 smoke session used all three, and `als distill` turned the transcript
-  into a card with its tasks. How often the simulated agents keep the plan in a full scenario run, compared with
-  the humans, is not measured yet.
+  into a card with its tasks. In the first full run with the stub (`auto-20261213-052750`), both agents called
+  `update_plan` once without loading its schema (`{}`, and a stringified `plan` with `step` keys), got a polite
+  "nothing to update", and never tried again, so the cards still had 0 tasks. A call that carries nothing ALS can
+  read now returns a tool error showing the exact shape. Whether that is enough is not measured yet.
 - **Files are missing from the cards in both kinds of run.** The agents write almost everything through Bash
   (heredocs, `python3` scripts, `sed -i`): 12 to 56 Bash calls per human session against 0 to 8 Edit/Write
   calls, and 0 Edit/Write in the simulated run. ALS takes `files.modified` only from Edit, Write, MultiEdit
@@ -175,5 +185,7 @@ All decision logic is pure and unit-tested; the I/O modules are thin.
 - `orchestrate.ts`: the second-first protocol state machine, with an injected clock, sleep, launcher and probes.
 - `result.ts`: `result.json` and pass/fail/low_score/invalid.
 - `als-config.ts`: the hooks, MCP, claude and daemon command builders.
+- `daemon-host.ts`: starts `als daemon` from encoded arguments (see "ALS, headless").
+- `plan-tool-server.ts`: the stub `ccd_turn` task-list MCP server.
 - `session.ts`, `daemon.ts`, `reset.ts`, `probes.ts`, `finalize.ts`, `lock.ts`: the I/O.
 - `run-scenario.ts`: the CLI.

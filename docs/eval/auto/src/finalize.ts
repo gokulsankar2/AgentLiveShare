@@ -6,7 +6,7 @@ import { computeVerdict, fetchTasklane, sanitizeLog, summarizeUsage } from "../.
 import type { RunConfig } from "./config.ts";
 import type { DaemonHandle } from "./daemon.ts";
 import type { OrchestrationResult } from "./orchestrate.ts";
-import { buildResult, type RunResult } from "./result.ts";
+import { buildResult, type DaemonStats, noDaemonStats, type RunResult } from "./result.ts";
 
 type Role = "first" | "second";
 
@@ -35,11 +35,28 @@ export async function stopDaemonsAndSaveLogs(
   }
 }
 
+/** Read after the daemons are stopped, so downtime that never ended is counted up to stop(). */
+export function collectDaemonStats(daemons: Partial<Record<Role, DaemonHandle>>): DaemonStats {
+  const stats = noDaemonStats();
+  for (const role of ["first", "second"] as const) {
+    const d = daemons[role];
+    if (d) {
+      stats[role] = {
+        restarts: d.restarts(),
+        downtimeSec: Math.round(d.downtimeMs() / 1000),
+        gaveUp: d.gaveUp(),
+      };
+    }
+  }
+  return stats;
+}
+
 export async function finalize(i: FinalizeInput): Promise<RunResult> {
   const { config, runDir, log } = i;
   // Let the daemons publish their final cards before stopping them.
   await new Promise((r) => setTimeout(r, i.settleMs ?? 20_000));
   await stopDaemonsAndSaveLogs(i.daemons, runDir);
+  const daemonStats = collectDaemonStats(i.daemons);
 
   const summaries: Record<
     string,
@@ -93,6 +110,7 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     usageSummaries: { first, second },
     mergesOnStaging: merges.length,
     cardVersions: cards.length,
+    daemons: daemonStats,
     observedModels: [...new Set([...(first?.models ?? []), ...(second?.models ?? [])])] as string[],
     observedEfforts: [
       ...new Set([...(first?.efforts ?? []), ...(second?.efforts ?? [])]),

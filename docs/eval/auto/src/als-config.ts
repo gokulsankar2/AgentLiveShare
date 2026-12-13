@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_MARKER, type HookCommands, mergeAlsHooks, shellQuote } from "@als/core";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
+import { encodeArgs } from "./daemon-host.ts";
 import type { LaunchRequest } from "./orchestrate.ts";
 import { PLAN_SERVER_NAME } from "./plan-tool-server.ts";
 
@@ -73,8 +74,8 @@ export function buildClaudeArgs(
   ];
 }
 
-export function buildDaemonArgs(o: {
-  alsJs: string;
+/** The `als daemon` arguments, as the CLI takes them. */
+export function daemonCliArgs(o: {
   testRepo: string;
   login: string;
   clone: string;
@@ -82,7 +83,6 @@ export function buildDaemonArgs(o: {
   projectsDir: string;
 }): string[] {
   return [
-    o.alsJs,
     "daemon",
     "--repo",
     o.testRepo,
@@ -94,6 +94,25 @@ export function buildDaemonArgs(o: {
     o.stateDir,
     "--projects-dir",
     o.projectsDir,
+  ];
+}
+
+/**
+ * The daemon's node arguments: daemon-host.ts with the CLI arguments encoded, so that an agent's
+ * `pkill -f <repo name>` cannot match the daemon (see daemon-host.ts).
+ */
+export function buildDaemonArgs(o: {
+  alsJs: string;
+  testRepo: string;
+  login: string;
+  clone: string;
+  stateDir: string;
+  projectsDir: string;
+}): string[] {
+  return [
+    join(dirname(fileURLToPath(import.meta.url)), "daemon-host.ts"),
+    o.alsJs,
+    encodeArgs(daemonCliArgs(o)),
   ];
 }
 

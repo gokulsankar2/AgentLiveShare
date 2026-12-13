@@ -52,6 +52,17 @@ export const wrapUpSchema = {
   recap: z.string().max(600).describe("Two or three sentences: what is now done, and what is not"),
 };
 
+/**
+ * Sent back as a tool error when a call carries nothing ALS can read. In auto-20261213-052750 both agents called
+ * update_plan without loading its schema (`{}`, and `{plan: "<JSON string>"}` with `step` keys), got a polite
+ * "nothing to update", and never tried again. An error that shows the exact shape gets a corrected retry.
+ */
+export const UPDATE_PLAN_USAGE =
+  'No plan received: this call had no "items" array and no advance/done/start. The task list was not changed. ' +
+  'Send the whole plan as an array of objects (not a string): {"items": [{"content": "Write the migration", ' +
+  '"status": "in_progress"}, {"content": "Update the API routes", "status": "pending"}]}. status is one of ' +
+  'pending, in_progress or completed. Later: {"advance": true} to finish the current step and start the next.';
+
 /** The acknowledgement update_plan returns. Pure: it echoes no input text back. */
 export function updatePlanReply(input: {
   items?: unknown[] | undefined;
@@ -61,7 +72,7 @@ export function updatePlanReply(input: {
 }): string {
   if (input.items?.length) return `Plan shown (${input.items.length} steps).`;
   if (input.advance || input.done?.length || input.start !== undefined) return "Plan updated.";
-  return "Nothing to update: send items, or advance/done/start.";
+  return UPDATE_PLAN_USAGE;
 }
 
 export function createPlanServer(): McpServer {
@@ -79,7 +90,10 @@ export function createPlanServer(): McpServer {
       inputSchema: updatePlanSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async (args) => reply(updatePlanReply(args)),
+    async (args) => {
+      const text = updatePlanReply(args);
+      return text === UPDATE_PLAN_USAGE ? { ...reply(text), isError: true } : reply(text);
+    },
   );
   server.registerTool(
     "wrap_up",
