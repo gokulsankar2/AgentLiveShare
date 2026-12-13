@@ -35,6 +35,9 @@ it.
 | 21 | Grade at the consumer's merge (`gradeAtConsumerMerge`), before the follow-up | orchestrator | claude-opus-5-5 | high | done |
 | 22 | Recorder replay didn't know when the consumer began working (agents write through Bash), and the second role's own verdict ignored it. `--work-started-at`, the second role's verdict fix, and repairs of two published verdicts | orchestrator | claude-opus-5-5 | high | done; affects human runs too |
 
+| 23 | Start-together rule for simulated runs (`--start-rule`, default together; decided with Gokul) | orchestrator | claude-opus-5-5 | high | done |
+| 24 | als-lab: count only sim runs under the current start rule (`simStartRule`) | worker | claude-sonnet-5-5 | medium | in progress |
+
 No task failed at its tier, so nothing was moved up a tier.
 
 ## Series status (scenario 1, simulated)
@@ -53,3 +56,10 @@ Valid runs count only if the runner status is pass or low_score and the recorder
 Earlier runs (043851, 052750, 053936) predate publishing and the control arm and aren't counted.
 Timing misses: 3 of the last 6. The simulated producer and consumer finish close together, and the human rule
 needs the consumer's merge at least 60 s after the producer's.
+
+### Series 2: start rule `together` (counts toward 5 + 5)
+
+The runs above used the human `work` rule and are kept for reference only.
+
+| Run | Arm | Result |
+| --- | --- | ------ |
