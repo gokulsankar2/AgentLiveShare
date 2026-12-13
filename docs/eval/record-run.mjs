@@ -463,11 +463,15 @@ async function readJson(path) {
 }
 
 export async function fetchTasklane(repoPath, since) {
-  await git(repoPath, [
-    "fetch", "-q", "origin",
-    "+refs/heads/staging:refs/als-recorder/staging",
-    "+refs/heads/agent-sync:refs/als-recorder/agent-sync",
-  ]).catch(() => {});
+  // Two fetches, not one: a control run has no agent-sync branch, and a single fetch naming a missing ref fails as a
+  // whole, which left staging stale and the run judged "no merge seen" (auto-20261213-060039).
+  await git(repoPath, ["fetch", "-q", "origin", "+refs/heads/staging:refs/als-recorder/staging"]).catch(() => {});
+  await git(repoPath, ["fetch", "-q", "origin", "+refs/heads/agent-sync:refs/als-recorder/agent-sync"]).catch(async () => {
+    // Confirmed gone on the remote (a control run, or deleted by a reset): drop the local copy so an old run's cards
+    // aren't reported. A network error leaves it alone.
+    const listed = await git(repoPath, ["ls-remote", "origin", "refs/heads/agent-sync"]).catch(() => null);
+    if (listed !== null && listed.trim() === "") await git(repoPath, ["update-ref", "-d", "refs/als-recorder/agent-sync"]).catch(() => {});
+  });
   const sinceArg = new Date(Date.parse(since) - 10 * 60_000).toISOString();
   const fmt = "--format=%H%x09%P%x09%an%x09%aI%x09%s";
   const stagingText = await git(repoPath, ["log", "refs/als-recorder/staging", `--since=${sinceArg}`, fmt]).catch(() => "");

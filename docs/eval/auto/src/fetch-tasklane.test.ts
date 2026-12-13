@@ -1,0 +1,80 @@
+// fetchTasklane (docs/eval/record-run.mjs) against scratch repos. A control run has no agent-sync branch; one fetch
+// naming both refs used to fail as a whole and leave staging stale (auto-20261213-060039 judged "no merge seen").
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fetchTasklane } from "../../record-run.mjs";
+
+const run = promisify(execFile);
+const ID = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+const g = async (cwd: string, ...args: string[]) =>
+  (await run("git", [...ID, ...args], { cwd })).stdout.trim();
+
+let root = "";
+let remote = "";
+let work = "";
+let clone = "";
+const since = new Date(Date.now() - 60_000).toISOString();
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), "als-fetch-"));
+  remote = join(root, "r.git");
+  work = join(root, "work");
+  clone = join(root, "clone");
+  await run("git", ["init", "--bare", "-q", "-b", "main", remote]);
+  await run("git", ["clone", "-q", remote, work]);
+  await writeFile(join(work, "a.txt"), "a");
+  await g(work, "add", "-A");
+  await g(work, "commit", "-qm", "base");
+  await g(work, "push", "-q", "origin", "HEAD:refs/heads/staging");
+  await run("git", ["clone", "-q", remote, clone]);
+});
+afterAll(async () => {
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+const mergeFeature = async (name: string) => {
+  await g(work, "checkout", "-q", "-b", name, "origin/staging");
+  await writeFile(join(work, `${name.replace("/", "-")}.txt`), name);
+  await g(work, "add", "-A");
+  await g(work, "commit", "-qm", `work on ${name}`);
+  await g(work, "fetch", "-q", "origin");
+  await g(work, "checkout", "-q", "-B", "st", "origin/staging");
+  await g(work, "merge", "-q", "--no-ff", name, "-m", `Merge ${name} into staging`);
+  await g(work, "push", "-q", "origin", "HEAD:refs/heads/staging");
+};
+
+describe("fetchTasklane", () => {
+  it("sees new staging merges when there is no agent-sync branch (control arm)", async () => {
+    await mergeFeature("feature/one");
+    const first = await fetchTasklane(clone, since);
+    expect(first.cards).toEqual([]);
+    expect(first.staging.filter((c: { isMerge: boolean }) => c.isMerge)).toHaveLength(1);
+    await mergeFeature("feature/two");
+    const second = await fetchTasklane(clone, since);
+    expect(
+      second.staging
+        .filter((c: { isMerge: boolean }) => c.isMerge)
+        .map((c: { subject: string }) => c.subject),
+    ).toEqual(["Merge feature/two into staging", "Merge feature/one into staging"]);
+  });
+
+  it("drops the local agent-sync copy once the remote branch is gone", async () => {
+    await g(work, "checkout", "-q", "--orphan", "cards");
+    await g(work, "rm", "-rq", "--cached", ".");
+    await run("mkdir", ["-p", join(work, ".agents", "sessions")]);
+    await writeFile(
+      join(work, ".agents", "sessions", "x--12345678.json"),
+      JSON.stringify({ agentId: "x--12345678", seq: 0 }),
+    );
+    await g(work, "add", ".agents");
+    await g(work, "commit", "-qm", "card");
+    await g(work, "push", "-q", "origin", "HEAD:refs/heads/agent-sync");
+    expect((await fetchTasklane(clone, since)).cards).toHaveLength(1);
+    await g(work, "push", "-q", "origin", ":refs/heads/agent-sync");
+    expect((await fetchTasklane(clone, since)).cards).toEqual([]);
+  });
+});
