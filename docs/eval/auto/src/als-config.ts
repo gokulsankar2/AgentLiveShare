@@ -1,0 +1,127 @@
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HOOK_MARKER, type HookCommands, mergeAlsHooks, shellQuote } from "@als/core";
+import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
+import type { LaunchRequest } from "./orchestrate.ts";
+
+/** Same shape as core's alsHookCommands, but each simulated developer has its own state dir instead of --repo. */
+export function buildHookCommands(node: string, alsJs: string, stateDir: string): HookCommands {
+  const base = [node, alsJs].map(shellQuote).join(" ");
+  const tail = `--state-dir ${shellQuote(stateDir)} ${HOOK_MARKER}`;
+  return {
+    status: `${base} status --brief ${tail}`,
+    check: `${base} check ${tail}`,
+    updates: `${base} updates ${tail}`,
+  };
+}
+
+export const buildHookSettings = (cmds: HookCommands) => mergeAlsHooks({}, cmds);
+
+/** The server must be named exactly "als": export-usage recognises ALS tools as mcp__als__*. */
+export function buildMcpConfig(node: string, mcpJs: string, stateDir: string, repoRoot: string) {
+  return {
+    mcpServers: {
+      als: {
+        type: "stdio",
+        command: node,
+        args: [mcpJs, "--state-dir", stateDir, "--repo-root", repoRoot],
+      },
+    },
+  };
+}
+
+export function buildClaudeArgs(
+  req: LaunchRequest,
+  o: { settingsPath: string; mcpPath: string; sessionBudgetUsd: number },
+): string[] {
+  return [
+    "-p",
+    req.prompt,
+    "--model",
+    DEV_MODEL,
+    "--effort",
+    DEV_EFFORT,
+    "--permission-mode",
+    "auto",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--max-budget-usd",
+    String(o.sessionBudgetUsd),
+    "--settings",
+    o.settingsPath,
+    "--mcp-config",
+    o.mcpPath,
+    "--strict-mcp-config",
+    "--disallowed-tools",
+    "AskUserQuestion",
+    ...(req.resume ? ["--resume", req.sessionId] : ["--session-id", req.sessionId]),
+  ];
+}
+
+export function buildDaemonArgs(o: {
+  alsJs: string;
+  testRepo: string;
+  login: string;
+  clone: string;
+  stateDir: string;
+  projectsDir: string;
+}): string[] {
+  return [
+    o.alsJs,
+    "daemon",
+    "--repo",
+    o.testRepo,
+    "--login",
+    o.login,
+    "--repo-root",
+    o.clone,
+    "--state-dir",
+    o.stateDir,
+    "--projects-dir",
+    o.projectsDir,
+  ];
+}
+
+/** `<repo>/packages/...` resolved from this file (docs/eval/auto/src). */
+export function resolveBinaries(here: string = fileURLToPath(import.meta.url)) {
+  const root = join(here, "..", "..", "..", "..", "..");
+  return {
+    repoRoot: root,
+    alsJs: join(root, "packages", "cli", "dist", "index.js"),
+    mcpJs: join(root, "packages", "mcp-server", "dist", "index.js"),
+  };
+}
+
+export function missingBinaries(
+  b: { alsJs: string; mcpJs: string },
+  exists = existsSync,
+): string[] {
+  return [b.alsJs, b.mcpJs].filter((p) => !exists(p));
+}
+
+export type Role = "first" | "second";
+
+/** Per-role settings and MCP config files in the run folder. Returns their paths. */
+export async function writeRoleConfigs(o: {
+  runDir: string;
+  role: Role;
+  node: string;
+  alsJs: string;
+  mcpJs: string;
+  stateDir: string;
+  clone: string;
+}): Promise<{ settingsPath: string; mcpPath: string }> {
+  await mkdir(o.runDir, { recursive: true });
+  const settingsPath = join(o.runDir, `${o.role}-settings.json`);
+  const mcpPath = join(o.runDir, `${o.role}-mcp.json`);
+  const settings = buildHookSettings(buildHookCommands(o.node, o.alsJs, o.stateDir));
+  await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+  await writeFile(
+    mcpPath,
+    `${JSON.stringify(buildMcpConfig(o.node, o.mcpJs, o.stateDir, o.clone), null, 2)}\n`,
+  );
+  return { settingsPath, mcpPath };
+}

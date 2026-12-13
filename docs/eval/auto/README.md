@@ -1,0 +1,163 @@
+# Headless scenario-1 runner (Phase 1 of the eval loop)
+
+`run-scenario.ts` runs one scenario-1 cycle with no human at the keyboard. Two simulated developers (headless
+`claude -p` sessions) work at the same time in separate clones of a throwaway repo, while the ALS sync daemon
+shares their context. It then records and grades the run with the existing recorder and grader.
+
+It mirrors [../scenario1-runbook.md](../scenario1-runbook.md): the same three prompts, read from the runbook at
+run time, and the same "second-first" start rule. It reuses the existing logic unchanged:
+`computeVerdict`, `summarizeUsage`, `preflight`, `fetchTasklane` and `sanitizeLog` from `record-run.mjs`,
+`gradeRun` from `grade-run.mjs`, the transcript exporter in `export-usage.mjs`, and `extractPrompts` from
+`start-run.mjs`.
+
+## Run it
+
+Once per machine:
+
+```bash
+claude auth login
+```
+
+```bash
+gh auth status
+```
+
+```bash
+pnpm install && pnpm typecheck
+```
+
+`pnpm typecheck` builds `packages/*/dist`, and the runner starts the ALS daemon and MCP server from there. Rebuild
+after changing `packages/`.
+
+Each run, from the AgentLiveShare root. Start with a dry run, which changes nothing and prints the plan, the exact
+claude and daemon commands, and a preflight of existing clones:
+
+```bash
+node docs/eval/auto/src/run-scenario.ts --dry-run
+```
+
+Then the real run:
+
+```bash
+node docs/eval/auto/src/run-scenario.ts --yes
+```
+
+Without `--yes` it lists the destructive steps and asks you to type `yes`. Exit code 0 means `pass`; 1 means
+anything else; 2 means a usage error or a refusal.
+
+## What one run does
+
+1. **Guards.** The test repo must be on the allowlist in `src/guard.ts` (only `gokulsankar2/tasklane-auto`), and
+   `gokulsankar2/tasklane` and `gokulsankar2/AgentLiveShare` are refused outright. Every clone's `origin` must
+   match, and every clone and state path must sit under the work dir. The guard runs again right before each
+   destructive git call.
+2. **Reset** (the runbook's §1, automated). Any branch of the test repo that differs from `v0-baseline` is
+   archived under `refs/archive/before-<runId>/`, and the archive is verified before anything is force-pushed.
+   Then `staging` and `main` are force-pushed to the baseline, and every other branch is deleted, `agent-sync`
+   included. Both clones get `git reset --hard`, stray local branches deleted, `git clean -fd`, `npm run seed`,
+   and both ALS state dirs are wiped. The recorder's own preflight must pass for both clones.
+3. **ALS, headless.** It starts one `als daemon` per developer (`packages/cli`), each with its own login
+   (`als-sim-first` / `als-sim-second`) and state dir. Each session also gets the ALS hooks (the same events and
+   matchers `als hooks install` writes, pointed at that developer's state dir) and the `als` MCP server, passed
+   with `--settings` and `--mcp-config --strict-mcp-config`. Nothing is written into the clones. Tier-2 is off, as
+   it was in every recorded human run.
+4. **Sessions.** The second developer starts first. The first developer starts on GO: once the second agent has
+   visibly begun working (a file edit in its transcript or changed files in its clone), or after 2 minutes. Once
+   the second session has ended and the first developer's commit is on `staging`, the follow-up prompt is sent by
+   resuming the second session (same session id, as the runbook says: "in the same session").
+5. **Record and grade.** It exports usage numbers from both transcripts, reads `staging` and the `agent-sync`
+   history, computes the recorder's verdict, and runs the acceptance grader on the final `staging`.
+
+The model and effort are fixed: `claude-sonnet-5-5` at `medium`, the same as the human runs. They are constants
+in `src/config.ts`, and passing `--model` or `--effort` is an error.
+
+## Limits (fail closed)
+
+| Limit                  | Flag                    | Default | Enforced by                                                                                |
+| ---------------------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| Turns per session      | `--max-turns`           | 200     | the runner counts distinct assistant messages in the stream and kills the session          |
+| Wall clock per session | `--session-timeout-min` | 30      | runner (5 s timer)                                                                         |
+| Cost per session       | `--session-budget-usd`  | 15      | `claude --max-budget-usd`, then re-checked from the result                                 |
+| Cost per run           | `--total-budget-usd`    | 40      | before every launch the runner reserves the session budget: spent + running + new must fit |
+| Wall clock per run     | `--run-timeout-min`     | 100     | runner                                                                                     |
+| Pro 5-hour window      | `--max-five-hour-pct`   | 95      | from the `rate_limit_event` lines in each session's stream                                 |
+| Pro weekly window      | `--max-weekly-pct`      | 90      | same                                                                                       |
+
+On a Pro subscription the dollar figures are the API-equivalent cost that `claude -p` reports, not money charged.
+Any limit hit, API error, rejected rate limit, nonzero exit, or a first session that ends without its commit on
+`staging` stops every session, skips the follow-up, and marks the run as `fail`. Ctrl-C stops every session
+(they run in their own process groups); a second Ctrl-C exits at once.
+
+## Output (never inside the repo)
+
+Everything goes under `~/.als-eval-auto/` (`--work-dir` to change it):
+
+- `runs/<runId>/result.json`:
+  - status: `pass`, `fail`, `low_score` (grade below 80%) or `invalid` (a model or effort other than the fixed
+    ones showed up in the transcripts), with the reasons
+  - each session's role, phase, session id, model, effort, turns, cost and duration, and any breach
+  - the recorder's verdict and the grader's checks
+  - usage summaries: numbers only, the same allowlisted export the recorder pushes
+  - the Pro 5-hour and weekly usage before and after the run, in percent
+- `runs/<runId>/{first,second}-usage.json`: the numbers-only exporter output.
+- `runs/<runId>/{first,second}-daemon.log`: the ALS daemon log, home folder replaced by `~`.
+- `runs/<runId>/*-settings.json`, `*-mcp.json`: the exact ALS hook and MCP config each session ran with.
+- `runs/<runId>/*.stderr.txt`: the last 20 KB of each claude process's stderr. Stdout is parsed for counters and
+  never stored.
+- `clones/{first,second}` and `state/{first,second}`: reused, and reset at the start of every run.
+- `run.lock`: stops two runs from overlapping.
+
+Nothing is pushed to the `eval-data` branch, and nothing is committed. The full transcripts stay where Claude Code
+always writes them (`~/.claude/projects/`): treat them as private, and anonymize before you commit any of it.
+
+## Safety notes
+
+- The GitHub token comes from `gh auth token` at run time. It goes only into the daemons' environment, never into
+  argv, a file, a log or a Claude session.
+- The sessions' env drops every `CLAUDE*`, `ANTHROPIC_*`, `MCP_*`, `ENABLE_*` and `ALS_*` variable, plus
+  `GITHUB_TOKEN`/`GH_TOKEN`. Without this, a runner started from inside the Claude desktop app passes on the app's
+  session env. The transcripts then record `entrypoint=claude-desktop`, which `export-usage.mjs` reads as app
+  housekeeping (0 human prompts, so the verdict never completes). `CLAUDE_EFFORT` could also override the fixed
+  effort, and `CLAUDE_CODE_SESSION_ID` would confuse ALS's MCP self-detection. Dropping `ANTHROPIC_API_KEY`
+  also keeps the sessions on your subscription login.
+- The simulated developers push with your `gh` credentials, like the humans did. They run with
+  `--permission-mode auto`, `--strict-mcp-config` (your other MCP servers, such as mail and drive, are not
+  loaded), and without `AskUserQuestion`.
+- Teammate card content is untrusted data. The runner never puts card text into a prompt or a log: the result
+  counts card versions only.
+
+## Differences from the human runs (read before comparing)
+
+- **ALS runs as the CLI daemon, not the VS Code extension.** Both wrap the same `Daemon` class from
+  `packages/core` at a 1 s tick. [ARCHITECTURE.md](../../ARCHITECTURE.md) §1.1 says "The extension is the only
+  process that syncs". The CLI daemon (Week 2) predates this runner, and the spec doesn't describe it as a
+  supported sync process. Flagged, not changed.
+- **No scripted answers.** `AskUserQuestion` is disabled, so where a human would have typed "Use your best
+  judgment", the agent decides alone. Joe's two specific scripted answers (status grouping, assignee display)
+  can't be given.
+- **Headless `claude -p` instead of the desktop app.** The CLI is the same version (2.1.337 when this was
+  written), but the entrypoint is `sdk-cli` and the permission mode is `auto` with no human to approve anything.
+- **Logins** are `als-sim-first` / `als-sim-second`, not `gokulsankar2` / `vsankarv`, and both run on one
+  machine, so there is no clock skew between machines.
+- The result is local only and never pushed to `eval-data`, so it doesn't mix with the human data.
+
+## Still manual
+
+- **Opening the Reports page in a browser.** The grader can't render it, the same as in the runbook's §6.
+- **Reading the transcripts** for the gist of what the agents did.
+- **Deciding what to do about a `fail` or `low_score` run.** That is Phase 2.
+- **Rebuilding `packages/*/dist`** (`pnpm typecheck`) after an ALS change, before the next run.
+
+## Code map
+
+All decision logic is pure and unit-tested; the I/O modules are thin.
+
+- `config.ts`: flags, defaults, and the fixed model and effort.
+- `guard.ts`: the test-repo allowlist, the clone guard, and the remote reset plan.
+- `stream.ts`: parses `--output-format stream-json`: turns, cost, errors, plan usage.
+- `limits.ts`: every fail-closed rule.
+- `orchestrate.ts`: the second-first protocol state machine, with an injected clock, sleep, launcher and probes.
+- `result.ts`: `result.json` and pass/fail/low_score/invalid.
+- `als-config.ts`: the hooks, MCP, claude and daemon command builders.
+- `session.ts`, `daemon.ts`, `reset.ts`, `probes.ts`, `finalize.ts`, `lock.ts`: the I/O.
+- `run-scenario.ts`: the CLI.

@@ -462,7 +462,7 @@ async function readJson(path) {
   }
 }
 
-async function fetchTasklane(repoPath, since) {
+export async function fetchTasklane(repoPath, since) {
   await git(repoPath, [
     "fetch", "-q", "origin",
     "+refs/heads/staging:refs/als-recorder/staging",

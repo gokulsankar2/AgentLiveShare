@@ -1,0 +1,112 @@
+import { HOOK_MARKER, mergeAlsHooks } from "@als/core";
+import { describe, expect, it } from "vitest";
+import {
+  buildClaudeArgs,
+  buildDaemonArgs,
+  buildHookCommands,
+  buildHookSettings,
+  buildMcpConfig,
+  missingBinaries,
+  resolveBinaries,
+} from "./als-config.ts";
+import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
+
+const o = { settingsPath: "/r/s.json", mcpPath: "/r/m.json", sessionBudgetUsd: 15 };
+const req = {
+  role: "second" as const,
+  phase: "task" as const,
+  prompt: "do it",
+  sessionId: "sid-1",
+  resume: false,
+};
+const flag = (a: string[], f: string) => a[a.indexOf(f) + 1];
+
+describe("buildClaudeArgs", () => {
+  it("fixes model and effort and uses --session-id for a new session", () => {
+    const a = buildClaudeArgs(req, o);
+    expect(a.slice(0, 2)).toEqual(["-p", "do it"]);
+    expect(flag(a, "--model")).toBe(DEV_MODEL);
+    expect(flag(a, "--effort")).toBe(DEV_EFFORT);
+    expect(flag(a, "--max-budget-usd")).toBe("15");
+    expect(flag(a, "--permission-mode")).toBe("auto");
+    expect(flag(a, "--output-format")).toBe("stream-json");
+    expect(a).toContain("--strict-mcp-config");
+    expect(flag(a, "--disallowed-tools")).toBe("AskUserQuestion");
+    expect(flag(a, "--session-id")).toBe("sid-1");
+    expect(a).not.toContain("--resume");
+  });
+  it("resumes with --resume", () => {
+    const a = buildClaudeArgs({ ...req, resume: true, phase: "followup" }, o);
+    expect(flag(a, "--resume")).toBe("sid-1");
+    expect(a).not.toContain("--session-id");
+  });
+  it("carries no token", () => {
+    expect(buildClaudeArgs(req, o).join(" ")).not.toMatch(/token|ghp_|ALS_GITHUB/i);
+  });
+});
+
+describe("buildDaemonArgs", () => {
+  it("builds the daemon argv", () => {
+    expect(
+      buildDaemonArgs({
+        alsJs: "/a.js",
+        testRepo: "o/n",
+        login: "als-sim-first",
+        clone: "/c",
+        stateDir: "/s",
+        projectsDir: "/p",
+      }),
+    ).toEqual([
+      "/a.js",
+      "daemon",
+      "--repo",
+      "o/n",
+      "--login",
+      "als-sim-first",
+      "--repo-root",
+      "/c",
+      "--state-dir",
+      "/s",
+      "--projects-dir",
+      "/p",
+    ]);
+  });
+});
+
+describe("hooks and mcp config", () => {
+  const cmds = buildHookCommands("/usr/bin/node", "/x y/als.js", "/state/first");
+  it("uses --state-dir and the marker", () => {
+    for (const c of Object.values(cmds)) {
+      expect(c).toContain("--state-dir /state/first");
+      expect(c).toContain(HOOK_MARKER);
+      expect(c).not.toContain("--repo ");
+    }
+    expect(cmds.status).toContain("'/x y/als.js' status --brief");
+  });
+  it("produces the same events and matchers as mergeAlsHooks", () => {
+    const s = buildHookSettings(cmds) as { hooks: Record<string, { matcher?: string }[]> };
+    const ref = mergeAlsHooks({}, cmds) as typeof s;
+    expect(s).toEqual(ref);
+    expect(Object.keys(s.hooks).sort()).toEqual([
+      "PostToolUse",
+      "PreToolUse",
+      "SessionStart",
+      "UserPromptSubmit",
+    ]);
+  });
+  it("names the MCP server exactly als", () => {
+    const m = buildMcpConfig("node", "/m.js", "/s", "/c");
+    expect(Object.keys(m.mcpServers)).toEqual(["als"]);
+    expect(m.mcpServers.als.args).toEqual(["/m.js", "--state-dir", "/s", "--repo-root", "/c"]);
+  });
+});
+
+describe("binaries", () => {
+  it("resolves repo paths and reports missing ones", () => {
+    const b = resolveBinaries("/repo/docs/eval/auto/src/als-config.ts");
+    expect(b.alsJs).toBe("/repo/packages/cli/dist/index.js");
+    expect(b.mcpJs).toBe("/repo/packages/mcp-server/dist/index.js");
+    expect(missingBinaries(b, () => false)).toHaveLength(2);
+    expect(missingBinaries(b, (p) => p === b.alsJs)).toEqual([b.mcpJs]);
+  });
+});

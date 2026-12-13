@@ -1,0 +1,113 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { main as exportMain } from "../../export-usage.mjs";
+import { gradeRun } from "../../grade-run.mjs";
+import { computeVerdict, fetchTasklane, sanitizeLog, summarizeUsage } from "../../record-run.mjs";
+import type { RunConfig } from "./config.ts";
+import type { DaemonHandle } from "./daemon.ts";
+import type { OrchestrationResult } from "./orchestrate.ts";
+import { buildResult, type RunResult } from "./result.ts";
+
+type Role = "first" | "second";
+
+export interface FinalizeInput {
+  config: RunConfig;
+  runDir: string;
+  clones: Record<Role, string>;
+  daemons: Partial<Record<Role, DaemonHandle>>;
+  orchestration: OrchestrationResult;
+  startIso: string;
+  workStartedAt: string | null;
+  settleMs?: number;
+  log: (m: string) => void;
+}
+
+export async function stopDaemonsAndSaveLogs(
+  daemons: Partial<Record<Role, DaemonHandle>>,
+  runDir: string,
+) {
+  await mkdir(runDir, { recursive: true });
+  for (const role of ["first", "second"] as const) {
+    const d = daemons[role];
+    if (!d) continue;
+    await d.stop().catch(() => {});
+    await writeFile(join(runDir, `${role}-daemon.log`), sanitizeLog(d.log()));
+  }
+}
+
+export async function finalize(i: FinalizeInput): Promise<RunResult> {
+  const { config, runDir, log } = i;
+  // Let the daemons publish their final cards before stopping them.
+  await new Promise((r) => setTimeout(r, i.settleMs ?? 20_000));
+  await stopDaemonsAndSaveLogs(i.daemons, runDir);
+
+  const summaries: Record<
+    string,
+    ReturnType<typeof summarizeUsage> & { workStartedAt?: string | null }
+  > = {};
+  for (const role of ["first", "second"] as const) {
+    const out = join(runDir, `${role}-usage.json`);
+    await exportMain(
+      ["--repo-path", i.clones[role], "--since", i.startIso, "--out", out],
+      () => {},
+    );
+    summaries[role] = summarizeUsage(JSON.parse(await readFile(out, "utf8")));
+  }
+  (summaries.second as { workStartedAt?: string | null }).workStartedAt = i.workStartedAt;
+
+  const { staging, cards } = await fetchTasklane(i.clones.first, i.startIso);
+  const merges = staging.filter(
+    (c: { isMerge: boolean; subject: string }) => c.isMerge && /feature\//.test(c.subject),
+  );
+  const verdict = computeVerdict({
+    arm: "als",
+    first: summaries.first,
+    second: summaries.second,
+    merges,
+    people: { first: config.logins.first, second: config.logins.second },
+    priorRuns: [],
+  });
+
+  let grade: { passed: number; total: number; error?: string } | null = null;
+  if (config.grade && merges.length > 0) {
+    try {
+      grade = await gradeRun({
+        repoPath: i.clones.first,
+        ref: "refs/als-recorder/staging",
+        log: log as unknown as () => void,
+      });
+    } catch (e) {
+      grade = { passed: 0, total: 0, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  const first = summaries.first;
+  const second = summaries.second;
+  const result = buildResult({
+    runId: config.runId,
+    testRepo: config.testRepo,
+    limits: config.limits,
+    orchestration: i.orchestration,
+    verdict,
+    grade,
+    usageSummaries: { first, second },
+    mergesOnStaging: merges.length,
+    cardVersions: cards.length,
+    observedModels: [...new Set([...(first?.models ?? []), ...(second?.models ?? [])])] as string[],
+    observedEfforts: [
+      ...new Set([...(first?.efforts ?? []), ...(second?.efforts ?? [])]),
+    ] as string[],
+  });
+  await writeResult(runDir, result, log);
+  return result;
+}
+
+export async function writeResult(runDir: string, result: RunResult, log: (m: string) => void) {
+  await mkdir(runDir, { recursive: true });
+  const path = join(runDir, "result.json");
+  await writeFile(path, `${JSON.stringify(result, null, 2)}\n`);
+  log(
+    `status: ${result.status}${result.statusReasons.length ? ` (${result.statusReasons.join("; ")})` : ""}`,
+  );
+  log(`result: ${path}`);
+}

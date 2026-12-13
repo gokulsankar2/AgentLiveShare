@@ -1,0 +1,176 @@
+import { DEV_EFFORT, DEV_MODEL, type Limits } from "./config.ts";
+import type { Breach } from "./limits.ts";
+import type { OrchestrationResult, Phase, Role, SessionOutcome } from "./orchestrate.ts";
+import type { PlanUsage } from "./stream.ts";
+
+export const LOW_SCORE_THRESHOLD = 0.8;
+
+export interface PlanUsageSummary {
+  fiveHour: { before: number | null; after: number | null };
+  weekly: { before: number | null; after: number | null };
+}
+
+const pct = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 10);
+
+/** Earliest first* and latest last* across sessions, as percentages with one decimal. */
+export function summarizePlanUsage(
+  outcomes: { startedAt: number; endedAt: number; planUsage: PlanUsage }[],
+): PlanUsageSummary {
+  const byStart = [...outcomes].sort((a, b) => a.startedAt - b.startedAt);
+  const byEnd = [...outcomes].sort((a, b) => b.endedAt - a.endedAt);
+  const pick = (list: typeof outcomes, k: keyof PlanUsage) =>
+    list.map((o) => o.planUsage[k]).find((v) => v !== null) ?? null;
+  return {
+    fiveHour: {
+      before: pct(pick(byStart, "firstFiveHour")),
+      after: pct(pick(byEnd, "lastFiveHour")),
+    },
+    weekly: {
+      before: pct(pick(byStart, "firstSevenDay")),
+      after: pct(pick(byEnd, "lastSevenDay")),
+    },
+  };
+}
+
+export interface SessionRecord {
+  role: Role;
+  phase: Phase;
+  sessionId: string;
+  model: string;
+  effort: string;
+  startedAt: string;
+  endedAt: string;
+  durationSec: number;
+  turns: number;
+  costUsd: number;
+  exitCode: number | null;
+  resultSubtype: string | null;
+  breach: Breach | null;
+}
+
+export interface RunResult {
+  schema: "als-eval-auto/1";
+  runId: string;
+  scenario: 1;
+  arm: "als";
+  testRepo: string;
+  startedAt: string;
+  endedAt: string;
+  sessions: SessionRecord[];
+  limits: Limits;
+  failure: Breach | null;
+  verdict: unknown | null;
+  grade: unknown | null;
+  usageSummaries: { first: unknown; second: unknown };
+  mergesOnStaging: number;
+  cardVersions: number;
+  planUsage: PlanUsageSummary;
+  status: "pass" | "fail" | "low_score" | "invalid";
+  statusReasons: string[];
+}
+
+/** model/effort record what we launched with (they are fixed), not what was observed. */
+export function toSessionRecord(o: SessionOutcome): SessionRecord {
+  return {
+    role: o.role,
+    phase: o.phase,
+    sessionId: o.sessionId,
+    model: DEV_MODEL,
+    effort: DEV_EFFORT,
+    startedAt: new Date(o.startedAt).toISOString(),
+    endedAt: new Date(o.endedAt).toISOString(),
+    durationSec: Math.round((o.endedAt - o.startedAt) / 1000),
+    turns: o.turns,
+    costUsd: o.costUsd,
+    exitCode: o.exitCode,
+    resultSubtype: o.result?.subtype ?? null,
+    breach: o.breach,
+  };
+}
+
+export function classify(i: {
+  failure: Breach | null;
+  verdict: { ok: boolean; complete: boolean; problems: string[] } | null;
+  grade: { passed: number; total: number; error?: string } | null;
+  observedModels: string[];
+  observedEfforts: string[];
+}): { status: RunResult["status"]; reasons: string[] } {
+  if (i.failure) return { status: "fail", reasons: [i.failure.detail] };
+
+  const badModels = i.observedModels.filter((m) => m !== DEV_MODEL);
+  const badEfforts = i.observedEfforts.filter((e) => e !== DEV_EFFORT);
+  if (badModels.length > 0 || badEfforts.length > 0) {
+    const reasons: string[] = [];
+    if (badModels.length)
+      reasons.push(`unexpected model(s): ${badModels.join(", ")} (expected ${DEV_MODEL})`);
+    if (badEfforts.length)
+      reasons.push(`unexpected effort(s): ${badEfforts.join(", ")} (expected ${DEV_EFFORT})`);
+    return { status: "invalid", reasons };
+  }
+  const notes = i.observedEfforts.length === 0 ? ["effort not recorded in transcripts"] : [];
+
+  if (!i.verdict?.complete || !i.verdict.ok) {
+    const problems = i.verdict?.problems ?? [];
+    return {
+      status: "fail",
+      reasons: [...(problems.length ? problems : ["no complete verdict"]), ...notes],
+    };
+  }
+  if (!i.grade || i.grade.error || !(i.grade.total > 0)) {
+    return {
+      status: "fail",
+      reasons: [`grading missing or failed${i.grade?.error ? `: ${i.grade.error}` : ""}`, ...notes],
+    };
+  }
+  const score = i.grade.passed / i.grade.total;
+  if (score < LOW_SCORE_THRESHOLD) {
+    return {
+      status: "low_score",
+      reasons: [`grade ${i.grade.passed}/${i.grade.total} below ${LOW_SCORE_THRESHOLD}`, ...notes],
+    };
+  }
+  return { status: "pass", reasons: notes };
+}
+
+export function buildResult(i: {
+  runId: string;
+  testRepo: string;
+  limits: Limits;
+  orchestration: OrchestrationResult;
+  verdict: { ok: boolean; complete: boolean; problems: string[] } | null;
+  grade: { passed: number; total: number; error?: string } | null;
+  usageSummaries: { first: unknown; second: unknown };
+  mergesOnStaging: number;
+  cardVersions: number;
+  observedModels: string[];
+  observedEfforts: string[];
+}): RunResult {
+  const o = i.orchestration;
+  const { status, reasons } = classify({
+    failure: o.failure,
+    verdict: i.verdict,
+    grade: i.grade,
+    observedModels: i.observedModels,
+    observedEfforts: i.observedEfforts,
+  });
+  return {
+    schema: "als-eval-auto/1",
+    runId: i.runId,
+    scenario: 1,
+    arm: "als",
+    testRepo: i.testRepo,
+    startedAt: new Date(o.startedAt).toISOString(),
+    endedAt: new Date(o.endedAt).toISOString(),
+    sessions: o.outcomes.map(toSessionRecord),
+    limits: i.limits,
+    failure: o.failure,
+    verdict: i.verdict,
+    grade: i.grade,
+    usageSummaries: i.usageSummaries,
+    mergesOnStaging: i.mergesOnStaging,
+    cardVersions: i.cardVersions,
+    planUsage: summarizePlanUsage(o.outcomes),
+    status,
+    statusReasons: reasons,
+  };
+}
