@@ -9,7 +9,7 @@ import type { OrchestrationResult } from "./orchestrate.ts";
 import {
   buildResult,
   type DaemonStats,
-  expectedAgentIds,
+  expectedIdsForArm,
   noDaemonStats,
   type RunResult,
   strayAgentIds,
@@ -64,7 +64,8 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
   // Let the daemons publish their final cards before stopping them.
   await new Promise((r) => setTimeout(r, i.settleMs ?? 20_000));
   await stopDaemonsAndSaveLogs(i.daemons, runDir);
-  const daemonStats = collectDaemonStats(i.daemons);
+  // Control: no daemons ran, so there are no stats to collect.
+  const daemonStats = config.arm === "control" ? noDaemonStats() : collectDaemonStats(i.daemons);
 
   const summaries: Record<
     string,
@@ -85,7 +86,7 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     (c: { isMerge: boolean; subject: string }) => c.isMerge && /feature\//.test(c.subject),
   );
   const verdict = computeVerdict({
-    arm: "als",
+    arm: config.arm,
     first: summaries.first,
     second: summaries.second,
     merges,
@@ -106,9 +107,12 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     }
   }
 
+  // agent-sync stays empty in the control arm, so any card there is stray.
+  const expectedIds = expectedIdsForArm(config.arm, config.logins, i.sessionIds);
   const first = summaries.first;
   const second = summaries.second;
   const result = buildResult({
+    arm: config.arm,
     runId: config.runId,
     testRepo: config.testRepo,
     limits: config.limits,
@@ -119,12 +123,14 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     mergesOnStaging: merges.length,
     cardVersions: cards.length,
     daemons: daemonStats,
-    strayCards: strayAgentIds(cards, expectedAgentIds(config.logins, i.sessionIds)),
+    strayCards: strayAgentIds(cards, expectedIds),
     observedModels: [...new Set([...(first?.models ?? []), ...(second?.models ?? [])])] as string[],
     observedEfforts: [
       ...new Set([...(first?.efforts ?? []), ...(second?.efforts ?? [])]),
     ] as string[],
   });
+  // The recorder reads this precomputed grade (record-run.mjs --grade-file) instead of grading again.
+  if (grade) await writeFile(join(runDir, "grade.json"), `${JSON.stringify(grade, null, 1)}\n`);
   await writeResult(runDir, result, log);
   return result;
 }

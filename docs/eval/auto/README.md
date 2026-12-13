@@ -42,6 +42,15 @@ Then the real run:
 node docs/eval/auto/src/run-scenario.ts --yes
 ```
 
+`--arm als|control` picks the arm (default `als`). The control arm changes three things and nothing else: no ALS
+daemons, a session settings file with no ALS hooks (`{}`), and an MCP config with only the `ccd_turn` task-list
+stub. The task-list tool stays in both arms: it is not ALS, and it keeps the arms comparable. In a control run
+`agent-sync` must stay empty, so any card there makes the run `invalid`.
+
+```bash
+node docs/eval/auto/src/run-scenario.ts --arm control --yes
+```
+
 Without `--yes` it lists the destructive steps and asks you to type `yes`. Exit code 0 means `pass`; 1 means
 anything else; 2 means a usage error or a refusal.
 
@@ -82,8 +91,30 @@ anything else; 2 means a usage error or a refusal.
 5. **Record and grade.** It exports usage numbers from both transcripts, reads `staging` and the `agent-sync`
    history, computes the recorder's verdict, and runs the acceptance grader on the final `staging`.
 
+6. **Publish.** Unless `--no-publish` is given, the run is pushed to the `eval-data` branch in the format the
+   human recorder writes (see "Publishing"). A publish failure is logged and does not change the status.
+
 The model and effort are fixed: `claude-sonnet-5-5` at `medium`, the same as the human runs. They are constants
 in `src/config.ts`, and passing `--model` or `--effort` is an error.
+
+## Publishing
+
+After `result.json` is written, `src/publish.ts` replays the finished run through `record-run.mjs` (its exported
+`main`, with `--since <run start> --once --skip-preflight`), so the files are exactly the recorder's:
+`runs/s1-<arm>-<runId>/<role>/{who,summary,usage,git,verdict,run-log-row,als-output}` plus `grade.json` for
+first. The order is second, first, second, so each verdict sees both summaries. The grade comes from
+`<runDir>/grade.json` (`--grade-file`), the one finalize already computed. The ALS arm passes each daemon log as
+`--als-log`. The whole `result.json` is then written as `runs/s1-<arm>-<runId>/auto.json`, and committed and
+pushed as `als-recorder`.
+
+- **Where:** the `eval-data` branch of the test repo (`gokulsankar2/tasklane-auto`), cloned at
+  `~/.als-eval-auto/eval-data`. The clone pushes through `gh` (`credential.helper '!gh auth git-credential'`,
+  repo-local), like the test clones. No token is written anywhere.
+- **The reset leaves `eval-data` alone**, and the runner's preflight ignores it. Without that, the next run's
+  reset would delete the branch.
+- **Failure:** result.json gets `published: false` and `publishError`. On success, `published: true` and
+  `recorderRunId`.
+- **`--no-publish`** keeps the run local.
 
 ## Limits (fail closed)
 
@@ -122,8 +153,9 @@ Everything goes under `~/.als-eval-auto/` (`--work-dir` to change it):
   never stored.
 - `clones/{first,second}` and `state/{first,second}`: reused, and reset at the start of every run.
 - `run.lock`: stops two runs from overlapping.
+- `eval-data/`: the data clone (see "Publishing").
 
-Nothing is pushed to the `eval-data` branch, and nothing is committed. The full transcripts stay where Claude Code
+Nothing is committed to any code branch. The full transcripts stay where Claude Code
 always writes them (`~/.claude/projects/`): treat them as private, and anonymize before you commit any of it.
 
 ## Safety notes
@@ -173,7 +205,8 @@ always writes them (`~/.claude/projects/`): treat them as private, and anonymize
   written), but the entrypoint is `sdk-cli` and the permission mode is `auto` with no human to approve anything.
 - **Logins** are `als-sim-first` / `als-sim-second`, not `gokulsankar2` / `vsankarv`, and both run on one
   machine, so there is no clock skew between machines.
-- The result is local only and never pushed to `eval-data`, so it doesn't mix with the human data.
+- Published runs go to the same `eval-data` layout as the human runs, but into the test repo's branch, not the
+  human data branch. Their `who.json` people are `als-sim-first` / `als-sim-second`, and `auto.json` marks them.
 
 ## Still manual
 
@@ -192,7 +225,8 @@ All decision logic is pure and unit-tested; the I/O modules are thin.
 - `limits.ts`: every fail-closed rule.
 - `orchestrate.ts`: the second-first protocol state machine, with an injected clock, sleep, launcher and probes.
 - `result.ts`: `result.json` and pass/fail/low_score/invalid.
-- `als-config.ts`: the hooks, MCP, claude and daemon command builders.
+- `als-config.ts`: the hooks, MCP, claude and daemon command builders (arm-aware).
+- `publish.ts`: replays a finished run through `record-run.mjs` and pushes it to `eval-data`.
 - `daemon-host.ts`: starts `als daemon` from encoded arguments (see "ALS, headless").
 - `plan-tool-server.ts`: the stub `ccd_turn` task-list MCP server.
 - `session.ts`, `daemon.ts`, `reset.ts`, `probes.ts`, `finalize.ts`, `lock.ts`: the I/O.

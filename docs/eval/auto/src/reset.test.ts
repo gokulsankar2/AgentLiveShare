@@ -42,6 +42,8 @@ describe("reset helpers", () => {
       ["refs/heads/agent-sync", SHA],
     ]);
     expect(verifyResetRefs(bad, SHA)).toHaveLength(2);
+    const withData = new Map([...ok, ["refs/heads/eval-data", "e".repeat(40)]]);
+    expect(verifyResetRefs(withData, SHA)).toEqual([]);
   });
   it("checks paths inside a dir", () => {
     expect(insideDir("/w/state/first", "/w")).toBe(true);

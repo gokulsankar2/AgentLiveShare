@@ -22,10 +22,14 @@ export function parseAuthStatus(text: string): boolean {
 export const NOT_SIGNED_IN = "the standalone claude CLI is not signed in: run `claude auth login`";
 
 export function destructivePlan(c: RunConfig): string[] {
+  const publish = c.publish
+    ? [`Push this run's numbers to the eval-data branch of ${c.testRepo} (--no-publish to skip)`]
+    : [];
   return [
     `Archive every branch of ${c.testRepo} that differs from the baseline under refs/archive/before-${c.runId}/`,
     `FORCE-PUSH staging and main of ${c.testRepo} back to the v0-baseline commit`,
     `DELETE every other branch of ${c.testRepo}, including agent-sync`,
     `git reset --hard both local clones under ${c.workDir}/clones and wipe both ALS state dirs`,
+    ...publish,
   ];
 }

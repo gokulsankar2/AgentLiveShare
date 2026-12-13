@@ -37,7 +37,12 @@ export interface RunConfig {
   dryRun: boolean;
   grade: boolean;
   yes: boolean;
+  arm: Arm;
+  /** Push the finished run to the eval-data branch through record-run.mjs (publish.ts). */
+  publish: boolean;
 }
+
+export type Arm = "als" | "control";
 
 export const USAGE = `Usage: run-scenario [options]
   --test-repo <owner/name>        throwaway repo (default ${DEFAULT_TEST_REPO})
@@ -51,6 +56,8 @@ export const USAGE = `Usage: run-scenario [options]
   --go-fallback-sec <n>           default 120
   --max-five-hour-pct <n>         stop if plan five-hour usage passes this (default 95)
   --max-weekly-pct <n>            same for the weekly window (default 90)
+  --arm als|control               control = no ALS daemons, hooks or MCP server (default als)
+  --no-publish                    keep the result local; skip the push to eval-data
   --dry-run  --no-grade  --yes  --help
 Model and effort are fixed at ${DEV_MODEL}/${DEV_EFFORT}.`;
 
@@ -100,6 +107,8 @@ export function parseRunArgs(
         "max-weekly-pct": { type: "string" },
         "dry-run": { type: "boolean" },
         "no-grade": { type: "boolean" },
+        "no-publish": { type: "boolean" },
+        arm: { type: "string" },
         yes: { type: "boolean" },
         help: { type: "boolean" },
       },
@@ -143,6 +152,9 @@ export function parseRunArgs(
   if (tb > 200) return fail("--total-budget-usd must be <= 200");
   if (sb > tb) return fail("--session-budget-usd must not exceed --total-budget-usd");
 
+  const arm = str("arm") ?? "als";
+  if (arm !== "als" && arm !== "control") return fail(`--arm must be als or control (got ${arm})`);
+
   const runId = str("run-id") ?? defaultRunId(opts.now);
   if (!RUN_ID_RE.test(runId)) return fail(`--run-id must match ${RUN_ID_RE}`);
 
@@ -167,6 +179,8 @@ export function parseRunArgs(
       dryRun: values["dry-run"] === true,
       grade: values["no-grade"] !== true,
       yes: values.yes === true,
+      arm,
+      publish: values["no-publish"] !== true,
     },
   };
 }

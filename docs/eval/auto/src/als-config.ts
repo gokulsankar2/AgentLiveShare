@@ -9,7 +9,7 @@ import {
   mergeAlsHooks,
   shellQuote,
 } from "@als/core";
-import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
+import { type Arm, DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import { encodeArgs } from "./daemon-host.ts";
 import type { LaunchRequest } from "./orchestrate.ts";
 import { PLAN_SERVER_NAME } from "./plan-tool-server.ts";
@@ -27,6 +27,10 @@ export function buildHookCommands(node: string, alsJs: string, stateDir: string)
 
 export const buildHookSettings = (cmds: HookCommands) => mergeAlsHooks({}, cmds);
 
+/** The control arm has no ALS hooks at all: an empty settings object. */
+export const buildSettings = (arm: Arm, cmds: HookCommands): object =>
+  arm === "control" ? {} : buildHookSettings(cmds);
+
 /** The server must be named exactly "als": export-usage recognises ALS tools as mcp__als__*. */
 /**
  * The session's MCP servers: ALS, plus the stub task-list server (plan-tool-server.ts) registered as "ccd_turn" so
@@ -38,17 +42,16 @@ export function buildMcpConfig(
   stateDir: string,
   repoRoot: string,
   planToolJs: string,
+  arm: Arm = "als",
 ) {
-  return {
-    mcpServers: {
-      als: {
-        type: "stdio",
-        command: node,
-        args: [mcpJs, "--state-dir", stateDir, "--repo-root", repoRoot],
-      },
-      [PLAN_SERVER_NAME]: { type: "stdio", command: node, args: [planToolJs] },
-    },
+  const plan = { type: "stdio", command: node, args: [planToolJs] };
+  const als = {
+    type: "stdio",
+    command: node,
+    args: [mcpJs, "--state-dir", stateDir, "--repo-root", repoRoot],
   };
+  // The plan tool is not ALS: it stays in the control arm so the two arms stay comparable.
+  return { mcpServers: { ...(arm === "als" ? { als } : {}), [PLAN_SERVER_NAME]: plan } };
 }
 
 export function buildClaudeArgs(
@@ -158,6 +161,7 @@ export type Role = "first" | "second";
 
 /** Per-role settings and MCP config files in the run folder. Returns their paths. */
 export async function writeRoleConfigs(o: {
+  arm?: Arm;
   runDir: string;
   role: Role;
   node: string;
@@ -170,11 +174,12 @@ export async function writeRoleConfigs(o: {
   await mkdir(o.runDir, { recursive: true });
   const settingsPath = join(o.runDir, `${o.role}-settings.json`);
   const mcpPath = join(o.runDir, `${o.role}-mcp.json`);
-  const settings = buildHookSettings(buildHookCommands(o.node, o.alsJs, o.stateDir));
+  const arm = o.arm ?? "als";
+  const settings = buildSettings(arm, buildHookCommands(o.node, o.alsJs, o.stateDir));
   await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   await writeFile(
     mcpPath,
-    `${JSON.stringify(buildMcpConfig(o.node, o.mcpJs, o.stateDir, o.clone, o.planToolJs), null, 2)}\n`,
+    `${JSON.stringify(buildMcpConfig(o.node, o.mcpJs, o.stateDir, o.clone, o.planToolJs, arm), null, 2)}\n`,
   );
   return { settingsPath, mcpPath };
 }

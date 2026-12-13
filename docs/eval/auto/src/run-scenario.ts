@@ -23,6 +23,7 @@ import { acquireLock } from "./lock.ts";
 import { type OrchestrationResult, orchestrate, type SessionHandle } from "./orchestrate.ts";
 import { destructivePlan, NOT_SIGNED_IN, parseAuthStatus, redactPromptArg } from "./plan.ts";
 import { createProbes } from "./probes.ts";
+import { publishRun, realPublishDeps, withPublishOutcome } from "./publish.ts";
 import { ensureClone, preflightBoth, resetClone, resetRemote, wipeState } from "./reset.ts";
 import { buildResult } from "./result.ts";
 import { cleanSessionEnv, launchClaude } from "./session.ts";
@@ -104,6 +105,9 @@ export async function runScenario(argv: string[]): Promise<number> {
   // Fixed up front so each daemon tracks exactly its own session's transcript (see daemonCliArgs).
   const sessionIds: Record<Role, string> = { first: randomUUID(), second: randomUUID() };
 
+  console.log(
+    `arm: ${config.arm}${config.arm === "control" ? " (no ALS daemons, hooks or MCP server)" : ""}`,
+  );
   console.log(["Destructive plan:", ...destructivePlan(config).map((l) => `  - ${l}`)].join("\n"));
   if (config.dryRun) {
     const sample = {
@@ -116,7 +120,7 @@ export async function runScenario(argv: string[]): Promise<number> {
     console.log(
       `claude ${redactPromptArg(buildClaudeArgs(sample, { settingsPath: join(runDir, "first-settings.json"), mcpPath: join(runDir, "first-mcp.json"), sessionBudgetUsd: config.limits.sessionBudgetUsd })).join(" ")}`,
     );
-    for (const r of ROLES) {
+    for (const r of config.arm === "als" ? ROLES : []) {
       console.log(
         `node ${buildDaemonArgs({ alsJs: bins.alsJs, testRepo: config.testRepo, login: config.logins[r], clone: cloneDir(r), stateDir: stateDir(r), projectsDir, sessionId: sessionIds[r] }).join(" ")}`,
       );
@@ -175,6 +179,7 @@ export async function runScenario(argv: string[]): Promise<number> {
       await resetClone(clones[r], false, log);
       await wipeState(stateDir(r), config.workDir);
       cfgPaths[r] = await writeRoleConfigs({
+        arm: config.arm,
         runDir,
         role: r,
         node: process.execPath,
@@ -193,7 +198,7 @@ export async function runScenario(argv: string[]): Promise<number> {
     )
       throw new Error("recorder preflight failed after reset");
 
-    for (const r of ROLES) {
+    for (const r of config.arm === "als" ? ROLES : []) {
       daemons[r] = await startDaemon({
         args: buildDaemonArgs({
           alsJs: bins.alsJs,
@@ -257,6 +262,23 @@ export async function runScenario(argv: string[]): Promise<number> {
       log,
     });
     status = result.status;
+    if (config.publish) {
+      const outcome = await publishRun(
+        {
+          arm: config.arm,
+          runId: config.runId,
+          runDir,
+          startIso,
+          logins: config.logins,
+          clones,
+          dataDir: join(config.workDir, "eval-data"),
+          dataRemote: `https://github.com/${config.testRepo}.git`,
+          result,
+        },
+        realPublishDeps(log),
+      );
+      await writeResult(runDir, withPublishOutcome(result, outcome), log).catch(() => {});
+    }
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
     console.error(`run failed: ${detail}`);
@@ -275,6 +297,7 @@ export async function runScenario(argv: string[]): Promise<number> {
     await writeResult(
       runDir,
       buildResult({
+        arm: config.arm,
         runId: config.runId,
         testRepo: config.testRepo,
         limits: config.limits,

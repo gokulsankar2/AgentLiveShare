@@ -540,6 +540,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
       "idle-exit-minutes": { type: "string", default: "10" },
       "no-push": { type: "boolean", default: false },
       "no-grade": { type: "boolean", default: false },
+      "grade-file": { type: "string" }, // a precomputed grade JSON, written as grade.json by the first role
       once: { type: "boolean", default: false },
       "skip-preflight": { type: "boolean", default: false },
       "preflight-only": { type: "boolean", default: false },
@@ -601,7 +602,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
   // for both), and never on a replay: a replay's staging may have been reset since.
   const gradeEnabled = v.role === "first" && !v["no-grade"] && !v.since;
   let gradeTried = false;
-  let grade = null;
+  let grade = v.role === "first" && v["grade-file"] ? await readJson(resolve(v["grade-file"])) ?? null : null;
   const tmp = join(tmpdir(), `als-recorder-usage-${process.pid}.json`);
 
   const tick = async () => {

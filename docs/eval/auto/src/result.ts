@@ -1,4 +1,4 @@
-import { DEV_EFFORT, DEV_MODEL, type Limits } from "./config.ts";
+import { type Arm, DEV_EFFORT, DEV_MODEL, type Limits } from "./config.ts";
 import type { Breach } from "./limits.ts";
 import type { OrchestrationResult, Phase, Role, SessionOutcome } from "./orchestrate.ts";
 import type { PlanUsage } from "./stream.ts";
@@ -63,7 +63,7 @@ export interface RunResult {
   schema: "als-eval-auto/1";
   runId: string;
   scenario: 1;
-  arm: "als";
+  arm: Arm;
   testRepo: string;
   startedAt: string;
   endedAt: string;
@@ -81,6 +81,11 @@ export interface RunResult {
   strayCards: string[];
   status: "pass" | "fail" | "low_score" | "invalid";
   statusReasons: string[];
+  /** Set by publish.ts after the push to eval-data; never changes `status`. */
+  published?: boolean;
+  publishError?: string;
+  /** The recorder's run id on eval-data (`s1-<arm>-<runId>`), when it was published. */
+  recorderRunId?: string;
 }
 
 /** model/effort record what we launched with (they are fixed), not what was observed. */
@@ -108,6 +113,15 @@ export function expectedAgentIds(
   sessionIds: { first: string; second: string },
 ): string[] {
   return (["first", "second"] as const).map((r) => `${logins[r]}--${sessionIds[r].slice(0, 8)}`);
+}
+
+/** Control runs publish nothing, so no agentId is expected there and any card is stray. */
+export function expectedIdsForArm(
+  arm: Arm,
+  logins: { first: string; second: string },
+  sessionIds: { first: string; second: string },
+): string[] {
+  return arm === "control" ? [] : expectedAgentIds(logins, sessionIds);
 }
 
 /**
@@ -195,6 +209,7 @@ export function classify(i: {
 }
 
 export function buildResult(i: {
+  arm?: Arm;
   runId: string;
   testRepo: string;
   limits: Limits;
@@ -223,7 +238,7 @@ export function buildResult(i: {
     schema: "als-eval-auto/1",
     runId: i.runId,
     scenario: 1,
-    arm: "als",
+    arm: i.arm ?? "als",
     testRepo: i.testRepo,
     startedAt: new Date(o.startedAt).toISOString(),
     endedAt: new Date(o.endedAt).toISOString(),

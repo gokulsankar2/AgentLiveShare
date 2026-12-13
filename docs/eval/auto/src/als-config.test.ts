@@ -1,3 +1,6 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HOOK_MARKER, mergeAlsHooks } from "@als/core";
 import { describe, expect, it } from "vitest";
 import {
@@ -6,10 +9,12 @@ import {
   buildHookCommands,
   buildHookSettings,
   buildMcpConfig,
+  buildSettings,
   daemonCliArgs,
   missingBinaries,
   resolveBinaries,
   transcriptPath,
+  writeRoleConfigs,
 } from "./als-config.ts";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import { decodeArgs } from "./daemon-host.ts";
@@ -119,9 +124,47 @@ describe("hooks and mcp config", () => {
   it("names the MCP servers exactly als and ccd_turn", () => {
     const m = buildMcpConfig("node", "/m.js", "/s", "/c", "/plan.ts");
     expect(Object.keys(m.mcpServers)).toEqual(["als", "ccd_turn"]);
-    expect(m.mcpServers.als.args).toEqual(["/m.js", "--state-dir", "/s", "--repo-root", "/c"]);
+    expect(m.mcpServers.als?.args).toEqual(["/m.js", "--state-dir", "/s", "--repo-root", "/c"]);
     // ALS maps mcp__ccd_turn__update_plan / wrap_up to card tasks (core TODO_TOOLS).
     expect(m.mcpServers.ccd_turn).toEqual({ type: "stdio", command: "node", args: ["/plan.ts"] });
+  });
+});
+
+describe("control arm configs", () => {
+  const cmds = buildHookCommands("node", "/als.js", "/s");
+  it("has no ALS hooks", () => {
+    expect(buildSettings("control", cmds)).toEqual({});
+    expect(JSON.stringify(buildSettings("control", cmds))).not.toContain("--als-hook");
+    expect(buildSettings("als", cmds)).toEqual(buildHookSettings(cmds));
+  });
+  it("has the plan server but no als server", () => {
+    const m = buildMcpConfig("node", "/m.js", "/s", "/c", "/plan.ts", "control");
+    expect(Object.keys(m.mcpServers)).toEqual(["ccd_turn"]);
+  });
+  it("writeRoleConfigs writes them to disk, and still writes both servers for als", async () => {
+    const base = {
+      role: "first" as const,
+      node: "node",
+      alsJs: "/als.js",
+      mcpJs: "/m.js",
+      planToolJs: "/plan.ts",
+      stateDir: "/s",
+      clone: "/c",
+    };
+    const dir = await mkdtemp(join(tmpdir(), "als-cfg-"));
+    const ctl = await writeRoleConfigs({ ...base, arm: "control", runDir: join(dir, "c") });
+    const ctlSettings = await readFile(ctl.settingsPath, "utf8");
+    const ctlMcp = JSON.parse(await readFile(ctl.mcpPath, "utf8"));
+    expect(ctlSettings).not.toContain("--als-hook");
+    expect(JSON.parse(ctlSettings)).toEqual({});
+    expect(ctlMcp.mcpServers.als).toBeUndefined();
+    expect(ctlMcp.mcpServers.ccd_turn).toBeDefined();
+    const als = await writeRoleConfigs({ ...base, arm: "als", runDir: join(dir, "a") });
+    expect(await readFile(als.settingsPath, "utf8")).toContain("--als-hook");
+    expect(Object.keys(JSON.parse(await readFile(als.mcpPath, "utf8")).mcpServers)).toEqual([
+      "als",
+      "ccd_turn",
+    ]);
   });
 });
 

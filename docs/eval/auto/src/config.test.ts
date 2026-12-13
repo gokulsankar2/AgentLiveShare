@@ -18,7 +18,28 @@ describe("parseRunArgs", () => {
       dryRun: false,
       grade: true,
       yes: false,
+      arm: "als",
+      publish: true,
     });
+  });
+
+  it("parses --arm and --no-publish", () => {
+    const r = parse(["--arm", "control", "--no-publish"]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.config).toMatchObject({
+      arm: "control",
+      publish: false,
+      runId: "auto-20261212-030405",
+    });
+    const a = parse(["--arm=als"]);
+    if (!a.ok) throw new Error(a.error);
+    expect(a.config.arm).toBe("als");
+  });
+
+  it("rejects an unknown arm", () => {
+    const r = parse(["--arm", "both"]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/--arm must be als or control/);
   });
 
   it("parses numeric flags and booleans", () => {

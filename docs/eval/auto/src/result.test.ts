@@ -5,6 +5,7 @@ import {
   buildResult,
   classify,
   expectedAgentIds,
+  expectedIdsForArm,
   strayAgentIds,
   toSessionRecord,
 } from "./result.ts";
@@ -108,6 +109,7 @@ describe("toSessionRecord / buildResult", () => {
       schema: "als-eval-auto/1",
       runId: "r1",
       status: "pass",
+      arm: "als",
       mergesOnStaging: 2,
     });
     expect(r.sessions).toHaveLength(1);
@@ -187,5 +189,44 @@ describe("stray cards", () => {
     expect(
       classify({ ...base, failure: { kind: "turns", detail: "x" }, strayCards: ["a"] }).status,
     ).toBe("fail");
+  });
+});
+
+describe("control arm", () => {
+  const logins = { first: "a", second: "b" };
+  const sids = { first: "11111111-x", second: "22222222-y" };
+  it("expects no cards on agent-sync, so any card makes the run invalid", () => {
+    expect(expectedIdsForArm("als", logins, sids)).toEqual(["a--11111111", "b--22222222"]);
+    expect(expectedIdsForArm("control", logins, sids)).toEqual([]);
+    const stray = strayAgentIds(
+      [{ agentId: "a--11111111" }],
+      expectedIdsForArm("control", logins, sids),
+    );
+    expect(stray).toEqual(["a--11111111"]);
+    expect(classify({ ...base, strayCards: stray }).status).toBe("invalid");
+  });
+  it("records the arm in the result", () => {
+    const o = {
+      ok: true,
+      failure: null,
+      outcomes: [],
+      goAt: 1,
+      goReason: "work" as const,
+      followUpSentAt: 2,
+      startedAt: 1,
+      endedAt: 2,
+    } as OrchestrationResult;
+    const r = buildResult({
+      arm: "control",
+      runId: "r",
+      testRepo: "t",
+      limits: DEFAULT_LIMITS,
+      orchestration: o,
+      ...base,
+      usageSummaries: { first: {}, second: {} },
+      mergesOnStaging: 0,
+      cardVersions: 0,
+    });
+    expect(r.arm).toBe("control");
   });
 });

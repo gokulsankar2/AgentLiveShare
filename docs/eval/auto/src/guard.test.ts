@@ -111,6 +111,18 @@ describe("planRemoteReset", () => {
     ]);
     expect(plan.deleteBranches.sort()).toEqual(["agent-sync", "feature/x"]);
   });
+  it("leaves the eval-data branch alone", () => {
+    const refs = new Map([
+      ["refs/heads/main", SHA],
+      ["refs/heads/staging", SHA],
+      ["refs/heads/eval-data", OTHER],
+    ]);
+    expect(planRemoteReset(refs, SHA)).toEqual({
+      archive: [],
+      forceToBaseline: [],
+      deleteBranches: [],
+    });
+  });
   it("is a no-op on a clean repo", () => {
     const refs = new Map([
       ["refs/heads/main", SHA],

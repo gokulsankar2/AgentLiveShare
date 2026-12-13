@@ -3,9 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { git, preflight } from "../../record-run.mjs";
+import { evaluatePreflight, git, readPreflightState } from "../../record-run.mjs";
 import type { RemoteResetPlan } from "./guard.ts";
-import { checkClone, checkTestRepo, planRemoteReset } from "./guard.ts";
+import { checkClone, checkTestRepo, DATA_BRANCH, planRemoteReset } from "./guard.ts";
 
 const execFileP = promisify(execFile);
 
@@ -41,7 +41,12 @@ export function verifyResetRefs(refs: ReadonlyMap<string, string>, baseline: str
     if (refs.get(`refs/heads/${b}`) !== baseline) problems.push(`${b} is not at the baseline`);
   }
   for (const r of refs.keys()) {
-    if (r.startsWith("refs/heads/") && r !== "refs/heads/main" && r !== "refs/heads/staging")
+    if (
+      r.startsWith("refs/heads/") &&
+      r !== "refs/heads/main" &&
+      r !== "refs/heads/staging" &&
+      r !== `refs/heads/${DATA_BRANCH}`
+    )
       problems.push(`stray branch ${r}`);
   }
   return problems;
@@ -208,8 +213,28 @@ export async function wipeState(stateDir: string, workDir: string): Promise<void
   await mkdir(stateDir, { recursive: true });
 }
 
+/**
+ * The recorder's preflight, except that the eval-data branch (where runs are published, on this same repo) is not
+ * a "leftover remote branch". record-run.mjs's own list doesn't know it, and we don't change that file for it.
+ */
+export async function preflightIgnoringData(
+  repoPath: string,
+  log: (m: string) => void,
+): Promise<boolean> {
+  log("checking that this clone and the tasklane remote are back at the baseline...");
+  const state = await readPreflightState(repoPath);
+  state.remote.branches = state.remote.branches.filter((b: string) => b !== DATA_BRANCH);
+  const result = evaluatePreflight(state);
+  for (const c of result.checks) {
+    log(`  ${c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
+    if (!c.ok) log(`        fix: ${c.fix}`);
+  }
+  log(result.ok ? "PREFLIGHT OK" : "PREFLIGHT FAILED");
+  return result.ok;
+}
+
 export async function preflightBoth(clones: string[], log: (m: string) => void): Promise<boolean> {
   let ok = true;
-  for (const c of clones) ok = (await preflight(c, log)) && ok;
+  for (const c of clones) ok = (await preflightIgnoringData(c, log)) && ok;
   return ok;
 }

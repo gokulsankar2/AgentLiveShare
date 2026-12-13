@@ -62,6 +62,9 @@ export interface RemoteResetPlan {
 
 const HEADS = "refs/heads/";
 
+/** The data branch publish.ts pushes run results to. A reset must never archive, delete or flag it. */
+export const DATA_BRANCH = "eval-data";
+
 export function planRemoteReset(
   refs: ReadonlyMap<string, string>,
   baseline: string,
@@ -71,7 +74,8 @@ export function planRemoteReset(
   const base = baseline.toLowerCase();
   const branches = [...refs.entries()]
     .filter(([ref]) => ref.startsWith(HEADS))
-    .map(([ref, sha]) => ({ branch: ref.slice(HEADS.length), sha }));
+    .map(([ref, sha]) => ({ branch: ref.slice(HEADS.length), sha }))
+    .filter((b) => b.branch !== DATA_BRANCH);
   const archive = branches.filter((b) => b.sha.toLowerCase() !== base);
   const forceToBaseline = (["staging", "main"] as const).filter(
     (n) => refs.get(HEADS + n)?.toLowerCase() !== base,
