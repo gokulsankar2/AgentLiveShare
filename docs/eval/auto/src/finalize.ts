@@ -8,6 +8,7 @@ import type { DaemonHandle } from "./daemon.ts";
 import type { OrchestrationResult } from "./orchestrate.ts";
 import {
   buildResult,
+  consumerMergeSha,
   type DaemonStats,
   expectedIdsForArm,
   noDaemonStats,
@@ -107,6 +108,23 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     }
   }
 
+  // The grade at the consumer's own merge, before the follow-up fixed anything (see consumerMergeSha).
+  let gradeAtConsumerMerge: unknown = null;
+  if (config.grade && grade && !grade.error) {
+    const sha = consumerMergeSha(merges, (grade as { sha?: string }).sha ?? null);
+    if (sha) {
+      try {
+        gradeAtConsumerMerge = await gradeRun({
+          repoPath: i.clones.first,
+          ref: sha,
+          log: (() => {}) as never,
+        });
+      } catch (e) {
+        gradeAtConsumerMerge = { error: e instanceof Error ? e.message : String(e) };
+      }
+    } else gradeAtConsumerMerge = grade;
+  }
+
   // agent-sync stays empty in the control arm, so any card there is stray.
   const expectedIds = expectedIdsForArm(config.arm, config.logins, i.sessionIds);
   const first = summaries.first;
@@ -129,6 +147,8 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
       ...new Set([...(first?.efforts ?? []), ...(second?.efforts ?? [])]),
     ] as string[],
   });
+  (result as RunResult & { gradeAtConsumerMerge?: unknown }).gradeAtConsumerMerge =
+    gradeAtConsumerMerge;
   // The recorder reads this precomputed grade (record-run.mjs --grade-file) instead of grading again.
   if (grade) await writeFile(join(runDir, "grade.json"), `${JSON.stringify(grade, null, 1)}\n`);
   await writeResult(runDir, result, log);

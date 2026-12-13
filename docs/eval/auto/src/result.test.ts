@@ -4,6 +4,7 @@ import type { OrchestrationResult, SessionOutcome } from "./orchestrate.ts";
 import {
   buildResult,
   classify,
+  consumerMergeSha,
   expectedAgentIds,
   expectedIdsForArm,
   strayAgentIds,
@@ -228,5 +229,17 @@ describe("control arm", () => {
       cardVersions: 0,
     });
     expect(r.arm).toBe("control");
+  });
+});
+
+describe("consumerMergeSha", () => {
+  const merges = [
+    { sha: "c0ffee2", at: "2026-12-13T01:05:48-05:00" },
+    { sha: "beef001", at: "2026-12-13T01:04:05-05:00" },
+  ];
+  it("is the second merge by time (the consumer's), unless it is the final tip", () => {
+    expect(consumerMergeSha(merges, "f1na1")).toBe("c0ffee2");
+    expect(consumerMergeSha(merges, "c0ffee2")).toBeNull();
+    expect(consumerMergeSha(merges.slice(1), "f1na1")).toBeNull();
   });
 });

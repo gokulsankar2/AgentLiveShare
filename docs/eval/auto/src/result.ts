@@ -137,6 +137,22 @@ export function strayAgentIds(cards: { agentId?: unknown }[], expected: string[]
   return [...new Set(stray)].sort();
 }
 
+/**
+ * The staging commit to grade "before the follow-up": the consumer's own merge, i.e. the second feature merge by
+ * time. With ALS the consumer should already have adapted to the producer's refactor here; without it, the
+ * follow-up prompt has to fix things. Null when there is no second merge, or when it is the final staging tip
+ * (then the final grade already says it).
+ */
+export function consumerMergeSha(
+  merges: { sha: string; at: string }[],
+  finalSha: string | null,
+): string | null {
+  const ordered = [...merges].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const cm = ordered[1];
+  if (!cm) return null;
+  return finalSha && cm.sha === finalSha ? null : cm.sha;
+}
+
 export function classify(i: {
   failure: Breach | null;
   verdict: { ok: boolean; complete: boolean; problems: string[] } | null;

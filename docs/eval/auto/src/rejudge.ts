@@ -21,6 +21,7 @@ import { DEFAULT_TEST_REPO } from "./config.ts";
 import { publishRun, realPublishDeps, withPublishOutcome } from "./publish.ts";
 import {
   classify,
+  consumerMergeSha,
   type DaemonStats,
   expectedIdsForArm,
   noDaemonStats,
@@ -108,6 +109,15 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
       grade = { passed: 0, total: 0, error: e instanceof Error ? e.message : String(e) };
     }
   }
+  let gradeAtConsumerMerge: unknown = null;
+  if (grade && !grade.error) {
+    const sha = consumerMergeSha(merges, (grade as { sha?: string }).sha ?? null);
+    gradeAtConsumerMerge = sha
+      ? await gradeRun({ repoPath: clones.first, ref: sha, log: (() => {}) as never }).catch(
+          (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }),
+        )
+      : grade;
+  }
   const sessionIds = Object.fromEntries(
     ROLES.map((r) => [r, old.sessions.find((s) => s.role === r)?.sessionId ?? ""]),
   ) as Record<Role, string>;
@@ -138,6 +148,7 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
     strayCards,
     status,
     statusReasons: reasons,
+    gradeAtConsumerMerge,
     rejudgedAt: new Date().toISOString(),
   } as RunResult;
   log(`${runId}: ${old.status} -> ${status}${reasons.length ? ` (${reasons.join("; ")})` : ""}`);
