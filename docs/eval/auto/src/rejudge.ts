@@ -84,6 +84,9 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
     await exportMain(["--repo-path", clones[role], "--since", startIso, "--out", out], () => {});
     summaries[role] = summarizeUsage(JSON.parse(await readFile(out, "utf8")));
   }
+  // The second agent's work start as the runner's probe saw it live; a re-judge can't see it again.
+  const workStartedAt = (old as { workStartedAt?: string | null }).workStartedAt ?? null;
+  (summaries.second as { workStartedAt?: string | null }).workStartedAt = workStartedAt;
   const { staging, cards } = await fetchTasklane(clones.first, startIso);
   const merges = staging.filter(
     (c: { isMerge: boolean; subject: string }) => c.isMerge && /feature\//.test(c.subject),
