@@ -33,6 +33,8 @@ export interface RunConfig {
   limits: Limits;
   logins: { first: string; second: string };
   goFallbackMs: number;
+  /** See OrchestratorConfig.startRule. */
+  startRule: "together" | "work";
   pollMs: number;
   dryRun: boolean;
   grade: boolean;
@@ -103,6 +105,7 @@ export function parseRunArgs(
         "total-budget-usd": { type: "string" },
         "run-timeout-min": { type: "string" },
         "go-fallback-sec": { type: "string" },
+        "start-rule": { type: "string" },
         "max-five-hour-pct": { type: "string" },
         "max-weekly-pct": { type: "string" },
         "dry-run": { type: "boolean" },
@@ -154,6 +157,9 @@ export function parseRunArgs(
 
   const arm = str("arm") ?? "als";
   if (arm !== "als" && arm !== "control") return fail(`--arm must be als or control (got ${arm})`);
+  const startRule = str("start-rule") ?? "together";
+  if (startRule !== "together" && startRule !== "work")
+    return fail(`--start-rule must be together or work (got ${startRule})`);
 
   const runId = str("run-id") ?? defaultRunId(opts.now);
   if (!RUN_ID_RE.test(runId)) return fail(`--run-id must match ${RUN_ID_RE}`);
@@ -175,6 +181,7 @@ export function parseRunArgs(
       },
       logins: { first: "als-sim-first", second: "als-sim-second" },
       goFallbackMs: gs * 1000,
+      startRule: startRule as "together" | "work",
       pollMs: 5000,
       dryRun: values["dry-run"] === true,
       grade: values["no-grade"] !== true,

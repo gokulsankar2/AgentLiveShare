@@ -151,6 +151,8 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     gradeAtConsumerMerge;
   // When the second agent began working, as the runner's probe saw it: the recorder's replay needs it (publish.ts).
   (result as RunResult & { workStartedAt?: string | null }).workStartedAt = i.workStartedAt;
+  // Which start rule the run used: runs are only comparable under the same rule (orchestrate.ts startRule).
+  (result as RunResult & { startRule?: string }).startRule = config.startRule;
   // The recorder reads this precomputed grade (record-run.mjs --grade-file) instead of grading again.
   if (grade) await writeFile(join(runDir, "grade.json"), `${JSON.stringify(grade, null, 1)}\n`);
   await writeResult(runDir, result, log);

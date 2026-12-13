@@ -21,7 +21,12 @@ interface Fake {
 }
 
 function harness(
-  opts: { limits?: Partial<Limits>; goFallbackMs?: number; onTick?: (t: number) => void } = {},
+  opts: {
+    limits?: Partial<Limits>;
+    goFallbackMs?: number;
+    startRule?: "together" | "work";
+    onTick?: (t: number) => void;
+  } = {},
 ) {
   let now = 1_000_000;
   const launches: Fake[] = [];
@@ -76,6 +81,7 @@ function harness(
     prompts,
     limits: { ...DEFAULT_LIMITS, ...opts.limits },
     goFallbackMs: opts.goFallbackMs ?? 120_000,
+    ...(opts.startRule ? { startRule: opts.startRule } : {}),
     pollMs: 1000,
   };
   const find = (role: string, phase: string) =>
@@ -114,6 +120,31 @@ describe("orchestrate", () => {
     expect(second.req).toMatchObject({ prompt: "P2", resume: false });
     expect(res.outcomes).toHaveLength(3);
     expect(res.followUpSentAt).not.toBeNull();
+  });
+
+  it("start rule together: the first starts right after the second, before any work is seen", async () => {
+    let tick = 0;
+    const h = harness({
+      startRule: "together",
+      onTick: () => {
+        tick++;
+        if (tick === 6) h.find("second", "task")?.end();
+        if (tick === 8) h.probes.merged = async () => true;
+        if (tick === 10) h.find("first", "task")?.end();
+        if (tick === 12) h.find("second", "followup")?.end();
+      },
+    });
+    const order: string[] = [];
+    const origLaunch = h.deps.launch;
+    h.deps.launch = (r) => {
+      order.push(`${r.role}/${r.phase}@${tick}`);
+      return origLaunch(r);
+    };
+    const res = await orchestrate(h.cfg, h.deps);
+    expect(res.ok).toBe(true);
+    expect(res.goReason).toBe("together");
+    // The second is still launched (and so prompted) first.
+    expect(order).toEqual(["second/task@0", "first/task@0", "second/followup@8"]);
   });
 
   it("(b) GO by fallback after goFallbackMs", async () => {

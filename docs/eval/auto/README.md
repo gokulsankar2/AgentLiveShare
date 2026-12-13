@@ -176,6 +176,14 @@ always writes them (`~/.claude/projects/`): treat them as private, and anonymize
 
 ## Differences from the human runs (read before comparing)
 
+- **Both developers start together.** Since 2026-12-13 the runner launches the first developer right after the
+  second (`--start-rule together`, the default); the second's message still goes first. The human protocol
+  (`--start-rule work`) waits until the second agent has begun working. With that rule the simulated pair finished
+  so close together that 3 of 6 runs were timing misses (the consumer merged 10 to 51 s after the producer). The
+  producer still merges well after the consumer has begun (170 s or later, against 35 to 80 s). Runs record their
+  rule as `startRule` in result.json and auto.json; only runs under the same rule are comparable, and the current
+  series counts `together` runs only.
+
 - **ALS runs as the CLI daemon, not the VS Code extension.** Both wrap the same `Daemon` class from
   `packages/core` at a 1 s tick. [ARCHITECTURE.md](../../ARCHITECTURE.md) §1.1 says "The extension is the only
   process that syncs". The CLI daemon (Week 2) predates this runner, and the spec doesn't describe it as a

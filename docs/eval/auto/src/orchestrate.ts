@@ -48,10 +48,16 @@ export interface OrchestratorConfig {
   prompts: { first: string; second: string; followUp: string };
   limits: Limits;
   goFallbackMs: number;
+  /**
+   * When the first developer starts. "work" is the human protocol: once the second agent has begun working (or the
+   * fallback). "together" (the default for simulated runs since 2026-12-13) starts the first right after the second
+   * is launched: with "work", the simulated pair finished so close together that 3 of 6 runs were timing misses.
+   */
+  startRule?: "together" | "work";
   pollMs: number;
 }
 
-export type GoReason = "work" | "fallback" | "second_ended";
+export type GoReason = "together" | "work" | "fallback" | "second_ended";
 
 export interface OrchestrationResult {
   ok: boolean;
@@ -197,7 +203,9 @@ export async function orchestrate(
     let first = find("first", "task");
 
     if (goAt === null) {
-      if (second.outcome) {
+      if (cfg.startRule === "together") {
+        goReason = "together";
+      } else if (second.outcome) {
         goReason = "second_ended";
       } else if (await probe("secondHasStarted", deps.secondHasStarted)) {
         goReason = "work";

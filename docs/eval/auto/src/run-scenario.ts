@@ -227,6 +227,7 @@ export async function runScenario(argv: string[]): Promise<number> {
         prompts: { first: prompts.first, second: prompts.second, followUp: prompts.followUp },
         limits: config.limits,
         goFallbackMs: config.goFallbackMs,
+        startRule: config.startRule,
         pollMs: config.pollMs,
       },
       {

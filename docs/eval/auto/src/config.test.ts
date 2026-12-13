@@ -5,6 +5,14 @@ const opts = { home: "/home/u", now: Date.UTC(2026, 11, 12, 3, 4, 5) };
 const parse = (a: string[]) => parseRunArgs(a, opts);
 
 describe("parseRunArgs", () => {
+  it("defaults to the start-together rule and accepts the human one", () => {
+    const parse = (a: string[]) => parseRunArgs(a, { home: "/h", now: 0 });
+    const d = parse([]);
+    const w = parse(["--start-rule", "work"]);
+    expect(d.ok && d.config.startRule).toBe("together");
+    expect(w.ok && w.config.startRule).toBe("work");
+    expect(parse(["--start-rule", "later"]).ok).toBe(false);
+  });
   it("applies defaults", () => {
     const r = parse([]);
     if (!r.ok) throw new Error(r.error);
