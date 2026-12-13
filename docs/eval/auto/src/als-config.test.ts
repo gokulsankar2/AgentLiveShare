@@ -9,6 +9,7 @@ import {
   daemonCliArgs,
   missingBinaries,
   resolveBinaries,
+  transcriptPath,
 } from "./als-config.ts";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import { decodeArgs } from "./daemon-host.ts";
@@ -55,6 +56,7 @@ describe("buildDaemonArgs", () => {
     clone: "/home/x/clones/first",
     stateDir: "/s",
     projectsDir: "/p",
+    sessionId: "1234abcd-0000-4000-8000-000000000000",
   };
   it("runs the CLI through daemon-host.ts with the CLI arguments encoded", () => {
     const a = buildDaemonArgs(d);
@@ -74,12 +76,22 @@ describe("buildDaemonArgs", () => {
       "/s",
       "--projects-dir",
       "/p",
+      "--session",
+      "/p/-home-x-clones-first/1234abcd-0000-4000-8000-000000000000.jsonl",
     ]);
   });
   it("keeps the repo name out of the command line, so `pkill -f tasklane` misses the daemon", () => {
     const cmdline = buildDaemonArgs(d).join(" ");
     expect(cmdline).not.toMatch(/tasklane/i);
     expect(cmdline).not.toContain("gokulsankar2");
+  });
+});
+
+describe("transcriptPath", () => {
+  it("uses Claude Code's project slug: every non-alphanumeric character becomes -", () => {
+    expect(transcriptPath("/p", "/Users/a/.als-eval-auto/clones/first", "sid")).toBe(
+      "/p/-Users-a--als-eval-auto-clones-first/sid.jsonl",
+    );
   });
 });
 

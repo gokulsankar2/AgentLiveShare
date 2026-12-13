@@ -2,7 +2,13 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOOK_MARKER, type HookCommands, mergeAlsHooks, shellQuote } from "@als/core";
+import {
+  claudeProjectSlug,
+  HOOK_MARKER,
+  type HookCommands,
+  mergeAlsHooks,
+  shellQuote,
+} from "@als/core";
 import { DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import { encodeArgs } from "./daemon-host.ts";
 import type { LaunchRequest } from "./orchestrate.ts";
@@ -74,13 +80,24 @@ export function buildClaudeArgs(
   ];
 }
 
-/** The `als daemon` arguments, as the CLI takes them. */
+/** Where Claude Code writes a session's transcript: `<projects>/<slug of its cwd>/<session id>.jsonl`. */
+export function transcriptPath(projectsDir: string, cwd: string, sessionId: string): string {
+  return join(projectsDir, claudeProjectSlug(cwd), `${sessionId}.jsonl`);
+}
+
+/**
+ * The `als daemon` arguments, as the CLI takes them. `--session` limits the daemon to this run's own transcript.
+ * Without it the daemon publishes every transcript in the clone's folder touched in the last 30 minutes, so a run
+ * started soon after another showed the old run's sessions to the agents as idle teammates
+ * (auto-20261213-053936). The file need not exist yet: the daemon retries it on every scan.
+ */
 export function daemonCliArgs(o: {
   testRepo: string;
   login: string;
   clone: string;
   stateDir: string;
   projectsDir: string;
+  sessionId: string;
 }): string[] {
   return [
     "daemon",
@@ -94,6 +111,8 @@ export function daemonCliArgs(o: {
     o.stateDir,
     "--projects-dir",
     o.projectsDir,
+    "--session",
+    transcriptPath(o.projectsDir, o.clone, o.sessionId),
   ];
 }
 
@@ -108,6 +127,7 @@ export function buildDaemonArgs(o: {
   clone: string;
   stateDir: string;
   projectsDir: string;
+  sessionId: string;
 }): string[] {
   return [
     join(dirname(fileURLToPath(import.meta.url)), "daemon-host.ts"),

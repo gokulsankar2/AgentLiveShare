@@ -35,7 +35,8 @@ export interface SessionHandle {
 export interface OrchestratorDeps {
   clock(): number;
   sleep(ms: number): Promise<void>;
-  newSessionId(): string;
+  /** Fixed before the run, so each ALS daemon can be told exactly which transcript is its own. */
+  sessionId(role: Role): string;
   log(msg: string): void;
   /** The session itself enforces turns/timeout/per-session budget and reports a breach in its outcome. */
   launch(req: LaunchRequest): SessionHandle;
@@ -158,7 +159,7 @@ export async function orchestrate(
     sessions.find((s) => s.req.role === role && s.req.phase === phase);
 
   // 1. second developer first.
-  const secondId = deps.newSessionId();
+  const secondId = deps.sessionId("second");
   if (
     !start({
       role: "second",
@@ -211,7 +212,7 @@ export async function orchestrate(
             role: "first",
             phase: "task",
             prompt: cfg.prompts.first,
-            sessionId: deps.newSessionId(),
+            sessionId: deps.sessionId("first"),
             resume: false,
           })
         ) {

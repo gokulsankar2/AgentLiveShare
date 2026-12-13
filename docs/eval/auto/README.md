@@ -68,6 +68,13 @@ anything else; 2 means a usage error or a refusal.
    of that run. In the human runs the daemon lived in VS Code's extension host, which no such pattern matches. A
    watchdog also restarts a daemon that exits on its own (up to 5 times, 1 s apart, same state dir). Restarts and
    downtime go into `result.json`, and a daemon that could not be restarted makes the run `invalid`.
+
+   Each daemon tracks only its own developer's session (`als daemon --session <transcript>`). The session IDs are
+   created before the daemons start; the transcript doesn't exist yet at that point, and the daemon picks it up
+   once it appears. Without this, the daemon publishes every transcript in the clone's folder touched in the last
+   30 minutes. In `auto-20261213-053936`, which started five minutes after the run before it, both agents saw the
+   previous run's sessions as idle teammates. As a backstop, any card on `agent-sync` during the run from an agent
+   that isn't one of the run's two sessions makes the run `invalid`, and its agentId is listed under `strayCards`.
 4. **Sessions.** The second developer starts first. The first developer starts on GO: once the second agent has
    visibly begun working (a file edit in its transcript or changed files in its clone), or after 2 minutes. Once
    the second session has ended and the first developer's commit is on `staging`, the follow-up prompt is sent by
@@ -101,7 +108,8 @@ Everything goes under `~/.als-eval-auto/` (`--work-dir` to change it):
 
 - `runs/<runId>/result.json`:
   - status: `pass`, `fail`, `low_score` (grade below 80%) or `invalid` (a model or effort other than the fixed
-    ones showed up in the transcripts, or an ALS daemon stopped and could not be restarted), with the reasons
+    ones showed up in the transcripts, an ALS daemon stopped and could not be restarted, or a card from outside the run was on `agent-sync`), with
+    the reasons
   - `daemons`: each daemon's restarts, downtime in seconds, and whether the watchdog gave up
   - each session's role, phase, session id, model, effort, turns, cost and duration, and any breach
   - the recorder's verdict and the grader's checks

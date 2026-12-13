@@ -77,6 +77,8 @@ export interface RunResult {
   cardVersions: number;
   planUsage: PlanUsageSummary;
   daemons: DaemonStats;
+  /** agentIds of cards on agent-sync during the run that belong to no session of this run. */
+  strayCards: string[];
   status: "pass" | "fail" | "low_score" | "invalid";
   statusReasons: string[];
 }
@@ -100,6 +102,27 @@ export function toSessionRecord(o: SessionOutcome): SessionRecord {
   };
 }
 
+/** The agentIds this run's sessions publish under: `<login>--<first 8 hex of the session id>` (ARCHITECTURE §2.1). */
+export function expectedAgentIds(
+  logins: { first: string; second: string },
+  sessionIds: { first: string; second: string },
+): string[] {
+  return (["first", "second"] as const).map((r) => `${logins[r]}--${sessionIds[r].slice(0, 8)}`);
+}
+
+/**
+ * Cards on agent-sync during the run from any other agent. agent-sync is deleted at the start of every run, so
+ * one of these means the agents saw a teammate that wasn't part of the run (in auto-20261213-053936 the previous
+ * run's sessions came back as idle cards). Sorted, without duplicates.
+ */
+export function strayAgentIds(cards: { agentId?: unknown }[], expected: string[]): string[] {
+  const ok = new Set(expected);
+  const stray = cards
+    .map((c) => (typeof c.agentId === "string" ? c.agentId : "<no agentId>"))
+    .filter((id) => !ok.has(id));
+  return [...new Set(stray)].sort();
+}
+
 export function classify(i: {
   failure: Breach | null;
   verdict: { ok: boolean; complete: boolean; problems: string[] } | null;
@@ -107,8 +130,16 @@ export function classify(i: {
   observedModels: string[];
   observedEfforts: string[];
   daemons?: DaemonStats;
+  strayCards?: string[];
 }): { status: RunResult["status"]; reasons: string[] } {
   if (i.failure) return { status: "fail", reasons: [i.failure.detail] };
+
+  if (i.strayCards?.length) {
+    return {
+      status: "invalid",
+      reasons: [`cards from outside this run were on agent-sync: ${i.strayCards.join(", ")}`],
+    };
+  }
 
   const daemons = i.daemons ?? noDaemonStats();
   const gaveUp = (["first", "second"] as const).filter((r) => daemons[r].gaveUp);
@@ -176,6 +207,7 @@ export function buildResult(i: {
   observedModels: string[];
   observedEfforts: string[];
   daemons?: DaemonStats;
+  strayCards?: string[];
 }): RunResult {
   const o = i.orchestration;
   const { status, reasons } = classify({
@@ -185,6 +217,7 @@ export function buildResult(i: {
     observedModels: i.observedModels,
     observedEfforts: i.observedEfforts,
     ...(i.daemons ? { daemons: i.daemons } : {}),
+    ...(i.strayCards ? { strayCards: i.strayCards } : {}),
   });
   return {
     schema: "als-eval-auto/1",
@@ -204,6 +237,7 @@ export function buildResult(i: {
     cardVersions: i.cardVersions,
     planUsage: summarizePlanUsage(o.outcomes),
     daemons: i.daemons ?? noDaemonStats(),
+    strayCards: i.strayCards ?? [],
     status,
     statusReasons: reasons,
   };

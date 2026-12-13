@@ -26,14 +26,13 @@ function harness(
   let now = 1_000_000;
   const launches: Fake[] = [];
   const probes = { started: async () => false, merged: async () => false };
-  let ids = 0;
   const deps: OrchestratorDeps = {
     clock: () => now,
     sleep: async (ms) => {
       now += ms;
       opts.onTick?.(now);
     },
-    newSessionId: () => `sid-${++ids}`,
+    sessionId: (role) => `sid-${role}`,
     log: () => {},
     launch: (req) => {
       let resolve!: (o: SessionOutcome) => void;

@@ -6,7 +6,14 @@ import { computeVerdict, fetchTasklane, sanitizeLog, summarizeUsage } from "../.
 import type { RunConfig } from "./config.ts";
 import type { DaemonHandle } from "./daemon.ts";
 import type { OrchestrationResult } from "./orchestrate.ts";
-import { buildResult, type DaemonStats, noDaemonStats, type RunResult } from "./result.ts";
+import {
+  buildResult,
+  type DaemonStats,
+  expectedAgentIds,
+  noDaemonStats,
+  type RunResult,
+  strayAgentIds,
+} from "./result.ts";
 
 type Role = "first" | "second";
 
@@ -18,6 +25,7 @@ export interface FinalizeInput {
   orchestration: OrchestrationResult;
   startIso: string;
   workStartedAt: string | null;
+  sessionIds: Record<Role, string>;
   settleMs?: number;
   log: (m: string) => void;
 }
@@ -111,6 +119,7 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     mergesOnStaging: merges.length,
     cardVersions: cards.length,
     daemons: daemonStats,
+    strayCards: strayAgentIds(cards, expectedAgentIds(config.logins, i.sessionIds)),
     observedModels: [...new Set([...(first?.models ?? []), ...(second?.models ?? [])])] as string[],
     observedEfforts: [
       ...new Set([...(first?.efforts ?? []), ...(second?.efforts ?? [])]),

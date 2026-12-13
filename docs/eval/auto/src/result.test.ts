@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LIMITS, DEV_EFFORT, DEV_MODEL } from "./config.ts";
 import type { OrchestrationResult, SessionOutcome } from "./orchestrate.ts";
-import { buildResult, classify, toSessionRecord } from "./result.ts";
+import {
+  buildResult,
+  classify,
+  expectedAgentIds,
+  strayAgentIds,
+  toSessionRecord,
+} from "./result.ts";
 
 const okVerdict = { ok: true, complete: true, problems: [] as string[] };
 const base = {
@@ -137,5 +143,49 @@ describe("classify with daemon watchdog stats", () => {
       daemons: { first: { restarts: 1, downtimeSec: 1, gaveUp: true }, second: ok },
     });
     expect(r.status).toBe("fail");
+  });
+});
+
+describe("stray cards", () => {
+  const logins = { first: "als-sim-first", second: "als-sim-second" };
+  const ids = { first: "7be3e265-9e9a-4bde", second: "2388b524-a7b7-4f56" };
+  const expected = expectedAgentIds(logins, ids);
+
+  it("expects <login>--<first 8 of the session id> for each role", () => {
+    expect(expected).toEqual(["als-sim-first--7be3e265", "als-sim-second--2388b524"]);
+  });
+
+  it("finds cards from sessions outside the run (the auto-20261213-053936 leak)", () => {
+    const cards = [
+      { agentId: "als-sim-first--7be3e265" },
+      { agentId: "als-sim-second--3e044ca5" },
+      { agentId: "als-sim-first--e542b575" },
+      { agentId: "als-sim-second--3e044ca5" },
+      { agentId: "als-sim-second--2388b524" },
+      {},
+    ];
+    expect(strayAgentIds(cards, expected)).toEqual([
+      "<no agentId>",
+      "als-sim-first--e542b575",
+      "als-sim-second--3e044ca5",
+    ]);
+    expect(strayAgentIds(cards.slice(0, 1), expected)).toEqual([]);
+  });
+
+  it("makes the run invalid, after a failure but before anything else", () => {
+    const base = {
+      failure: null,
+      verdict: { ok: true, complete: true, problems: [] },
+      grade: { passed: 11, total: 11 },
+      observedModels: [DEV_MODEL],
+      observedEfforts: [DEV_EFFORT],
+    };
+    const r = classify({ ...base, strayCards: ["als-sim-first--e542b575"] });
+    expect(r.status).toBe("invalid");
+    expect(r.reasons[0]).toMatch(/outside this run.*e542b575/);
+    expect(classify({ ...base, strayCards: [] }).status).toBe("pass");
+    expect(
+      classify({ ...base, failure: { kind: "turns", detail: "x" }, strayCards: ["a"] }).status,
+    ).toBe("fail");
   });
 });

@@ -101,6 +101,8 @@ export async function runScenario(argv: string[]): Promise<number> {
   const stateDir = (r: Role) => join(config.workDir, "state", r);
   const cloneDir = (r: Role) => join(config.workDir, "clones", r);
   const projectsDir = join(homedir(), ".claude", "projects");
+  // Fixed up front so each daemon tracks exactly its own session's transcript (see daemonCliArgs).
+  const sessionIds: Record<Role, string> = { first: randomUUID(), second: randomUUID() };
 
   console.log(["Destructive plan:", ...destructivePlan(config).map((l) => `  - ${l}`)].join("\n"));
   if (config.dryRun) {
@@ -116,7 +118,7 @@ export async function runScenario(argv: string[]): Promise<number> {
     );
     for (const r of ROLES) {
       console.log(
-        `node ${buildDaemonArgs({ alsJs: bins.alsJs, testRepo: config.testRepo, login: config.logins[r], clone: cloneDir(r), stateDir: stateDir(r), projectsDir }).join(" ")}`,
+        `node ${buildDaemonArgs({ alsJs: bins.alsJs, testRepo: config.testRepo, login: config.logins[r], clone: cloneDir(r), stateDir: stateDir(r), projectsDir, sessionId: sessionIds[r] }).join(" ")}`,
       );
     }
     const existing = ROLES.map(cloneDir).filter((c) => existsSync(join(c, ".git")));
@@ -200,6 +202,7 @@ export async function runScenario(argv: string[]): Promise<number> {
           clone: clones[r],
           stateDir: stateDir(r),
           projectsDir,
+          sessionId: sessionIds[r],
         }),
         token,
       });
@@ -224,7 +227,7 @@ export async function runScenario(argv: string[]): Promise<number> {
       {
         clock: Date.now,
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-        newSessionId: randomUUID,
+        sessionId: (role) => sessionIds[role],
         log,
         launch: (req) => {
           if (interrupted) throw new Error("interrupted before launch");
@@ -250,6 +253,7 @@ export async function runScenario(argv: string[]): Promise<number> {
       orchestration,
       startIso,
       workStartedAt: probes.workStartedAt,
+      sessionIds,
       log,
     });
     status = result.status;

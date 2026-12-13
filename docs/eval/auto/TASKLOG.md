@@ -24,4 +24,7 @@ it.
 | 12 | Daemon watchdog: restart, `restarts`/`downtime`/`gaveUp` in result.json, `invalid` on give-up | worker | claude-sonnet-5-5 | medium | accepted after review and a real-process kill test (restart in about 1.2 s) |
 | 13 | `daemon-host.ts` (no repo name in the daemon's command line); `update_plan` returns a shape-teaching error on empty calls | orchestrator | claude-opus-5-5 | high | done; checked with pgrep and a real MCP client in tests |
 
+| 14 | Third live run (`auto-20261213-053936`) and its review: pass 11/11, daemons up, 7 and 5 tasks on cards; the previous run's sessions leaked in as idle cards; plans never advanced | orchestrator | claude-opus-5-5 (devs claude-sonnet-5-5, medium) | high | done; run counted as contaminated |
+| 15 | Per-run session scoping (`--session` with IDs created up front) and the `strayCards` → `invalid` backstop | orchestrator (small) | claude-opus-5-5 | high | done; checked with a real dry-run daemon on a transcript created late, and the detector run on run 3's data |
+
 No task failed at its tier, so nothing was moved up a tier.
