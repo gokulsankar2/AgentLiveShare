@@ -15,10 +15,13 @@ import { type Arm, DEFAULT_LIMITS } from "./config.ts";
 
 export interface SeriesRunSummary extends RunLike {
   planUsage?: {
-    fiveHour?: { after?: number | null };
-    weekly?: { after?: number | null };
+    fiveHour?: { after?: number | null; resetsAt?: string | null };
+    weekly?: { after?: number | null; resetsAt?: string | null };
   };
 }
+
+/** A full scenario-1 run uses ~13% of the 5h window; don't launch if >= 84% unless the window has reset. */
+export const DEFAULT_FIVE_HOUR_START_CEILING = 84;
 
 export function countValidByArm(
   runs: RunLike[],
@@ -51,15 +54,22 @@ export function nextArmToRun(o: {
 
 export function planLimitReached(
   latest: SeriesRunSummary | undefined,
-  maxFiveHourPct = DEFAULT_LIMITS.maxFiveHour * 100,
+  maxFiveHourPct = DEFAULT_FIVE_HOUR_START_CEILING,
   maxWeeklyPct = DEFAULT_LIMITS.maxWeekly * 100,
+  nowMs = Date.now(),
 ): string | null {
   const five = latest?.planUsage?.fiveHour?.after;
-  if (typeof five === "number" && five >= maxFiveHourPct) {
-    return `5-hour plan usage at ${five}% (>= ${maxFiveHourPct}%)`;
+  const fiveReset = latest?.planUsage?.fiveHour?.resetsAt;
+  const fiveStillActive =
+    !fiveReset || !Number.isFinite(Date.parse(fiveReset)) || nowMs < Date.parse(fiveReset);
+  if (typeof five === "number" && five >= maxFiveHourPct && fiveStillActive) {
+    return `5-hour plan usage at ${five}% (>= ${maxFiveHourPct}%${fiveReset ? `, resets at ${fiveReset}` : ""})`;
   }
   const week = latest?.planUsage?.weekly?.after;
-  if (typeof week === "number" && week >= maxWeeklyPct) {
+  const weekReset = latest?.planUsage?.weekly?.resetsAt;
+  const weekStillActive =
+    !weekReset || !Number.isFinite(Date.parse(weekReset)) || nowMs < Date.parse(weekReset);
+  if (typeof week === "number" && week >= maxWeeklyPct && weekStillActive) {
     return `weekly plan usage at ${week}% (>= ${maxWeeklyPct}%)`;
   }
   return null;

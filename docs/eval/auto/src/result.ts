@@ -6,8 +6,8 @@ import type { PlanUsage } from "./stream.ts";
 export const LOW_SCORE_THRESHOLD = 0.8;
 
 export interface PlanUsageSummary {
-  fiveHour: { before: number | null; after: number | null };
-  weekly: { before: number | null; after: number | null };
+  fiveHour: { before: number | null; after: number | null; resetsAt?: string | null };
+  weekly: { before: number | null; after: number | null; resetsAt?: string | null };
 }
 
 const pct = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 10);
@@ -19,15 +19,22 @@ export function summarizePlanUsage(
   const byStart = [...outcomes].sort((a, b) => a.startedAt - b.startedAt);
   const byEnd = [...outcomes].sort((a, b) => b.endedAt - a.endedAt);
   const pick = (list: typeof outcomes, k: keyof PlanUsage) =>
-    list.map((o) => o.planUsage[k]).find((v) => v !== null) ?? null;
+    (list.map((o) => o.planUsage[k]).find((v) => typeof v === "number") as number | undefined) ??
+    null;
+  const pickStr = (list: typeof outcomes, k: "fiveHourResetsAt" | "sevenDayResetsAt") =>
+    list.map((o) => o.planUsage[k]).find((v): v is string => typeof v === "string") ?? null;
+  const fiveReset = pickStr(byEnd, "fiveHourResetsAt");
+  const weekReset = pickStr(byEnd, "sevenDayResetsAt");
   return {
     fiveHour: {
       before: pct(pick(byStart, "firstFiveHour")),
       after: pct(pick(byEnd, "lastFiveHour")),
+      ...(fiveReset ? { resetsAt: fiveReset } : {}),
     },
     weekly: {
       before: pct(pick(byStart, "firstSevenDay")),
       after: pct(pick(byEnd, "lastSevenDay")),
+      ...(weekReset ? { resetsAt: weekReset } : {}),
     },
   };
 }

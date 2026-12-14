@@ -78,6 +78,22 @@ describe("run-series helpers", () => {
       }),
     ).toMatch(/5-hour/);
     expect(
+      planLimitReached(
+        {
+          runId: "1",
+          status: "pass",
+          sessions: [],
+          planUsage: {
+            fiveHour: { after: 95, resetsAt: "2026-12-14T06:00:00Z" },
+            weekly: { after: 70 },
+          },
+        },
+        84,
+        90,
+        Date.parse("2026-12-14T06:01:00Z"),
+      ),
+    ).toBeNull();
+    expect(
       planLimitReached({
         runId: "1",
         status: "pass",
