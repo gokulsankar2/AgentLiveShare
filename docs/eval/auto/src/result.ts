@@ -273,3 +273,30 @@ export function buildResult(i: {
     statusReasons: reasons,
   };
 }
+
+/**
+ * The result with a corrected verdict and the status classify gives with it, everything else as recorded
+ * (repair-verdict.ts: a published run whose consumer work start was missed).
+ */
+export function withVerdict(
+  r: RunResult,
+  verdict: { ok: boolean; complete: boolean; problems: string[] },
+): RunResult {
+  const summaries = r.usageSummaries as Record<
+    string,
+    { models?: string[]; efforts?: string[] } | undefined
+  >;
+  const all = (k: "models" | "efforts") => [
+    ...new Set([...(summaries.first?.[k] ?? []), ...(summaries.second?.[k] ?? [])]),
+  ];
+  const { status, reasons } = classify({
+    failure: r.failure,
+    verdict,
+    grade: r.grade as { passed: number; total: number; error?: string } | null,
+    observedModels: all("models"),
+    observedEfforts: all("efforts"),
+    daemons: r.daemons,
+    strayCards: r.strayCards,
+  });
+  return { ...r, verdict, status, statusReasons: reasons };
+}

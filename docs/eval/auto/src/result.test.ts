@@ -7,8 +7,10 @@ import {
   consumerMergeSha,
   expectedAgentIds,
   expectedIdsForArm,
+  type RunResult,
   strayAgentIds,
   toSessionRecord,
+  withVerdict,
 } from "./result.ts";
 
 const okVerdict = { ok: true, complete: true, problems: [] as string[] };
@@ -241,5 +243,44 @@ describe("consumerMergeSha", () => {
     expect(consumerMergeSha(merges, "f1na1")).toBe("c0ffee2");
     expect(consumerMergeSha(merges, "c0ffee2")).toBeNull();
     expect(consumerMergeSha(merges.slice(1), "f1na1")).toBeNull();
+  });
+});
+
+describe("withVerdict", () => {
+  const miss = {
+    ok: false,
+    complete: true,
+    problems: [
+      "TIMING MISS: the second agent had not begun working when the first merged (too early to matter)",
+    ],
+  };
+  const recorded = {
+    runId: "r",
+    failure: null,
+    verdict: miss,
+    grade: { passed: 11, total: 11 },
+    usageSummaries: {
+      first: { models: [DEV_MODEL], efforts: [DEV_EFFORT] },
+      second: { models: [DEV_MODEL], efforts: [DEV_EFFORT] },
+    },
+    daemons: {
+      first: { restarts: 0, downtimeSec: 0, gaveUp: false },
+      second: { restarts: 0, downtimeSec: 0, gaveUp: false },
+    },
+    strayCards: [],
+    status: "fail",
+    statusReasons: miss.problems,
+  } as unknown as RunResult;
+
+  it("reclassifies the status with the corrected verdict and keeps the rest", () => {
+    const r = withVerdict(recorded, okVerdict);
+    expect(r.status).toBe("pass");
+    expect(r.statusReasons).toEqual([]);
+    expect(r.verdict).toEqual(okVerdict);
+    expect(r.grade).toEqual(recorded.grade);
+  });
+
+  it("a corrected verdict doesn't hide another reason the run failed", () => {
+    expect(withVerdict({ ...recorded, strayCards: ["x"] }, okVerdict).status).toBe("invalid");
   });
 });
