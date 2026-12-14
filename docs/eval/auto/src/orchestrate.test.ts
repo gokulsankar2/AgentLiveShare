@@ -147,6 +147,33 @@ describe("orchestrate", () => {
     expect(order).toEqual(["second/task@0", "first/task@0", "second/followup@8"]);
   });
 
+  it("start rule together still probes for the second's work after GO, and stops once it is seen", async () => {
+    let tick = 0;
+    let probeCalls = 0;
+    let started = false;
+    const h = harness({
+      startRule: "together",
+      onTick: () => {
+        tick++;
+        if (tick === 4) started = true;
+        if (tick === 6) h.find("second", "task")?.end();
+        if (tick === 8) h.probes.merged = async () => true;
+        if (tick === 10) h.find("first", "task")?.end();
+        if (tick === 12) h.find("second", "followup")?.end();
+      },
+    });
+    h.probes.started = async () => {
+      probeCalls++;
+      return started;
+    };
+    const res = await orchestrate(h.cfg, h.deps);
+    expect(res.ok).toBe(true);
+    expect(started).toBe(true);
+    // Probed on each tick until it fired (tick 4), never again after.
+    expect(probeCalls).toBeGreaterThanOrEqual(2);
+    expect(probeCalls).toBeLessThanOrEqual(6);
+  });
+
   it("(b) GO by fallback after goFallbackMs", async () => {
     let tick = 0;
     const h = harness({

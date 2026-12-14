@@ -180,6 +180,10 @@ export async function orchestrate(
   const secondStart = deps.clock();
   let merged = false;
   let firstEndedChecked = false;
+  // Under "together" the GO doesn't wait for the second's work, but the probe also records when that work began
+  // (the recorder's verdict needs it), so keep probing until it fires, once more after the second ends.
+  let workSeen = false;
+  let workProbedAfterEnd = false;
 
   for (;;) {
     // Let settled session promises run their bookkeeping.
@@ -230,6 +234,10 @@ export async function orchestrate(
         first = find("first", "task");
       }
     } else if (first) {
+      if (cfg.startRule === "together" && !workSeen && !workProbedAfterEnd) {
+        if (second.outcome) workProbedAfterEnd = true;
+        workSeen = await probe("secondHasStarted", deps.secondHasStarted);
+      }
       if (first.outcome && !firstEndedChecked) {
         firstEndedChecked = true;
         if (!merged) merged = await probe("firstMergeOnStaging", deps.firstMergeOnStaging);
