@@ -61,5 +61,9 @@ needs the consumer's merge at least 60 s after the producer's.
 
 The runs above used the human `work` rule and are kept for reference only.
 
-| Run | Arm | Result |
-| --- | --- | ------ |
+| Run                  | Arm     | Result                                                                                                                       |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| auto-20261214-012613 | als     | valid, 11/11; 11/11 at the consumer's merge (verdict repaired: work start from the transcript's first file write, 01:26:55Z) |
+| auto-20261214-013334 | control | valid, 11/11; 4/7 at the consumer's merge                                                                                    |
+| auto-20261214-015626 | als     | timing miss (merge gap 8 s); 4/7 at the consumer's merge                                                                     |
+| auto-20261214-020308 | control | valid, 11/11; 11/11 at the consumer's merge                                                                                  |
