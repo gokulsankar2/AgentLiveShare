@@ -15,6 +15,7 @@ import { type CallsPerHour, MeteredTransport } from "../sync/metrics.js";
 import { Poller } from "../sync/poller.js";
 import { mergeRedactConfig } from "../sync/teamconfig.js";
 import type { SyncTransport } from "../sync/transport.js";
+import type { ChangeReader } from "./changes.js";
 import type { RemotePush } from "./checkout.js";
 import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
 import {
@@ -95,6 +96,11 @@ export interface DaemonOptions {
    * Without it, cards never carry `git.landed`.
    */
   pushes?: (cwd: string) => Promise<RemotePush[]>;
+  /**
+   * What git says changed in the checkout at `root` (gitCheckouts().changes).
+   * Without it, `files.*` lists only what the edit tools touched.
+   */
+  changes?: ChangeReader;
   /** Roots of this repo's other worktrees, whose transcripts are scanned too. */
   checkoutRoots?: () => Promise<string[]>;
   redact?: RedactConfig;
@@ -294,16 +300,14 @@ export class Daemon {
     }
 
     let localActive = false;
-    for (const s of this.sessions.values()) {
-      try {
-        await s.update();
-      } catch {
-        continue; // file vanished or unreadable; try again next tick
-      }
+    // Every transcript first: whose Bash call changed a file depends on all of them.
+    const updated = await this.updateSessions();
+    for (const s of updated) {
       // In the background: a hung git call must not stall every session's tick.
       void this.resolveCheckout(s);
       if (s.inRepo !== true) continue;
       if (this.opts.pushes) s.detectPushes(this.opts.pushes);
+      this.collectChanges(s);
       if (this.clock() - s.lastGrowthAt < ACTIVE_SESSION_MS) localActive = true;
       if (this.opts.dryRun) {
         this.preview(s);
@@ -312,6 +316,7 @@ export class Daemon {
       if (!mayPush) continue;
       // At most CHECKOUT_FINAL_WAIT_MS, so the finished card names the right commit.
       if (this.opts.checkout && s.awaitingFinalHead) continue;
+      if (this.opts.changes && s.awaitingFinalFiles) continue;
       const r = await s.publisher.tick();
       this.logPush(s.agentId, r);
     }
@@ -332,6 +337,30 @@ export class Daemon {
       await this.runGc();
     }
     await this.writeFiles(false);
+  }
+
+  /** Tail every session's transcript; returns the ones that could be read. */
+  private async updateSessions(): Promise<SessionTracker[]> {
+    const updated: SessionTracker[] = [];
+    for (const s of this.sessions.values()) {
+      try {
+        await s.update();
+        updated.push(s);
+      } catch {
+        // file vanished or unreadable; try again next tick
+      }
+    }
+    return updated;
+  }
+
+  /** Take in the last read of changed files, and start the next if one is owed. */
+  private collectChanges(s: SessionTracker): void {
+    if (!this.opts.changes) return;
+    // Not before the session's checkout is known: its root may be a worktree.
+    if (this.opts.checkout && !s.checkout) return;
+    // All of them: one that has left the repo may have run a call here before.
+    s.applyChanges(this.trackedSessions);
+    s.readChanges(this.opts.changes);
   }
 
   /** Some teammate's agent in the view is active and its card is fresh. */
@@ -601,16 +630,14 @@ export class Daemon {
   > {
     await this.scan();
     const out: { agentId: string; transcript: string; json?: string; reason?: string }[] = [];
-    for (const s of this.sessions.values()) {
-      try {
-        await s.update();
-      } catch {
-        continue;
-      }
+    for (const s of await this.updateSessions()) {
       if (s.inRepo !== true) continue;
-      // The preview must be what would be pushed, git.landed included.
+      // The preview must be what would be pushed, git.landed and files included.
       if (this.opts.pushes) s.detectPushes(this.opts.pushes);
       await s.pushesSettled();
+      this.collectChanges(s);
+      await s.changesSettled();
+      this.collectChanges(s);
       const r = s.render(s.publisher.seq, new Date(this.clock()));
       out.push({
         agentId: s.agentId,

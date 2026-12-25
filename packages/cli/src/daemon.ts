@@ -191,6 +191,7 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     checkout: checkouts.checkout,
     checkoutRoots: checkouts.checkoutRoots,
     pushes: checkouts.pushes,
+    changes: checkouts.changes,
     ...(values["dry-run"] ? { dryRun: true } : {}),
     ...(tier2 ? { tier2 } : {}),
     clock,
