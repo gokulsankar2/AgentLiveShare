@@ -46,6 +46,7 @@ it.
 | 31 | Deep review of the series 2 runs from transcripts, cards and daemon logs | orchestrator | claude-opus-5-6 | high | done |
 | 32 | Code review of PR 17, three fixes (`f0d07ee`) | orchestrator | claude-opus-5-6 | high | done, 672 tests pass; three points left for Gokul |
 | 33 | Findings, plan and questions in [post_scenario1.md](../../post_scenario1.md) | orchestrator | claude-opus-5-6 | high | done; nothing in the plan is built yet |
+| 34 | Design of the early notice, replayed on the 8 series 2 ALS runs: [early_notice_design.md](../../early_notice_design.md) | orchestrator | claude-opus-5-6 | high | done, waiting for Gokul's review; not built |
 
 No task failed at its tier, so nothing was moved up a tier.
 

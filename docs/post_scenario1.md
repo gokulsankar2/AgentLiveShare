@@ -147,9 +147,10 @@ The daemon asks git which files differ from where the session began, and merges 
 
 ### Step 3: warn early (the important one)
 
-Tell a working agent, once, when a teammate starts something that may overlap.
+Tell a working agent, once, when a teammate starts something. *Agreed 2026-12-25: once per teammate session. The design to
+review is [early_notice_design.md](early_notice_design.md); where the two differ, it wins.*
 
-- **When:** first sight of a working teammate, then again only if the overlap grows (shared files, or a push).
+- **When:** first sight of a working teammate, once. Pushes and finishes are still told as they happen.
 - **What:** who, their intent, their branch, their files so far. A few lines, not the full card.
 - **Advice:** "Check whether you depend on what they're changing. If so, plan for it or ask your user." Not "stop".
 - **Risk:** noise. With ten teammates it must stay quiet about unrelated work. Start with one notice per teammate session
@@ -191,8 +192,8 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
 
 ## 8. Questions for you
 
-1. **Early warnings (step 3):** may ALS interrupt a working agent when a teammate starts? I recommend yes, once per teammate
-   session. It reverses a written design choice.
+1. ~~**Early warnings (step 3):** may ALS interrupt a working agent when a teammate starts?~~ **Yes, once per teammate
+   session** (Gokul, 2026-12-25).
 2. **Files from git (step 2):** is it fine for cards to list files changed by any means, not only the edit tools? I recommend
    yes, with the same privacy rules.
 3. **Sharing changed names:** may a card carry names of changed types and fields? They are more useful than file names, but
