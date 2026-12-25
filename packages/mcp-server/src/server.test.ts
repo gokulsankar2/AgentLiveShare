@@ -147,6 +147,7 @@ describe("als-mcp: tools", () => {
         branch: "feat/refresh-tokens",
         head: "abc1234",
         inProgress: ["src/auth/refresh.ts"],
+        filesNotListed: 4,
         tasks: { done: 1, listed: 2, next: ["Fix clock-skew tests"] },
         ageSeconds: 30,
         stale: false,

@@ -222,3 +222,32 @@ describe("finished and pushed: say where the work landed", () => {
     expect(checkConflicts(ctx, [FILE]).text).toContain(OLD);
   });
 });
+
+describe("a working agent's files", () => {
+  const row = async (files: AgentCard["files"]) => {
+    const ctx = await view(card(BOB, { status: "active", files }));
+    return data(teamStatus(ctx).text)[0];
+  };
+
+  // Seen live: a teammate's card listed 3 files and "+7 more", none edited in
+  // the last few minutes, and the reader was told of no files at all.
+  it("lists those it changed earlier, and counts the rest", async () => {
+    const r = await row({ modified: ["a.ts", "b.ts", "+7 more"], inProgress: [] });
+    expect(r.inProgress).toEqual([]);
+    expect(r.modifiedEarlier).toEqual(["a.ts", "b.ts"]);
+    expect(r.filesNotListed).toBe(7);
+  });
+
+  it("names each file once, also in the count", async () => {
+    const r = await row({ modified: ["a.ts", "b.ts", "+3 more"], inProgress: ["a.ts", "c.ts"] });
+    expect(r.inProgress).toEqual(["a.ts", "c.ts"]);
+    expect(r.modifiedEarlier).toEqual(["b.ts"]);
+    expect(r.filesNotListed).toBe(2); // 5 changed, 3 named
+  });
+
+  it("adds nothing when every file is in progress", async () => {
+    const r = await row({ modified: ["a.ts"], inProgress: ["a.ts"] });
+    expect(r).not.toHaveProperty("modifiedEarlier");
+    expect(r).not.toHaveProperty("filesNotListed");
+  });
+});
