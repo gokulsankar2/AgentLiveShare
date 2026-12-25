@@ -452,7 +452,7 @@ Log these as metrics.
 
 | Tool | Input | Output / effect |
 |---|---|---|
-| `get_team_status` | `{ includeIdle?: bool }` | Compact list of agents working now and agents that finished in the last 2 h (24 h with `includeIdle`): `agentId, login, phase, status, intent, branch, head, inProgress[]` (working) or `modified[]` + `filesNotListed` (finished), task counts, `landed`, notes for you, `ageSeconds` |
+| `get_team_status` | `{ includeIdle?: bool }` | Compact list of agents working now and agents that finished in the last 2 h (24 h with `includeIdle`): `agentId, login, phase, status, intent, branch, head, inProgress[], modifiedEarlier[], filesNotListed` (working; the last two when there are any) or `modified[]` + `filesNotListed` (finished), task counts, `landed`, notes for you, `ageSeconds` |
 | `get_teammate_agent_status` | `{ agentId? , login? }` | Full card(s) for that agent or user |
 | `check_conflicts` | `{ paths: string[] }` | Agents whose `files.inProgress`, recent `modified`, or `claims` overlap the paths, plus the winning claimant |
 | `claim_paths` | `{ globs: string[], ttlMinutes ≤120 }` | Writes to `outbox/`. The daemon merges it into your card and pushes HIGH |

@@ -175,6 +175,23 @@ function notesFor(ctx: ToolContext, notes: AgentView["card"]["notes"]) {
   return notes.filter((n) => n.to === "*" || me === undefined || n.to.toLowerCase() === me);
 }
 
+/**
+ * A working agent's files, each named once: what it is editing now, what it
+ * changed earlier in the task, and how many more the card only counts.
+ */
+function workingFiles({ files }: AgentView["card"]) {
+  const inProgress = realFiles(files.inProgress);
+  const modified = realFiles(files.modified);
+  const modifiedEarlier = modified.filter((f) => !inProgress.includes(f));
+  const changed = modified.length + hiddenFiles(files.modified);
+  const notListed = changed - modifiedEarlier.length - inProgress.length;
+  return {
+    inProgress,
+    ...(modifiedEarlier.length ? { modifiedEarlier } : {}),
+    ...(notListed > 0 ? { filesNotListed: notListed } : {}),
+  };
+}
+
 /** A compact row for one teammate agent: what it is doing, or what it did. */
 export function teammateRow(ctx: ToolContext, a: AgentView) {
   const { card, ageSeconds, stale } = a;
@@ -194,7 +211,7 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
     head: card.git.head,
     ...(card.git.landed ? { landed: card.git.landed } : {}),
     ...(phase === "working"
-      ? { inProgress: realFiles(card.files.inProgress) }
+      ? workingFiles(card)
       : {
           modified: realFiles(card.files.modified),
           ...(hidden ? { filesNotListed: hidden } : {}),
