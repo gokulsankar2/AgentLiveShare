@@ -97,6 +97,19 @@ describe("distill: Budgeter", () => {
     expect(r.card.notes).toEqual(card.notes);
   });
 
+  it("cuts the intent back to its first sentence before anything else", () => {
+    const card: AgentCard = {
+      ...base(),
+      intent: `Add refresh-token rotation. ${long(120, "y")}.`,
+      tasks: [{ text: long(70, "d"), state: "done" }],
+      files: { modified: ["a.ts", "b.ts", "c.ts", "d.ts"], inProgress: [] },
+      notes: [{ to: "*", text: "a note", at }],
+    };
+    const r = budgetCard(card, { target: serializedCardBytes(card) - 20 });
+    expect(r.steps).toEqual(["intent.extra"]);
+    expect(r.card).toEqual({ ...card, intent: "Add refresh-token rotation." });
+  });
+
   it("drops the oldest note first", () => {
     const notes = [1, 2, 3].map((i) => ({ to: "*" as const, text: `note ${i} ${long(100)}`, at }));
     const card: AgentCard = { ...base(), summary: "", notes };
@@ -219,7 +232,9 @@ describe("distill pipeline", () => {
     if (!out.ok) throw new Error(out.reason);
     expect(out.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
     expect(out.json).toBe(JSON.stringify(out.card));
-    expect(out.card.intent).toBe("Add refresh-token rotation to the auth middleware.");
+    expect(out.card.intent).toBe(
+      "Add refresh-token rotation to the auth middleware. Keep the public API stable.",
+    );
   });
 
   it("never cuts a redaction tag in half at a length cap (the gate would block the card)", () => {

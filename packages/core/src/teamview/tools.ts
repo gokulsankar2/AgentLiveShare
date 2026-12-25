@@ -180,6 +180,35 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
   };
 }
 
+/** How many plan items and files an early notice shows of each. */
+const STARTED_ROW_ITEMS = 5;
+
+/**
+ * The row for the early notice that a teammate started: what they set out to
+ * do. No notes, commit or summary: there's nothing done to report yet.
+ */
+export function startedRow(ctx: ToolContext, a: AgentView) {
+  const { card, ageSeconds } = a;
+  const plan = card.tasks
+    .filter((t) => t.state !== "done")
+    .map((t) => t.text)
+    .slice(0, STARTED_ROW_ITEMS);
+  const files = [...new Set(realFiles([...card.files.modified, ...card.files.inProgress]))].slice(
+    0,
+    STARTED_ROW_ITEMS,
+  );
+  return {
+    agentId: card.agentId,
+    login: card.owner.login,
+    ...(isYours(ctx, card.agentId) ? { yours: true } : {}),
+    intent: card.intent,
+    branch: card.git.branch,
+    ...(plan.length ? { plan } : {}),
+    ...(files.length ? { files } : {}),
+    ageSeconds,
+  };
+}
+
 /** The teammates get_team_status lists: everyone in a session, and the recently finished. */
 export function listedTeammates(ctx: ToolContext, includeIdle = false): AgentView[] {
   const finishedWindow = includeIdle ? RECENT_WINDOW_MS : DEFAULT_FINISHED_MS;

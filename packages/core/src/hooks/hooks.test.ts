@@ -515,9 +515,9 @@ describe("hooks: PostToolUse (als updates, mid-task)", () => {
     expect(await post(T0 + STEP)).toBeUndefined();
   });
 
-  it("leaves 'started' for the next prompt without losing it", async () => {
+  it("leaves a 'started' with nothing to say yet for the next prompt, without losing it", async () => {
     await baseline(card(ME));
-    await view([card(ME), card(BOB)]);
+    await view([card(ME), card(BOB, { intent: "" })]); // no intent: no early notice
     expect(await post(T0)).toBeUndefined();
     expect(await post(T0 + STEP)).toBeUndefined();
     expect(await prompt(T0 + STEP + 1)).toContain(
@@ -526,10 +526,10 @@ describe("hooks: PostToolUse (als updates, mid-task)", () => {
     expect(await prompt(T0 + STEP + 2)).toBeUndefined();
   });
 
-  it("reports only the finished agent when another one also started", async () => {
+  it("reports only the finished agent when another one started with nothing to say yet", async () => {
     const carol = "carol--0c0c0c0c";
     await baseline(card(ME), card(BOB));
-    await view([card(ME), finished(), card(carol)]);
+    await view([card(ME), finished(), card(carol, { intent: "" })]);
     const mid = await post(T0);
     expect(mid).toContain("finished its work");
     expect(mid).not.toContain(carol);

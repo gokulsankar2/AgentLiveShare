@@ -5,7 +5,7 @@ import {
   TARGET_CARD_BYTES,
 } from "../schema.js";
 import { MORE_MARKER } from "./card.js";
-import { truncate } from "./text.js";
+import { firstSentence, truncate } from "./text.js";
 
 // Budgeter — docs/ARCHITECTURE.md §1.4. Shrinks a card until its serialized
 // size is ≤ target. Spec drop order first; the steps after "summary" go past
@@ -51,6 +51,15 @@ function shrinkModified(c: AgentCard, keep: number): AgentCard | undefined {
 }
 
 const STEPS: readonly Step[] = [
+  {
+    // The sentences after the intent's first are a bonus: they never push
+    // anything else off a card.
+    name: "intent.extra",
+    apply: (c) => {
+      const intent = firstSentence(c.intent);
+      return intent && intent !== c.intent ? { ...c, intent } : undefined;
+    },
+  },
   // --- spec order (§1.4; revised in Week 3 and in the Nov 2026 review) ---
   {
     name: "files.modified",

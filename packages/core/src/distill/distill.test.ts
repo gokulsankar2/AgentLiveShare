@@ -11,7 +11,8 @@ import {
   truncateWithMarker,
 } from "./card.js";
 import { foldEvents } from "./facts.js";
-import { cleanPrompt, firstSentence, isSubstantive, truncate } from "./text.js";
+import { distillEvents } from "./pipeline.js";
+import { cleanPrompt, firstSentence, isSubstantive, leadSentences, truncate } from "./text.js";
 
 // docs/ARCHITECTURE.md §2.2. Fixtures in fixtures/transcripts/.
 
@@ -125,10 +126,9 @@ describe("distill: Tier 1 — intent", () => {
     // Shape seen in a real desktop-app transcript (Week 3): the closing tag repeats the id.
     const paste =
       '<pasted_content id="d999">\nRun the end-to-end test in this repository.\n\nContext: ...\n</pasted_content id="d999">';
-    expect(card([prompt(paste, 1)]).intent).toBe("Run the end-to-end test in this repository.");
-    expect(card([prompt(`ok ${paste}`, 1)]).intent).toBe(
-      "Run the end-to-end test in this repository.",
-    );
+    const intent = "Run the end-to-end test in this repository. Context: ...";
+    expect(card([prompt(paste, 1)]).intent).toBe(intent);
+    expect(card([prompt(`ok ${paste}`, 1)]).intent).toBe(intent);
     // Typed text wins over the paste when it's substantive.
     expect(
       card([prompt(`Summarise this log for the billing team please ${paste}`, 1)]).intent,
@@ -266,6 +266,64 @@ describe("distill: Tier 1 — tasks and files", () => {
     expect(c.files.modified[14]).toBe("+6 more");
     expect(truncateWithMarker(["a", "b", "+3 more"], 2)).toEqual(["a", "+4 more"]);
     expect(truncateWithMarker(["a", "b"], 2)).toEqual(["a", "b"]);
+  });
+});
+
+describe("distill: leadSentences", () => {
+  const prompted =
+    "Make Tasklane's board workflow configurable and make assignees real user references.\n\nToday task status is hard-coded to todo/doing/done and assignee is a free-text name. Change both:\n\n1. Columns: add…";
+  const expected =
+    "Make Tasklane's board workflow configurable and make assignees real user references. Today task status is hard-coded to todo/doing/done and assignee is a free-text name. Change both:";
+
+  it("fills the limit with whole sentences, across lines, for the Tier-1 intent", () => {
+    expect(expected).toHaveLength(182);
+    expect(leadSentences(prompted, 200)).toBe(expected);
+    expect(card([prompt(prompted, 1)]).intent).toBe(expected);
+  });
+
+  it("stops before a sentence that doesn't fit, without skipping ahead", () => {
+    expect(leadSentences("One two. A much longer second sentence. Ok.", 20)).toBe("One two.");
+    expect(leadSentences("One. Two. Three.", 9)).toBe("One. Two.");
+  });
+
+  it("returns a first sentence over the limit whole, for the caller to cut", () => {
+    expect(leadSentences("This first sentence is long. Two.", 10)).toBe(
+      "This first sentence is long.",
+    );
+  });
+
+  it("starts where firstSentence does, keeping abbreviations together", () => {
+    expect(leadSentences("# Title\nContext:\n- Do the thing now. Then more.", 200)).toBe(
+      "Do the thing now. Then more.",
+    );
+    expect(leadSentences("Fix it e.g. the parser vs. the lexer. Then ship.", 200)).toBe(
+      "Fix it e.g. the parser vs. the lexer. Then ship.",
+    );
+  });
+
+  it("stops at a markdown block", () => {
+    for (const block of ["## Next.", "- item.", "2) item.", "> quote.", "```", "~~~", "| a |"])
+      expect(leadSentences(`Do this.\n\n${block}\nAfter.`, 200)).toBe("Do this.");
+  });
+
+  it("takes a sentence without end punctuation only as the last one", () => {
+    expect(leadSentences("Do this\nand that.", 200)).toBe("Do this");
+    expect(leadSentences("Do this.\nThen:\nmore.", 200)).toBe("Do this. Then:");
+    expect(leadSentences("", 200)).toBe("");
+  });
+
+  it("redacts a secret in the second sentence", () => {
+    const out = distillEvents(
+      [meta(), prompt("Set up the deploy. Use AKIAIOSFODNN7EXAMPLE now.", 1)],
+      {
+        login: "dev",
+        head: "abc1234",
+        now: new Date(T0 + 60_000),
+      },
+    );
+    if (!out.ok) throw new Error(out.reason);
+    expect(out.card.intent).toContain("Set up the deploy. Use [REDACTED:");
+    expect(out.json).not.toContain("AKIAIOSFODNN7EXAMPLE");
   });
 });
 

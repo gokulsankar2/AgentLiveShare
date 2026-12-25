@@ -93,19 +93,64 @@ export function isSubstantive(cleaned: string): boolean {
   return !HARNESS_TEXT.some((re) => re.test(cleaned));
 }
 
+/** Up to the first end punctuation; "e.g." / "i.e." / "etc." / "vs." / "cf." don't end a sentence. */
+const SENTENCE = /^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.!?](?=\s|$)/i;
+/** A line that starts a markdown block: heading, list item, blockquote, code fence or table row. */
+const BLOCK_LINE = /^\s*(?:#{1,6}(?:\s|$)|(?:[-*+]|\d+[.)])\s|>|```|~~~|\|)/;
+
+const oneSpace = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /**
- * First sentence of the first line that reads like prose: skips markdown
- * headings and label lines ending in ":".
+ * The first line that reads like prose, without its list or quote marker:
+ * skips markdown headings and label lines ending in ":".
  */
+function firstProseLine(text: string): { line: string; following: string[] } {
+  const raw = text.split("\n");
+  const lines = raw
+    .map((l, at) => ({ at, line: l.replace(/^\s*(?:[-*>]|\d+[.)])\s+/, "").trim() }))
+    .filter((l) => l.line);
+  const found = lines.find((l) => !l.line.startsWith("#") && !l.line.endsWith(":")) ?? lines[0];
+  return found
+    ? { line: found.line, following: raw.slice(found.at + 1) }
+    : { line: "", following: [] };
+}
+
+/** First sentence of the first line that reads like prose. */
 export function firstSentence(text: string): string {
-  const lines = text
-    .split("\n")
-    .map((l) => l.replace(/^\s*(?:[-*>]|\d+[.)])\s+/, "").trim())
-    .filter(Boolean);
-  const line = lines.find((l) => !l.startsWith("#") && !l.endsWith(":")) ?? lines[0] ?? "";
-  // "e.g." / "i.e." / "etc." / "vs." / "cf." don't end a sentence.
-  const m = line.match(/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.!?](?=\s|$)/i);
-  return (m ? m[0] : line).replace(/\s+/g, " ").trim();
+  const { line } = firstProseLine(text);
+  return oneSpace(line.match(SENTENCE)?.[0] ?? line);
+}
+
+/** The sentences from the first prose line on, up to the next markdown block. */
+function* sentences(text: string): Generator<string> {
+  const { line, following } = firstProseLine(text);
+  let rest = line;
+  for (let i = 0; ; i++) {
+    while (rest) {
+      const sentence = rest.match(SENTENCE)?.[0] ?? rest;
+      yield oneSpace(sentence);
+      rest = rest.slice(sentence.length).trim();
+    }
+    const next = following[i];
+    if (next === undefined || BLOCK_LINE.test(next)) return;
+    rest = next.trim();
+  }
+}
+
+/**
+ * firstSentence, plus the whole sentences after it while the total stays within
+ * `max`. A sentence without end punctuation is the last one taken. A first
+ * sentence over `max` is returned whole, for the caller to truncate.
+ */
+export function leadSentences(text: string, max: number): string {
+  let out = "";
+  for (const sentence of sentences(text)) {
+    const joined = out ? `${out} ${sentence}` : sentence;
+    if (out && joined.length > max) break;
+    out = joined;
+    if (!/[.!?]$/.test(sentence)) break;
+  }
+  return out;
 }
 
 const STOPWORDS = new Set(

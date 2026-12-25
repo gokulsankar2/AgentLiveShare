@@ -8,7 +8,7 @@ import {
   SCHEMA_VERSION,
 } from "../schema.js";
 import { blockersFrom, type SessionFacts } from "./facts.js";
-import { firstSentence, truncate } from "./text.js";
+import { firstSentence, leadSentences, truncate } from "./text.js";
 import type { Tier2Output } from "./tier2.js";
 
 // Tier-1 card builder — docs/ARCHITECTURE.md §1.4, §2.2.
@@ -196,7 +196,9 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     .map((t) => ({ text: cap(t.text, 80), state: t.state }))
     .filter((t) => t.text.trim());
 
-  const tier1Intent = facts.intentPrompt ? cap(firstSentence(scrub(facts.intentPrompt)), 200) : "";
+  const tier1Intent = facts.intentPrompt
+    ? cap(leadSentences(scrub(facts.intentPrompt), 200), 200)
+    : "";
   const t2 = ctx.tier2;
   const t2Intent = t2?.intent.trim() ? cap(firstSentence(scrub(t2.intent.trim())), 200) : "";
   const intent = t2Intent || tier1Intent;

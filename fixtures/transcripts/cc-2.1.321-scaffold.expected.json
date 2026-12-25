@@ -12,7 +12,7 @@
     "branch": "main",
     "head": "abc1234"
   },
-  "intent": "Write this current plan spec into the repo as docs/ARCHITECTURE.md.",
+  "intent": "Write this current plan spec into the repo as docs/ARCHITECTURE.md. I want to build this project by making use of an AI Agent harness to prompt, built, test, and review efficienctly.",
   "summary": "5/5 tasks done, 15 files modified.",
   "tasks": [
     {
