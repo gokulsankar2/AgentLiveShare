@@ -612,8 +612,10 @@ async function teammateUpdates(
   return updates.length ? updatesText(ctx, updates, midTask) : undefined;
 }
 
+// Tested wording (docs/eval/auto/TEST-changed-names.md): with "keep the code that
+// touches it in one place" 0 of 3 agents changed their code, with this 2 of 3 did.
 const EARLY_ADVICE =
-  "This is an early warning, so there is probably nothing to fetch yet. Don't wait for them, and don't write code against a change you can't see. If your task depends on something they say they're changing (shared types, a schema, an API, the same screens), keep the code that touches it in one place, and before you merge or push, fetch and check it against their change. If the two tasks conflict outright, ask the user. If it's unrelated, carry on.";
+  "This is an early warning, so there is probably nothing to fetch yet. Don't wait for them. If your code uses something they say they're changing: your checkout still has the old names, so keep using those and keep it compiling, but go through one small helper, so that switching later is a single edit. Don't hard-code the values of a type that is going away, and don't guess what the new fields hold. Before you merge or push, fetch and check your code against their change. If the two tasks conflict outright, ask the user. If none of this touches your work, carry on.";
 
 /** The advice for what has happened (early notices have their own). */
 function adviceFor(updates: readonly Update[]): string[] {
