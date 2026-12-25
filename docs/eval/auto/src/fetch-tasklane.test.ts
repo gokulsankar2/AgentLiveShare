@@ -77,4 +77,46 @@ describe("fetchTasklane", () => {
     await g(work, "push", "-q", "origin", ":refs/heads/agent-sync");
     expect((await fetchTasklane(clone, since)).cards).toEqual([]);
   });
+
+  it("ignores merges of origin/staging into a feature branch (--first-parent)", async () => {
+    await g(work, "checkout", "-f", "-B", "st", "origin/staging");
+    await g(work, "clean", "-fdq");
+    await g(work, "checkout", "-q", "-b", "feature/three", "origin/staging");
+    await writeFile(join(work, "feature-three.txt"), "three");
+    await g(work, "add", "-A");
+    await g(work, "commit", "-qm", "work on three");
+    // Advance staging via another feature branch first, then pull origin/staging onto feature/three.
+    await mergeFeature("feature/producer");
+    await g(work, "checkout", "-q", "feature/three");
+    await g(
+      work,
+      "merge",
+      "-q",
+      "--no-ff",
+      "origin/staging",
+      "-m",
+      "Merge origin/staging into feature/three",
+    );
+    await g(work, "checkout", "-q", "-B", "st", "origin/staging");
+    await g(
+      work,
+      "merge",
+      "-q",
+      "--no-ff",
+      "feature/three",
+      "-m",
+      "Merge feature/three into staging",
+    );
+    await g(work, "push", "-q", "origin", "HEAD:refs/heads/staging");
+    const { staging } = await fetchTasklane(clone, since);
+    const subjects = staging
+      .filter((c: { isMerge: boolean }) => c.isMerge)
+      .map((c: { subject: string }) => c.subject);
+    expect(subjects).toEqual([
+      "Merge feature/three into staging",
+      "Merge feature/producer into staging",
+      "Merge feature/two into staging",
+      "Merge feature/one into staging",
+    ]);
+  });
 });

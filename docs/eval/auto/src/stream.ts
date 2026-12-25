@@ -12,6 +12,8 @@ export interface PlanUsage {
   firstSevenDay: number | null;
   lastFiveHour: number | null;
   lastSevenDay: number | null;
+  fiveHourResetsAt?: string | null;
+  sevenDayResetsAt?: string | null;
 }
 
 export const emptyPlanUsage = (): PlanUsage => ({
@@ -19,6 +21,8 @@ export const emptyPlanUsage = (): PlanUsage => ({
   firstSevenDay: null,
   lastFiveHour: null,
   lastSevenDay: null,
+  fiveHourResetsAt: null,
+  sevenDayResetsAt: null,
 });
 
 export interface StreamState {
@@ -57,6 +61,15 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const numOrNull = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
+const resetIso = (v: unknown): string | null => {
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+    return new Date(v < 1e12 ? v * 1000 : v).toISOString();
+  }
+  if (typeof v === "string" && Number.isFinite(Date.parse(v))) {
+    return new Date(v).toISOString();
+  }
+  return null;
+};
 
 /** Pure: returns a new state. Never keeps message text or tool inputs. */
 export function applyStreamLine(state: StreamState, line: string): StreamState {
@@ -105,12 +118,18 @@ export function applyStreamLine(state: StreamState, line: string): StreamState {
       const seven = isObj(windows.seven_day) ? windows.seven_day : {};
       const f = numOrNull(five.utilization);
       const s = numOrNull(seven.utilization);
+      const fiveReset = resetIso(
+        five.resetsAt ?? five.resets_at ?? info.resetsAt ?? info.resets_at,
+      );
+      const sevenReset = resetIso(seven.resetsAt ?? seven.resets_at);
       const p = state.planUsage;
       next.planUsage = {
         firstFiveHour: p.firstFiveHour ?? f,
         firstSevenDay: p.firstSevenDay ?? s,
         lastFiveHour: f ?? p.lastFiveHour,
         lastSevenDay: s ?? p.lastSevenDay,
+        fiveHourResetsAt: fiveReset ?? p.fiveHourResetsAt ?? null,
+        sevenDayResetsAt: sevenReset ?? p.sevenDayResetsAt ?? null,
       };
       if ([info.status, five.status, seven.status].some((x) => x === "rejected"))
         next.rateLimited = true;

@@ -279,3 +279,34 @@ test("verdict: the first merge on staging must fall in the first person's sessio
   const fine = computeVerdict({ arm: "als", first, second, merges: [merge("2026-12-02T06:47:00Z"), merge("2026-12-02T06:52:00Z")] });
   assert.equal(fine.ok, true, JSON.stringify(fine.problems));
 });
+
+test("verdict: rejects when the second person merged onto staging before the first (under together rule)", () => {
+  const first = sum({ sessionStart: "2026-12-02T06:40:00Z", sessionEnd: "2026-12-02T06:46:00Z" });
+  const second = sum({ humanPrompts: 2, sessionStart: "2026-12-02T06:40:00Z", firstEditAt: "2026-12-02T06:40:30Z" });
+  const v = computeVerdict({
+    arm: "als",
+    first,
+    second,
+    merges: [
+      { ...merge("2026-12-02T06:42:00Z"), author: "als-sim-second" },
+      { ...merge("2026-12-02T06:45:00Z"), author: "als-sim-first" },
+    ],
+    people: { first: "als-sim-first", second: "als-sim-second" },
+  });
+  assert.equal(v.ok, false);
+  assert.match(v.problems.join(" "), /first merge on staging was made by the second person/);
+});
+
+test("summarizeUsage records token breakdown, tool counts, ALS bytes and active seconds", () => {
+  const s = summarizeUsage(exported([
+    ev("2026-12-02T06:42:00Z", { type: "prompt" }),
+    ev("2026-12-02T06:42:30Z", { type: "als_hook", isAlsInjection: true, alsBytes: 120 }),
+    ev("2026-12-02T06:43:00Z", { tools: ["Bash", "mcp__als__get_team_status"] }),
+    ev("2026-12-02T06:43:10Z", { type: "als_mcp_result", isAlsInjection: true, alsBytes: 80 }),
+  ]));
+  assert.deepEqual(s.tokenBreakdown, { input: 1, output: 2, cacheWrite: 3, cacheWrite1h: 0, cacheRead: 4 });
+  assert.deepEqual(s.toolCounts, { Bash: 1, mcp__als__get_team_status: 1 });
+  assert.deepEqual(s.alsBytes, { total: 200, hook: 120, instructions: 0, mcpResult: 80 });
+  assert.equal(s.activeSec, 70);
+  assert.deepEqual(s.promptTimes, ["2026-12-02T06:42:00.000Z"]);
+});

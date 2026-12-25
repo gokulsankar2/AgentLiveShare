@@ -74,15 +74,44 @@ export function summarizeUsage(exported) {
   const times = main.map(ts).filter(Number.isFinite);
   const firstEdit = main.filter((e) => e.isEditLike).map(ts).filter(Number.isFinite);
   let tokens = 0;
+  const tokenBreakdown = { input: 0, output: 0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 };
   const seen = new Set();
   for (const s of exported.sessions ?? []) {
     for (const g of s.usageByModel ?? []) {
       const u = g.usage ?? {};
-      tokens += (u.input ?? 0) + (u.output ?? 0) + (u.cacheWrite ?? 0) + (u.cacheRead ?? 0);
+      const inp = u.input ?? 0;
+      const out = u.output ?? 0;
+      const cw = u.cacheWrite ?? 0;
+      const cw1h = u.cacheWrite1h ?? 0;
+      const cr = u.cacheRead ?? 0;
+      tokenBreakdown.input += inp;
+      tokenBreakdown.output += out;
+      tokenBreakdown.cacheWrite += cw;
+      tokenBreakdown.cacheWrite1h += cw1h;
+      tokenBreakdown.cacheRead += cr;
+      tokens += inp + out + cw + cr;
     }
     seen.add(s.sessionId);
   }
-  const prompts = main.filter((e) => e.type === "prompt").map(ts).filter(Number.isFinite);
+  const toolCounts = {};
+  const alsBytes = { total: 0, hook: 0, instructions: 0, mcpResult: 0 };
+  for (const e of events) {
+    for (const t of e.tools ?? []) toolCounts[t] = (toolCounts[t] ?? 0) + 1;
+    if (e.isAlsInjection) {
+      const b = e.alsBytes ?? 0;
+      alsBytes.total += b;
+      if (e.type === "als_hook") alsBytes.hook += b;
+      else if (e.type === "als_instructions") alsBytes.instructions += b;
+      else if (e.type === "als_mcp_result") alsBytes.mcpResult += b;
+    }
+  }
+  const sortedTimes = [...times].sort((a, b) => a - b);
+  let activeMs = 0;
+  for (let i = 1; i < sortedTimes.length; i++) {
+    const gap = sortedTimes[i] - sortedTimes[i - 1];
+    if (gap > 0 && gap <= 600_000) activeMs += gap;
+  }
+  const prompts = main.filter((e) => e.type === "prompt").map(ts).filter(Number.isFinite).sort((a, b) => a - b);
   const iso = (n) => new Date(n).toISOString();
   return {
     sessions: seen.size,
@@ -91,15 +120,20 @@ export function summarizeUsage(exported) {
     efforts: [...efforts].sort(),
     sessionStart: times.length ? iso(Math.min(...times)) : null,
     sessionEnd: times.length ? iso(Math.max(...times)) : null,
+    activeSec: Math.round(activeMs / 1000),
     firstEditAt: firstEdit.length ? iso(Math.min(...firstEdit)) : null,
-    humanPrompts: main.filter((e) => e.type === "prompt").length,
+    humanPrompts: prompts.length,
+    promptTimes: prompts.map(iso),
     lastPromptAt: prompts.length ? iso(Math.max(...prompts)) : null,
     askUserQuestions: events.filter((e) => e.isAskUserQuestion).length,
     alsInjections: events.filter((e) => e.isAlsInjection).length,
+    alsBytes,
     alsToolCalls: events.reduce(
       (n, e) => n + (e.tools ?? []).filter((t) => t.startsWith("mcp__") && /__als(?:[-_]mcp)?__/.test(t)).length,
       0,
     ),
+    toolCounts,
+    tokenBreakdown,
     totalTokens: tokens,
   };
 }
@@ -193,7 +227,9 @@ export function computeVerdict({ arm, first, second, merges, people = {}, priorR
     // The second person starts first now, so make sure the first merge on staging is the first person's.
     const fStart = t(first?.sessionStart);
     const fEnd = t(first?.sessionEnd);
-    if (Number.isFinite(fStart) && Number.isFinite(fEnd) && (pMerge < fStart || pMerge > fEnd + 120_000)) {
+    if (people.second && pm.author === people.second && pm.author !== people.first) {
+      problems.push("the first merge on staging was made by the second person, not the first");
+    } else if (Number.isFinite(fStart) && Number.isFinite(fEnd) && (pMerge < fStart || pMerge > fEnd + 120_000)) {
       problems.push("the first merge on staging was not made during the first person's session (did the second person's agent merge first?)");
     }
     if (!Number.isFinite(cStart) || cStart > pMerge) {
@@ -474,7 +510,8 @@ export async function fetchTasklane(repoPath, since) {
   });
   const sinceArg = new Date(Date.parse(since) - 10 * 60_000).toISOString();
   const fmt = "--format=%H%x09%P%x09%an%x09%aI%x09%s";
-  const stagingText = await git(repoPath, ["log", "refs/als-recorder/staging", `--since=${sinceArg}`, fmt]).catch(() => "");
+  // --first-parent walks only merges that landed on staging, ignoring merges of origin/staging into feature branches.
+  const stagingText = await git(repoPath, ["log", "--first-parent", "refs/als-recorder/staging", `--since=${sinceArg}`, fmt]).catch(() => "");
   const staging = parseStagingLog(stagingText);
 
   const cards = [];

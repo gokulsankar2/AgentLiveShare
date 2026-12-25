@@ -7,8 +7,19 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import type { CardsSummary, ConsumerPhases, DaemonActivity, TokenBreakdown } from "./metrics.ts";
+
 type Grade = { passed: number; total: number } | { error: string } | null | undefined;
 type Session = { role: string; phase: string; turns: number; costUsd: number; durationSec: number };
+export interface UsageSummaryLike {
+  totalTokens?: number;
+  alsInjections?: number;
+  alsToolCalls?: number;
+  alsBytes?: { total?: number; hook?: number; instructions?: number; mcpResult?: number };
+  tokenBreakdown?: Partial<TokenBreakdown>;
+  toolCounts?: Record<string, number>;
+  activeSec?: number;
+}
 export type RunLike = {
   runId: string;
   arm?: string;
@@ -17,10 +28,11 @@ export type RunLike = {
   verdict?: { ok: boolean; facts?: { mergeGapSec?: number } } | null;
   sessions: Session[];
   gradeAtConsumerMerge?: Grade;
-  usageSummaries?: Record<
-    string,
-    { totalTokens?: number; alsInjections?: number; alsToolCalls?: number }
-  >;
+  usageSummaries?: Record<string, UsageSummaryLike>;
+  consumerPhases?: ConsumerPhases | null;
+  daemonActivity?: { first: DaemonActivity | null; second: DaemonActivity | null } | null;
+  cardsSummary?: CardsSummary | null;
+  consumerSyncedBeforeMerge?: boolean | null;
   startedAt?: string;
   endedAt?: string;
 };
@@ -29,22 +41,44 @@ export function isValid(r: RunLike): boolean {
   return (r.status === "pass" || r.status === "low_score") && r.verdict?.ok === true;
 }
 
+const sumOpt = (a: number | null | undefined, b: number | null | undefined): number | null =>
+  a != null && b != null ? a + b : null;
+
+const toolTotal = (u: UsageSummaryLike | undefined, names: readonly string[]): number | null => {
+  if (!u?.toolCounts) return null;
+  let total = 0;
+  for (const n of names) total += u.toolCounts[n] ?? 0;
+  return total;
+};
+
 /** The numbers compared per run. Missing values are null so they drop out of the averages. */
 export function metricsOf(r: RunLike): Record<string, number | null> {
   const s = (role: string, phase: string) =>
     r.sessions.find((x) => x.role === role && x.phase === phase);
   const sum = (f: (x: Session) => number) => r.sessions.reduce((a, x) => a + f(x), 0);
   const g = r.gradeAtConsumerMerge;
+  const u1 = r.usageSummaries?.first;
+  const u2 = r.usageSummaries?.second;
   const tokens = (role: string) => r.usageSummaries?.[role]?.totalTokens ?? null;
+  const tb = (role: string, k: keyof TokenBreakdown) =>
+    r.usageSummaries?.[role]?.tokenBreakdown?.[k] ?? null;
   const wall =
     r.startedAt && r.endedAt ? (Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 1000 : null;
+  const d1 = r.daemonActivity?.first;
+  const d2 = r.daemonActivity?.second;
   return {
     "cost total $": sum((x) => x.costUsd),
     "cost producer $": s("first", "task")?.costUsd ?? null,
     "cost consumer task $": s("second", "task")?.costUsd ?? null,
     "cost follow-up $": s("second", "followup")?.costUsd ?? null,
+    "tokens total": sumOpt(tokens("first"), tokens("second")),
     "tokens producer": tokens("first"),
     "tokens consumer": tokens("second"),
+    "tokens consumer task": r.consumerPhases?.task.totalTokens ?? null,
+    "tokens consumer follow-up": r.consumerPhases?.followup.totalTokens ?? null,
+    "tokens output total": sumOpt(tb("first", "output"), tb("second", "output")),
+    "tokens cacheWrite total": sumOpt(tb("first", "cacheWrite"), tb("second", "cacheWrite")),
+    "tokens cacheRead total": sumOpt(tb("first", "cacheRead"), tb("second", "cacheRead")),
     "turns total": sum((x) => x.turns),
     "turns follow-up": s("second", "followup")?.turns ?? null,
     "sec producer": s("first", "task")?.durationSec ?? null,
@@ -53,8 +87,22 @@ export function metricsOf(r: RunLike): Record<string, number | null> {
     "sec run wall": wall,
     "merge gap sec": r.verdict?.facts?.mergeGapSec ?? null,
     "adapted at consumer merge (1/0)": g && "passed" in g ? (g.passed === g.total ? 1 : 0) : null,
-    "ALS injections consumer": r.usageSummaries?.second?.alsInjections ?? null,
-    "ALS tool calls consumer": r.usageSummaries?.second?.alsToolCalls ?? null,
+    "synced staging pre-merge (1/0)":
+      r.consumerSyncedBeforeMerge == null ? null : r.consumerSyncedBeforeMerge ? 1 : 0,
+    "ALS injections consumer": u2?.alsInjections ?? null,
+    "ALS injected bytes consumer": u2?.alsBytes?.total ?? null,
+    "ALS tool calls consumer": u2?.alsToolCalls ?? null,
+    "Bash calls total": sumOpt(toolTotal(u1, ["Bash"]), toolTotal(u2, ["Bash"])),
+    "Edit/Write calls total": sumOpt(
+      toolTotal(u1, ["Edit", "Write", "MultiEdit", "NotebookEdit"]),
+      toolTotal(u2, ["Edit", "Write", "MultiEdit", "NotebookEdit"]),
+    ),
+    "plan tool calls total": sumOpt(
+      toolTotal(u1, ["mcp__ccd_turn__update_plan"]),
+      toolTotal(u2, ["mcp__ccd_turn__update_plan"]),
+    ),
+    "daemon writes total": d1 && d2 ? d1.writes + d2.writes : null,
+    "daemon conflicts total": d1 && d2 ? d1.conflicts + d2.conflicts : null,
   };
 }
 
@@ -114,11 +162,11 @@ async function main() {
     `start rule ${out.startRule}: ALS ${out.runs.als.length} valid, control ${out.runs.control.length} valid`,
   );
   console.log(
-    `${"metric".padEnd(34)}${"ALS mean".padStart(13)}${"ctl mean".padStart(13)}${"ALS med".padStart(13)}${"ctl med".padStart(13)}`,
+    `${"metric".padEnd(36)}${"ALS mean".padStart(13)}${"ctl mean".padStart(13)}${"ALS med".padStart(13)}${"ctl med".padStart(13)}`,
   );
   for (const r of out.rows)
     console.log(
-      `${r.metric.padEnd(34)}${f(r.als.mean).padStart(13)}${f(r.control.mean).padStart(13)}${f(r.als.median).padStart(13)}${f(r.control.median).padStart(13)}`,
+      `${r.metric.padEnd(36)}${f(r.als.mean).padStart(13)}${f(r.control.mean).padStart(13)}${f(r.als.median).padStart(13)}${f(r.control.median).padStart(13)}`,
     );
 }
 

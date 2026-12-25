@@ -156,8 +156,28 @@ describe("rate_limit_event", () => {
       firstSevenDay: 0.48,
       lastFiveHour: 0.35,
       lastSevenDay: 0.49,
+      fiveHourResetsAt: null,
+      sevenDayResetsAt: null,
     });
     expect(s.rateLimited).toBe(false);
+  });
+  it("parses resetsAt timestamps from rate_limit_event", () => {
+    const s = applyStreamLine(
+      initialStreamState(),
+      JSON.stringify({
+        type: "rate_limit_event",
+        rate_limit_info: {
+          status: "allowed",
+          resetsAt: 1797228000,
+          unifiedWindows: {
+            five_hour: { utilization: 0.95, resetsAt: 1797228000, status: "allowed" },
+            seven_day: { utilization: 0.78, resetsAt: "2026-12-18T00:00:00Z", status: "allowed" },
+          },
+        },
+      }),
+    );
+    expect(s.planUsage.fiveHourResetsAt).toBe(new Date(1797228000 * 1000).toISOString());
+    expect(s.planUsage.sevenDayResetsAt).toBe("2026-12-18T00:00:00.000Z");
   });
   it("allowed_warning is not a rate limit, rejected is", () => {
     expect(applyStreamLine(initialStreamState(), ev(0.9, 0.5, "allowed_warning")).rateLimited).toBe(

@@ -2,9 +2,21 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { main as exportMain } from "../../export-usage.mjs";
 import { gradeRun } from "../../grade-run.mjs";
-import { computeVerdict, fetchTasklane, sanitizeLog, summarizeUsage } from "../../record-run.mjs";
+import {
+  computeVerdict,
+  fetchTasklane,
+  git,
+  sanitizeLog,
+  summarizeUsage,
+} from "../../record-run.mjs";
 import type { RunConfig } from "./config.ts";
 import type { DaemonHandle } from "./daemon.ts";
+import {
+  type DaemonActivity,
+  extractConsumerPhases,
+  parseDaemonLogSummary,
+  summarizeCards,
+} from "./metrics.ts";
 import type { OrchestrationResult } from "./orchestrate.ts";
 import {
   buildResult,
@@ -72,15 +84,29 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     string,
     ReturnType<typeof summarizeUsage> & { workStartedAt?: string | null }
   > = {};
+  const exportedByRole: Record<string, unknown> = {};
   for (const role of ["first", "second"] as const) {
     const out = join(runDir, `${role}-usage.json`);
     await exportMain(
       ["--repo-path", i.clones[role], "--since", i.startIso, "--out", out],
       () => {},
     );
-    summaries[role] = summarizeUsage(JSON.parse(await readFile(out, "utf8")));
+    const exp = JSON.parse(await readFile(out, "utf8"));
+    exportedByRole[role] = exp;
+    summaries[role] = summarizeUsage(exp);
   }
   (summaries.second as { workStartedAt?: string | null }).workStartedAt = i.workStartedAt;
+  const followUpSentAt = i.orchestration.followUpSentAt
+    ? new Date(i.orchestration.followUpSentAt).toISOString()
+    : null;
+  const consumerPhases = extractConsumerPhases(
+    (exportedByRole.second as Parameters<typeof extractConsumerPhases>[0]) ?? {},
+    followUpSentAt,
+  );
+  const daemonActivity: { first: DaemonActivity | null; second: DaemonActivity | null } = {
+    first: i.daemons.first ? parseDaemonLogSummary(sanitizeLog(i.daemons.first.log())) : null,
+    second: i.daemons.second ? parseDaemonLogSummary(sanitizeLog(i.daemons.second.log())) : null,
+  };
 
   const { staging, cards } = await fetchTasklane(i.clones.first, i.startIso);
   const merges = staging.filter(
@@ -125,6 +151,28 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
     } else gradeAtConsumerMerge = grade;
   }
 
+  // Did the consumer pull/merge the producer's staging commit into their feature branch before merging into staging?
+  let consumerSyncedBeforeMerge: boolean | null = null;
+  const orderedMerges = [...merges].sort(
+    (a: { at: string }, b: { at: string }) => Date.parse(a.at) - Date.parse(b.at),
+  );
+  if (orderedMerges.length >= 2) {
+    const pm = orderedMerges[0] as { sha: string };
+    const cm = orderedMerges[1] as { parents?: string[] };
+    const featureTip = cm.parents?.[1];
+    if (pm.sha && featureTip) {
+      consumerSyncedBeforeMerge = await git(i.clones.first, [
+        "merge-base",
+        "--is-ancestor",
+        pm.sha,
+        featureTip,
+      ]).then(
+        () => true,
+        () => false,
+      );
+    }
+  }
+
   // agent-sync stays empty in the control arm, so any card there is stray.
   const expectedIds = expectedIdsForArm(config.arm, config.logins, i.sessionIds);
   const first = summaries.first;
@@ -149,6 +197,12 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
   });
   (result as RunResult & { gradeAtConsumerMerge?: unknown }).gradeAtConsumerMerge =
     gradeAtConsumerMerge;
+  (result as RunResult & { consumerPhases?: unknown }).consumerPhases = consumerPhases;
+  (result as RunResult & { daemonActivity?: unknown }).daemonActivity = daemonActivity;
+  (result as RunResult & { cardsSummary?: unknown }).cardsSummary = summarizeCards(cards);
+  (result as RunResult & { consumerSyncedBeforeMerge?: boolean | null }).consumerSyncedBeforeMerge =
+    consumerSyncedBeforeMerge;
+  (result as RunResult & { followUpSentAt?: string | null }).followUpSentAt = followUpSentAt;
   // When the second agent began working, as the runner's probe saw it: the recorder's replay needs it (publish.ts).
   (result as RunResult & { workStartedAt?: string | null }).workStartedAt = i.workStartedAt;
   // Which start rule the run used: runs are only comparable under the same rule (orchestrate.ts startRule).
