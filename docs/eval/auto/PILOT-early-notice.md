@@ -80,6 +80,9 @@ in most runs, and long before git. It would still be too late for the first serv
 Design a short "what changed" line for cards: the names of changed exported types and fields, never code. This is question 3
 in [post_scenario1.md](../../post_scenario1.md), and it needs Gokul's yes, because the spec says no code leaves the machine.
 
+_Update: Gokul said yes. The [design](../../changed_names_design.md) also corrects the 67 s above: with sync and writing time
+counted, names would have arrived in time in 7 of 11 runs, often narrowly._
+
 Keep PR #18 as the way to deliver it. Don't run a larger comparison before then.
 
 ## Limits

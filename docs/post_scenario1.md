@@ -196,10 +196,8 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    session** (Gokul, 2026-12-25).
 2. **Files from git (step 2):** is it fine for cards to list files changed by any means, not only the edit tools? I recommend
    yes, with the same privacy rules.
-3. **Sharing changed names:** may a card carry names of changed types and fields? They are more useful than file names, but
-   the spec says no code leaves the machine. ~~I recommend waiting for step 3's results.~~
-   **Now I recommend yes:** in the [pilot](eval/auto/PILOT-early-notice.md), agents noticed the early warning but couldn't act
-   on it without knowing what changed.
+3. ~~**Sharing changed names:** may a card carry names of changed types and fields?~~ **Yes, names only, never code, and
+   redacted** (Gokul, 2026-12-25). The [design](changed_names_design.md) is waiting for review.
 4. **Several pushes:** should a card remember the last push per branch, up to three? I recommend yes.
 5. **Notice limit:** cap push notices at one a minute per teammate? I recommend yes. Real pushes would be delayed, not lost.
 6. **PR #17:** merge before step 1, or only after an eval? I recommend merging after your security review, since steps 1 and 3
