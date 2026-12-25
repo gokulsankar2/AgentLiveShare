@@ -1,7 +1,9 @@
 # Design: early notice when a teammate starts
 
-*For Gokul's review, 2026-12-25. Step 3 of [post_scenario1.md](post_scenario1.md). Nothing here is built. It builds on draft
-PR [#17](https://github.com/gokulsankar2/AgentLiveShare/pull/17).*
+*2026-12-25. Step 3 of [post_scenario1.md](post_scenario1.md). Gokul approved it with all three recommendations below. It is
+built in draft PR [#18](https://github.com/gokulsankar2/AgentLiveShare/pull/18), on top of
+[#17](https://github.com/gokulsankar2/AgentLiveShare/pull/17). No eval has run on it. The PR lists what was added to this
+design, and `ARCHITECTURE.md` §2.5 there is the spec.*
 
 ## What changes
 
@@ -119,7 +121,7 @@ Compare PR #17 alone with PR #17 plus this, as two builds, so the effect isn't m
 
 If 1 is yes and 2 is no in the pilot, the problem is content, not timing.
 
-## Decisions for you
+## Decisions (all approved 2026-12-25)
 
 1. **Longer intent.** Cards keep only the prompt's first sentence (84 characters here), though the limit is 200. The next two
    sentences fit, and they name the clash: `status` and `assignee` both change. May cards fill the 200 with whole sentences?
