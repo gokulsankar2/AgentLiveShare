@@ -129,6 +129,8 @@ Order matters: steps 1-3 change what agents hear, step 4 builds a fair test, ste
 
 ### Step 1: make cards true (small, low risk)
 
+*Built 2026-12-25, draft [PR #19](https://github.com/gokulsankar2/AgentLiveShare/pull/19).*
+
 | Task | Done when | Who |
 |---|---|---|
 | Re-read HEAD after each Bash call and at the turn end | A commit made 1 s before the turn ends is on the finished card | Sonnet, medium |
@@ -136,6 +138,8 @@ Order matters: steps 1-3 change what agents hear, step 4 builds a fair test, ste
 | Say where the work landed when that is known | No "may not be pushed yet" on a pushed change | Sonnet, medium |
 
 ### Step 2: list the files that really changed (medium)
+
+*Built 2026-12-25, draft [PR #20](https://github.com/gokulsankar2/AgentLiveShare/pull/20), security-reviewed. Checked in [two real runs](eval/auto/PILOT-true-cards.md).*
 
 The daemon asks git which files differ from where the session began, and merges that with the edit-tool list.
 
@@ -146,6 +150,8 @@ The daemon asks git which files differ from where the session began, and merges 
 - Sonnet, medium to build; Opus, high for the security review. The spec (§2.2) changes in the same PR.
 
 ### Step 3: warn early (the important one)
+
+*Built 2026-12-25, draft [PR #18](https://github.com/gokulsankar2/AgentLiveShare/pull/18).*
 
 Tell a working agent, once, when a teammate starts something. *Agreed 2026-12-25: once per teammate session. The design to
 review is [early_notice_design.md](early_notice_design.md); where the two differ, it wins.*
@@ -200,14 +206,17 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    yes, with the same privacy rules.
 3. ~~**Sharing changed names:** may a card carry names of changed types and fields?~~ **Allowed, names only** (Gokul,
    2026-12-25), **but not built:** clearer wording in the early notice [worked as often](eval/auto/TEST-changed-names.md).
-4. **Several pushes:** should a card remember the last push per branch, up to three? I recommend yes.
-5. **Notice limit:** cap push notices at one a minute per teammate? I recommend yes. Real pushes would be delayed, not lost.
+4. ~~**Several pushes**~~ and
+5. ~~**Notice limit**~~: **built** as recommended while Gokul was away, draft [PR #21](https://github.com/gokulsankar2/AgentLiveShare/pull/21). Say so if you disagree.
 6. **PR #17:** merge before step 1, or only after an eval? I recommend merging after your security review, since steps 1 and 3
    build on it.
 7. **Scenario 1:** keep it as a regression check and move the main test to pull requests? I recommend yes. The simulated
    developers stay on Sonnet 5.5 at medium.
 8. **Budget:** start with a 9-run pilot (3 per arm), then decide on the full 36? I recommend yes. The full set could take
    half a week's allowance at today's task size, and about two weeks' with longer tasks.
+9. **Card size:** may cards grow from 1,024 to 1,536 bytes, the hard cap already in the spec? I recommend yes. With a plan on the
+   card, only 3 or 4 file names fit today; at 1,536 it holds 14 and the full intent
+   ([figures](eval/auto/PILOT-true-cards.md)).
 
 ## How this was measured
 

@@ -52,3 +52,36 @@ One run says nothing about savings.
 **Worth a decision later:** with more files on a card, the intent is cut back to its first sentence (182 to 84 characters here),
 because the extra sentences go first when a card is full. The early notice goes out before that happens, but a teammate who joins
 later sees only the short version.
+
+### Run 2: PR #17 to #21 (`auto-20261225-232636`, graded 11 of 11)
+
+| Question                                      | Answer                                                                            |
+| --------------------------------------------- | --------------------------------------------------------------------------------- |
+| Do cards list files?                          | Yes, but only 3 names on each finished card, plus a count of the rest (25 and 14) |
+| Any file credited to the wrong developer?     | No. Every listed file is in that developer's commits                              |
+| Does the finished card name the right commit? | Yes, both                                                                         |
+| Finished work listed as next?                 | No                                                                                |
+| "A fetch gets it" said only when true?        | Yes                                                                               |
+| Notices                                       | Start, push and finish: once each                                                 |
+| Anything broken?                              | **Yes: a working agent's files were hidden.** Fixed, see below                    |
+
+The second agent heard about the push at 183 s, fetched 2 s later, rebased and adapted its code, and only then pushed for the first
+time.
+
+**The fault:** before merging, the first agent asked `get_team_status` about its teammate and concluded it had "no commits or files
+yet". The teammate's card listed 3 files and "+7 more". For a working agent the tool showed only files edited in the last minutes. It
+now shows earlier ones too, and counts the rest (`a9a3418`, in PR #20).
+
+**Why only 3 names:** the card is full. Both agents had a 6-step plan on it. The run 1 card with 14 names had no plan.
+
+| Finished card                               | 1,024 bytes (today) | 1,280 | 1,536 (the hard cap) |
+| ------------------------------------------- | ------------------- | ----- | -------------------- |
+| Run 1, first developer (29 files, no plan)  | 13 names            | 14    | 14, full intent      |
+| Run 1, second developer (17 files, 4 steps) | 4 names             | 12    | 14, full intent      |
+| Run 2, first developer (28 files, 6 steps)  | 3 names             | 11    | 14, full intent      |
+| Run 2, second developer (17 files, 6 steps) | 3 names             | 9     | 14, full intent      |
+
+_Computed from the recorded cards and commits. 14 names and a count is the most a card can hold._
+
+Files that aren't named can't trigger a conflict warning. I recommend letting cards grow to 1,536 bytes, which is the hard cap
+already in the spec. **That changes the spec's 1,024-byte target, so it needs Gokul's yes.**
