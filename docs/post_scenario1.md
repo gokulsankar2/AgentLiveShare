@@ -161,6 +161,8 @@ review is [early_notice_design.md](early_notice_design.md); where the two differ
 
 ### Step 4: a test that could prove or disprove it
 
+*Designed on 2026-12-25: [DESIGN-series3.md](eval/auto/DESIGN-series3.md). Not built.*
+
 - **Land through pull requests,** so git doesn't reject the second developer. Grade the result right after both merge,
   before any follow-up.
 - **Add a clash the type checker can't see,** such as a changed unit, default or meaning.
