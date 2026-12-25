@@ -62,6 +62,8 @@ it.
 | 47 | Remember pushes per branch and cap push notices ([PR #21](https://github.com/gokulsankar2/AgentLiveShare/pull/21)) | worker; security review by the orchestrator | claude-sonnet-5-6 | medium | accepted on the first try; closes the 3 findings skipped in PR #17's review |
 | 48 | Correct-cards pilot, run 2, with everything built | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: cards correct; found that a working agent's files were hidden |
 | 49 | Show a working agent's earlier files (`a9a3418`), and measure card sizes | orchestrator | claude-opus-5-6 | high | done, all checks pass; the card size needs a decision |
+| 50 | Correct-cards pilot, run 3, with the `a9a3418` fix | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: the run 2 fix works; found that a full card dropped a push |
+| 51 | Keep earlier pushes on a full card (`234cc86`) | orchestrator | claude-opus-5-6 | high | done, all checks pass; not yet seen in a real run |
 
 No task failed at its tier, so nothing was moved up a tier.
 

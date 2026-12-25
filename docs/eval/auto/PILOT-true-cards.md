@@ -85,3 +85,26 @@ _Computed from the recorded cards and commits. 14 names and a count is the most 
 
 Files that aren't named can't trigger a conflict warning. I recommend letting cards grow to 1,536 bytes, which is the hard cap
 already in the spec. **That changes the spec's 1,024-byte target, so it needs Gokul's yes.**
+
+### Run 3: the same build with the `a9a3418` fix (`auto-20261225-233703`, graded 11 of 11)
+
+| Question                                      | Answer                                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Do cards list files?                          | Yes, but again only 3 names each, plus a count (25 and 16)                            |
+| Does the finished card name the right commit? | Yes, both                                                                             |
+| Finished work listed as next?                 | No                                                                                    |
+| Notices                                       | Start, push and finish: once each                                                     |
+| Is the run 2 fault gone?                      | Yes. `get_team_status` showed the first agent 3 of its teammate's files and "15 more" |
+| Anything broken?                              | **Yes: a push to `staging` was missing from the card.** Fixed, see below              |
+
+The second agent isolated `status` and `assignee` behind small helpers after the early notice (49 s), and fetched the teammate's push
+1 s after hearing about it (196 s). It merged that change before its own first push.
+
+**The fault:** the second agent pushed `staging` and then `feature/reports`, one second apart. Its card kept only the feature branch.
+PR #21 exists to prevent exactly this, but a full card dropped the earlier push to make room. Nobody missed anything here, because the
+first agent had already finished. Earlier pushes now outlast the plan items (`234cc86`, in PR #21).
+
+**Not yet seen in a real run:** that last fix. A test with the shape of this run's card fails on the old code and passes on the new.
+
+Both faults, in run 2 and run 3, passed every unit test beforehand, and the missing push has the same cause as the missing file
+names: full cards. That is one more reason for the 1,536-byte limit proposed above.
