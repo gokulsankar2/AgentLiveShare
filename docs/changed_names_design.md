@@ -2,7 +2,8 @@
 
 *2026-12-25. Follows the [early notice pilot](eval/auto/PILOT-early-notice.md), where agents heard that a teammate had started
 but not what was changing. Gokul approved sharing names of changed types and fields: never code, and redacted. Nothing is
-built. The five decisions at the end are open.*
+built. Decision 1 is done: in the [test](eval/auto/TEST-changed-names.md), 2 of 3 agents changed their code, but the wording alone
+may explain it. The other four are open.*
 
 ## What changes
 
@@ -176,7 +177,8 @@ and old cards without the field. Then a live check with real daemons on the thro
 
 ## Decisions
 
-1. **Test before building?** **I recommend yes.** It costs about half as much as the pilot and could save the whole build.
+1. ~~**Test before building?**~~ **Yes** (Gokul, 2026-12-25). 2 of 3 changed their code. I recommend a second test without the
+   names before building.
 2. **256 extra bytes for names,** so a card can reach 1,280 bytes (the hard cap stays 1,536)? **I recommend yes.** Otherwise names
    push out the longer intent you just approved. Over 256, new types are dropped first (starting with other files), then
    additions.

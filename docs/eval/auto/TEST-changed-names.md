@@ -42,6 +42,61 @@ Harm in 2 or more runs means rewording first, whatever the count.
 keeping both sides of any text conflict, and count type errors outside tests. The same is done for the pilot's three second
 agents. Fewer errors would mean less to fix later.
 
+## Results (2026-12-25)
+
+**2 of 3 changed their code because of the message.** By the rule above, that means build it. But the test has a gap that I
+recommend closing first: it can't tell whether the names or the new wording did it.
+
+|                                                     | Run 1              | Run 2             | Run 3             |
+| --------------------------------------------------- | ------------------ | ----------------- | ----------------- |
+| Message arrived                                     | 167 s, 34% written | 57 s, 27% written | 56 s, 31% written |
+| Noticed the names?                                  | yes                | yes               | yes               |
+| **Changed its code?**                               | **yes**            | **yes**           | no                |
+| Checked first?                                      | yes                | yes               | yes               |
+| Harm?                                               | no                 | no                | no                |
+| Uses of `.status` or `.assignee` in the report code | 4                  | 4                 | 8                 |
+
+- **What runs 1 and 2 did:** within 12 s they put status and assignee behind two helpers, `statusOf` and `assigneeOf`, and said why:
+  "A teammate's agent is removing `Task.status` and `Task.assignee`".
+- **It wasn't chance.** I looked at 23 earlier versions of this code, from every run whose history still exists, including the
+  pilot's three. None had such helpers.
+- **Run 3** decided to "keep the current names and check their branch before merging", and did only that.
+- All three told their user about the overlap in the final summary.
+- Run 1's message was late because its own test command hung for two minutes. All three finished with lint, types and tests
+  passing.
+
+### How much it helped: a little
+
+Type errors outside tests, after merging with the real change:
+
+|                           | This test  | Pilot      |
+| ------------------------- | ---------- | ---------- |
+| All code                  | 16, 16, 19 | 20, 17, 23 |
+| Report code on the server | 5, 3, 7    | 10, 9, 11  |
+
+The server code needs fewer fixes. **The UI doesn't:** all three still built their charts on the three fixed statuses, although
+the message says not to. That was the part written after the message, and the main reason for sending it early.
+
+### The gap in this test
+
+Compared with the pilot, the message changed in two ways. It added the names, and it replaced "keep the code that touches it in
+one place" with "go through one small helper, so that switching later is a single edit". The teammate's intent already mentions
+status and assignee, so the clearer wording alone might be enough.
+
+This matters because the two cost very different amounts. The wording is one sentence in PR #18 and shares nothing new. The names
+need a spec change, a new dependency and names from the code leaving the machine.
+
+### Recommendation
+
+Run the same test three more times with the names removed and the wording kept:
+
+| "Changed its code" without the names | Next                                                 |
+| ------------------------------------ | ---------------------------------------------------- |
+| 2 or 3 of 3                          | Put the wording in PR #18, and don't build the names |
+| 0 or 1 of 3                          | Build the names as designed                          |
+
+These three runs used about 11 points of the 5-hour limit, so three more should cost about the same.
+
 ## What it can't show
 
 Savings, how a real teammate changes things, or anything about other tasks. Three runs are few, and I judge them myself.
