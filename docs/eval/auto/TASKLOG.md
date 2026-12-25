@@ -38,6 +38,8 @@ it.
 | 23 | Start-together rule for simulated runs (`--start-rule`, default together; decided with Gokul) | orchestrator | claude-opus-5-5 | high | done |
 | 24 | als-lab: count only sim runs under the current start rule (`simStartRule`) | worker | claude-sonnet-5-5 | medium | done |
 | 25 | Fix `fetchTasklane` (`--first-parent`), `computeVerdict` (reject consumer merging before producer), add `metrics.ts` & `run-series.ts`, repair Series 2 verdicts | Antigravity | Gemini 4 Hydrogen (High) | — | done; `021106` reclassified as fail (consumer merged first) |
+| 26 | `--first-parent` missed the producer's merge when the consumer synced first; `landedMerges`, `consumerLanding`, `repair-verdict.ts --rescan-merges`, all series 2 runs re-scanned | orchestrator | claude-opus-5-6 | high | done (0a17ae4); only 042753 changed (fail to valid) |
+| 27 | Series 2 finished at 5 + 5, analysis in RESULTS-series2.md | orchestrator | claude-opus-5-6 | high | done |
 
 No task failed at its tier, so nothing was moved up a tier.
 
@@ -70,3 +72,5 @@ The runs above used the human `work` rule and are kept for reference only.
 | auto-20261214-020308 | control | valid, 11/11; 11/11 at the consumer's merge (consumer synced staging pre-merge)                                              |
 | auto-20261214-021106 | als     | fail (consumer merged into staging before producer; caught and reclassified after author-order fix)                          |
 | auto-20261214-021807 | als     | valid, 11/11; 11/11 at the consumer's merge (merge gap 149 s after `--first-parent` fix)                                     |
+
+Series 2 is complete: 5 valid runs per arm. Every attempt and the comparison are in [RESULTS-series2.md](RESULTS-series2.md).
