@@ -41,13 +41,13 @@ it.
 | 26 | `--first-parent` missed the producer's merge when the consumer synced first; `landedMerges`, `consumerLanding`, `repair-verdict.ts --rescan-merges`, all series 2 runs re-scanned | orchestrator | claude-opus-5-6 | high | done (0a17ae4); only 042753 changed (fail to valid) |
 | 27 | Series 2 finished at 5 + 5, analysis in RESULTS-series2.md | orchestrator | claude-opus-5-6 | high | done |
 | 28 | Improvement 1 design: announce a teammate's push at once (`git.landed`) | orchestrator | claude-opus-5-6 | high | done; the check before `git push` was left out (it would have to block the push) |
-| 29 | Improvement 1 build, on `eval/improve-1` | worker | claude-sonnet-5-5 | medium | done, draft PR 17 |
+| 29 | Improvement 1 build, on `eval/improve-1` | worker | claude-sonnet-5-6 | medium | done, draft PR 17 |
 | 30 | Improvement 1 diff and security review, live check on tasklane-auto; same-second flake in `fetch-tasklane.test.ts` | orchestrator | claude-opus-5-6 | high | done; told 3.5-9.5 s after the push (4 of 4), rejected push silent; no eval series on it yet |
 | 31 | Deep review of the series 2 runs from transcripts, cards and daemon logs | orchestrator | claude-opus-5-6 | high | done |
 | 32 | Code review of PR 17, three fixes (`f0d07ee`) | orchestrator | claude-opus-5-6 | high | done, 672 tests pass; three points left for Gokul |
 | 33 | Findings, plan and questions in [post_scenario1.md](../../post_scenario1.md) | orchestrator | claude-opus-5-6 | high | done; nothing in the plan is built yet |
 | 34 | Design of the early notice, replayed on the 8 series 2 ALS runs: [early_notice_design.md](../../early_notice_design.md) | orchestrator | claude-opus-5-6 | high | done, approved by Gokul |
-| 35 | Build the early notice and the longer intent, on `feat/early-notice` | worker | claude-sonnet-5-5 | medium | accepted on the first try, with small fixes by the orchestrator (`+N more` overlap, help texts, one spec sentence) |
+| 35 | Build the early notice and the longer intent, on `feat/early-notice` | worker | claude-sonnet-5-6 | medium | accepted on the first try, with small fixes by the orchestrator (`+N more` overlap, help texts, one spec sentence) |
 | 36 | Early notice diff and security review, nine broken-on-purpose checks, live check on tasklane-auto | orchestrator | claude-opus-5-6 | high | done, 699 tests pass, draft PR 18 |
 | 37 | Early notice pilot, 3 runs on PR 18's build, with the transcripts read: [PILOT-early-notice.md](PILOT-early-notice.md) | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: agents check first, but don't change their code |
 | 38 | Design: names of changed types on cards, with a throwaway prototype replayed on the 11 ALS runs: [changed_names_design.md](../../changed_names_design.md) | orchestrator | claude-opus-5-6 | high | done, waiting for Gokul's review |
@@ -55,7 +55,7 @@ it.
 | 40 | Wording-only test, 3 more runs: [TEST-changed-names.md](TEST-changed-names.md) | orchestrator (script); simulated developer claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 2 of 3 again, so the names aren't built |
 | 41 | Tested wording into PR #18 (`c387ffa`) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
 | 42 | Design a fairer test: [DESIGN-series3.md](DESIGN-series3.md) | orchestrator | claude-opus-5-6 | high | done, not built |
-| 43 | Make finished cards true ([PR #19](https://github.com/gokulsankar2/AgentLiveShare/pull/19)) | worker | claude-sonnet-5-5 | medium | done; 3 problems found in the orchestrator's review and fixed there |
+| 43 | Make finished cards true ([PR #19](https://github.com/gokulsankar2/AgentLiveShare/pull/19)) | worker | claude-sonnet-5-6 | medium | done; 3 problems found in the orchestrator's review and fixed there |
 
 No task failed at its tier, so nothing was moved up a tier.
 
