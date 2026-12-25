@@ -48,6 +48,21 @@ export const PUSH_CLOCK_SLACK_MS = 2_000;
 /** A landed head is cut to this: unambiguous, and nothing like a secret to the egress gate. */
 const LANDED_SHA_CHARS = 12;
 
+/** A Bash result or turn end older than this is a replay: it asks for no extra checkout read. */
+export const CHECKOUT_EVENT_FRESH_MS = 5_000;
+/**
+ * How long a finished card waits for the checkout read made at its turn end.
+ * An answer later than this may include the user's own commit: not credited.
+ */
+export const CHECKOUT_FINAL_WAIT_MS = 2_000;
+
+/** An extra checkout read asked for by the transcript. */
+export interface CheckoutRequest {
+  at: number;
+  /** The hold in force when the read started: only that read releases it. */
+  holdUntil: number;
+}
+
 /** One subagent transcript of a session, tailed on its own. */
 interface SubagentTail {
   tail: TailState;
@@ -139,8 +154,11 @@ export class SessionTracker {
   checkoutPending: Promise<void> | undefined;
   /** When `checkout` was last resolved (local clock). */
   checkoutAt = Number.NEGATIVE_INFINITY;
-  /** The head on the last card rendered while the agent was working. */
+  /** The agent's own commit: what a finished card keeps. */
   private workingHead: string | undefined;
+  /** When an extra checkout read was last asked for, until one starts. */
+  private checkoutWantedAt: number | undefined;
+  private holdUntil = Number.NEGATIVE_INFINITY;
   readonly publisher: Publisher;
   private tail: TailState = initialTailState();
   /** Completed `git push` calls git hasn't been asked about yet. */
@@ -230,6 +248,7 @@ export class SessionTracker {
         this.facts = reduceFacts(this.facts, e);
         const level = significanceOf(e);
         if (level) this.publisher.mark(level);
+        this.wantCheckout(e);
         if (e.kind === "git_push") {
           const from = Date.parse(e.startedAt) - PUSH_CLOCK_SLACK_MS;
           const to = Date.parse(e.ts) + PUSH_CLOCK_SLACK_MS;
@@ -242,6 +261,47 @@ export class SessionTracker {
     // (team config not known yet). The scheduler decides if one is due.
     this.maybeRunTier2();
     return events;
+  }
+
+  /**
+   * `git commit` and `git merge` happen in Bash calls, and the turn's end is
+   * the last chance to see what the agent committed: either asks for a fresh
+   * checkout read, ahead of the periodic one.
+   */
+  private wantCheckout(e: AgentEvent): void {
+    const bash = (e.kind === "tool_result" || e.kind === "tool_error") && e.tool === "Bash";
+    if (!bash && e.kind !== "turn_end") return;
+    const now = this.opts.clock();
+    if (!(now - Date.parse(e.ts) <= CHECKOUT_EVENT_FRESH_MS)) return;
+    this.checkoutWantedAt = now;
+    if (e.kind === "turn_end") this.holdUntil = now + CHECKOUT_FINAL_WAIT_MS;
+  }
+
+  /** The extra read that is owed, if any; the caller starts it now. */
+  takeCheckoutRequest(): CheckoutRequest | undefined {
+    const at = this.checkoutWantedAt;
+    if (at === undefined) return undefined;
+    this.checkoutWantedAt = undefined;
+    return { at, holdUntil: this.holdUntil };
+  }
+
+  /**
+   * The answer to an extra read (undefined: git failed, so what is known
+   * stays). In time, its HEAD is the agent's, even if the turn has ended.
+   */
+  applyRequestedCheckout(c: Checkout | undefined, request: CheckoutRequest): void {
+    if (request.holdUntil === this.holdUntil) this.holdUntil = Number.NEGATIVE_INFINITY;
+    if (!c?.head) return;
+    this.checkout = c;
+    if (this.opts.clock() - request.at > CHECKOUT_FINAL_WAIT_MS) return;
+    if (this.workingHead === c.head) return;
+    this.workingHead = c.head;
+    this.publisher.invalidate();
+  }
+
+  /** The turn just ended and its checkout read is still out: don't publish yet. */
+  get awaitingFinalHead(): boolean {
+    return this.opts.clock() < this.holdUntil;
   }
 
   /**
@@ -324,6 +384,7 @@ export class SessionTracker {
       this.publisher.invalidate();
       for (const e of parseTranscriptLines(read.lines, sub.adapter).events) {
         if (e.kind === "session_meta" && e.cwd) sub.cwd = e.cwd;
+        this.wantCheckout(e); // a subagent commits too (its turn_end is never emitted)
         if (e.kind !== "file_edit") continue;
         this.facts = reduceSubagentEvent(this.facts, e, sub.cwd);
         this.publisher.mark("MED");

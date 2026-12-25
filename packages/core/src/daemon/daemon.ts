@@ -310,6 +310,8 @@ export class Daemon {
         continue;
       }
       if (!mayPush) continue;
+      // At most CHECKOUT_FINAL_WAIT_MS, so the finished card names the right commit.
+      if (this.opts.checkout && s.awaitingFinalHead) continue;
       const r = await s.publisher.tick();
       this.logPush(s.agentId, r);
     }
@@ -497,29 +499,35 @@ export class Daemon {
   }
 
   /**
-   * Re-resolve a session's checkout (root + HEAD) from its cwd, at most every
-   * 30 s, in the background. `wait` (a new session) waits up to
-   * CHECKOUT_WAIT_MS for it (security review, Nov 2026: a hung git call in
+   * Re-resolve a session's checkout (root + HEAD) from its cwd, in the
+   * background: every 30 s, and at once after a Bash call or a turn end. One
+   * read in flight per session; requests made meanwhile share the next one.
+   * `wait` (a new session) waits up to CHECKOUT_WAIT_MS for it (security review, Nov 2026: a hung git call in
    * checkout resolution stalled the whole daemon).
    */
   private async resolveCheckout(s: SessionTracker, wait = false): Promise<void> {
     const cwd = s.currentFacts.cwd;
     const resolve = this.opts.checkout;
     if (!resolve || !cwd) return;
-    if (!s.checkoutPending && this.clock() - s.checkoutAt >= CHECKOUT_REFRESH_MS) {
-      s.checkoutAt = this.clock();
-      s.checkoutPending = resolve(cwd)
-        .then(
-          (c) => {
-            s.checkout = c;
-          },
-          () => {
-            s.checkout = undefined;
-          },
-        )
-        .finally(() => {
-          s.checkoutPending = undefined;
-        });
+    if (!s.checkoutPending) {
+      const request = s.takeCheckoutRequest();
+      const due = this.clock() - s.checkoutAt >= CHECKOUT_REFRESH_MS;
+      if (request || due) {
+        // An extra read that fails must not postpone the periodic one: that
+        // one notices when a session's cwd has left this repo, and its card
+        // must stop being published.
+        if (due) s.checkoutAt = this.clock();
+        const apply = (c: Checkout | undefined) => {
+          if (request) s.applyRequestedCheckout(c, request);
+          if (c) s.checkoutAt = this.clock();
+          if (due) s.checkout = c;
+        };
+        s.checkoutPending = resolve(cwd)
+          .then(apply, () => apply(undefined))
+          .finally(() => {
+            s.checkoutPending = undefined;
+          });
+      }
     }
     if (!wait || !s.checkoutPending) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
