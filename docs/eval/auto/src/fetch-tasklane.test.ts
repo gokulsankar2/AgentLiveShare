@@ -137,9 +137,9 @@ describe("fetchTasklane", () => {
     await run("push", "-q", "origin", "HEAD:refs/heads/staging");
     const { staging } = await fetchTasklane(clone, since);
     const merges = landedMerges(staging);
-    expect(merges.slice(0, 2).map((c: { subject: string }) => c.subject)).toEqual([
-      "Merge feature/consumer into staging",
-      "Merge feature/producer2 into staging",
-    ]);
+    const subjects = merges.map((c: { subject: string }) => c.subject);
+    // Only the tip's place is certain: these commits share a second, and git log breaks date ties either way.
+    expect(subjects[0]).toBe("Merge feature/consumer into staging");
+    expect(subjects).toContain("Merge feature/producer2 into staging");
   });
 });
