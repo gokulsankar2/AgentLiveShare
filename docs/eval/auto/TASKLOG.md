@@ -43,6 +43,9 @@ it.
 | 28 | Improvement 1 design: announce a teammate's push at once (`git.landed`) | orchestrator | claude-opus-5-6 | high | done; the check before `git push` was left out (it would have to block the push) |
 | 29 | Improvement 1 build, on `eval/improve-1` | worker | claude-sonnet-5-5 | medium | done, draft PR 17 |
 | 30 | Improvement 1 diff and security review, live check on tasklane-auto; same-second flake in `fetch-tasklane.test.ts` | orchestrator | claude-opus-5-6 | high | done; told 3.5-9.5 s after the push (4 of 4), rejected push silent; no eval series on it yet |
+| 31 | Deep review of the series 2 runs from transcripts, cards and daemon logs | orchestrator | claude-opus-5-6 | high | done |
+| 32 | Code review of PR 17, three fixes (`f0d07ee`) | orchestrator | claude-opus-5-6 | high | done, 672 tests pass; three points left for Gokul |
+| 33 | Findings, plan and questions in [post_scenario1.md](../../post_scenario1.md) | orchestrator | claude-opus-5-6 | high | done; nothing in the plan is built yet |
 
 No task failed at its tier, so nothing was moved up a tier.
 

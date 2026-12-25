@@ -12,7 +12,7 @@ document.*
 | Did ALS help? | **Not measurably.** Cost, tokens, time and final quality were the same with and without it. |
 | Is it working? | **The plumbing works; the message doesn't.** Cards sync reliably, but they arrive late and say little. |
 | Is it useful to developers today? | **Not yet.** I wouldn't ask a team to install it on this evidence. |
-| Is the idea dead? | **No.** ALS knew about the clash 3 minutes before git did, in every run, and kept quiet. |
+| Is the idea dead? | **No.** In every ALS run it had the teammate's goal within 35 s, about 2 minutes before there was a push for git to show. It kept quiet. |
 
 **Do first:** tell a working agent when a teammate *starts* overlapping work, and make cards list the files that changed.
 Then test it in a scenario where git doesn't give the answer away.
@@ -172,7 +172,14 @@ Tell a working agent, once, when a teammate starts something that may overlap.
 
 ### Step 5: decide
 
-Run 12 valid runs per arm. At about 8-13% of a 5-hour window each, that is roughly 2 to 3 windows per arm, plus misses.
+Aim for 12 valid runs per arm, so 36 with the third arm. **This is expensive on a Pro plan:**
+
+- Today's runs use 7-13% of a 5-hour window and about 1% of the week each, and a third of attempts didn't count.
+- At today's task size, 36 valid runs is about 54 attempts: 5-6 windows and half a week's allowance.
+- Tasks of 20-30 minutes could cost about four times that, or two weeks' allowance. That is a guess from task length.
+
+So pilot first: 3 runs per arm. Drop the third arm or shorten the tasks if the pilot shows no early effect or costs too
+much. The pilot is for finding faults, not for a verdict.
 
 - **Go on** if ALS cuts thrown-away work by at least 25%, and beats the plain `git fetch` hook.
 - **Narrow it** to handoffs and team visibility if early warnings don't change what agents do but scenario 2 looks good.
@@ -196,7 +203,8 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    build on it.
 7. **Scenario 1:** keep it as a regression check and move the main test to pull requests? I recommend yes. The simulated
    developers stay on Sonnet 5.5 at medium.
-8. **Budget:** is about 24 more runs over several days acceptable?
+8. **Budget:** start with a 9-run pilot (3 per arm), then decide on the full 36? I recommend yes. The full set could take
+   half a week's allowance at today's task size, and about two weeks' with longer tasks.
 
 ## How this was measured
 
