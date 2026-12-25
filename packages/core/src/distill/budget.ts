@@ -127,6 +127,16 @@ const STEPS: readonly Step[] = [
     },
   },
   {
+    // Small and high value, so nearly last. Dropped whole: a cut branch name
+    // names no ref.
+    name: "git.landed",
+    apply: (c) => {
+      if (!c.git.landed) return undefined;
+      const { landed: _, ...git } = c.git;
+      return { ...c, git };
+    },
+  },
+  {
     name: "git.branch",
     apply: (c) => {
       if (c.git.branch.length <= 20) return undefined;

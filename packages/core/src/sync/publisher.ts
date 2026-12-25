@@ -24,6 +24,8 @@ export const MAX_WAIT_MS = 60_000;
 export const MIN_PUSH_INTERVAL_MS = 15_000;
 export const HEARTBEAT_MS = 10 * 60_000;
 export const MAX_CAS_RETRIES = 4;
+/** At most one immediate "landed" push per agent in this long. */
+export const LANDED_PUSH_INTERVAL_MS = 5_000;
 export const CAS_BACKOFF_BASE_MS = 250;
 /** Backoff after a failed call while offline: 5s, doubling, capped. */
 export const OFFLINE_BACKOFF_BASE_MS = 5_000;
@@ -65,7 +67,7 @@ export interface PublisherDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export type PushReason = "first" | "debounce" | "max_wait" | "heartbeat" | "reconcile";
+export type PushReason = "first" | "landed" | "debounce" | "max_wait" | "heartbeat" | "reconcile";
 
 export type TickResult =
   | { pushed: true; reason: PushReason; seq: number }
@@ -126,6 +128,11 @@ export class Publisher {
   private pushing = false;
   private lateHighAt: number | undefined;
   private lateMedAt: number | undefined;
+  /** Heads that have had their chance at an immediate push. */
+  private readonly landedHeads = new Set<string>();
+  private landedDue = false;
+  private lateLanded = false;
+  private lastLandedPushAt = Number.NEGATIVE_INFINITY;
   /** An input changed since the last render (see invalidate()). */
   private dirty = true;
   /** Time until which the last good render can be reused, if nothing else changes. */
@@ -184,6 +191,21 @@ export class Publisher {
   }
 
   /**
+   * The agent pushed `head` to a remote branch: teammates should hear now, so
+   * the next push skips the debounce and the minimum interval (not the hash
+   * check, a backoff or a rate limit). Once per head, and at most once per
+   * LANDED_PUSH_INTERVAL_MS; anything beyond that is an ordinary HIGH event.
+   */
+  markLanded(head: string, at: number = this.clock()): void {
+    this.mark("HIGH", at);
+    if (this.landedHeads.has(head)) return;
+    this.landedHeads.add(head);
+    if (at - this.lastLandedPushAt < LANDED_PUSH_INTERVAL_MS) return;
+    if (this.pushing) this.lateLanded = true;
+    else this.landedDue = true;
+  }
+
+  /**
    * Something the card is built from changed without being an event (the
    * transcript grew, the checkout or team config changed): render again on
    * the next tick.
@@ -210,12 +232,15 @@ export class Publisher {
     if (pushed) {
       this.lastHighAt = this.lateHighAt;
       this.firstMedAt = this.lateMedAt;
+      this.landedDue = this.lateLanded;
     } else {
+      this.landedDue ||= this.lateLanded;
       if (this.lateHighAt !== undefined) this.lastHighAt = this.lateHighAt;
       this.firstMedAt ??= this.lateMedAt;
     }
     this.lateHighAt = undefined;
     this.lateMedAt = undefined;
+    this.lateLanded = false;
   }
 
   /**
@@ -296,9 +321,11 @@ export class Publisher {
       // Events that didn't change the card leave nothing pending.
       this.lastHighAt = undefined;
       this.firstMedAt = undefined;
+      this.landedDue = false;
     }
     const reason = this.due(now, hash, out.card.status);
     if (!reason) return { pushed: false, why: "idle" };
+    if (reason === "landed") this.lastLandedPushAt = now;
     this.pushing = true;
     let result: TickResult | undefined;
     try {
@@ -312,6 +339,12 @@ export class Publisher {
 
   private due(now: number, hash: string, status: AgentStatus): PushReason | undefined {
     if (this.lastPushAt === undefined) return "first";
+    if (
+      this.landedDue &&
+      hash !== this.lastPushedHash &&
+      now - this.lastLandedPushAt >= LANDED_PUSH_INTERVAL_MS
+    )
+      return "landed";
     if (now - this.lastPushAt < MIN_PUSH_INTERVAL_MS) return undefined;
     if (this.forceReason) return this.forceReason;
     if (hash !== this.lastPushedHash) {

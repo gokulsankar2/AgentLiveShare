@@ -156,6 +156,8 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
   /** tool_use id → tool name, so tool_results (which carry only the id) can be attributed. */
   private readonly toolNames = new Map<string, string>();
   private tasks: TaskItem[] = [];
+  /** Pending main-thread `git push` calls: tool_use id → when the call started. */
+  private readonly pushCalls = new Map<string, string>();
   private lastMeta = "";
 
   parseLine(raw: unknown): AgentEvent[] {
@@ -236,6 +238,12 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
         } else {
           events.push({ kind: "tool_result", tool, id, ts });
         }
+        // A failed command may still have pushed (`git push; false`): git decides.
+        const startedAt = this.pushCalls.get(id);
+        if (startedAt !== undefined) {
+          this.pushCalls.delete(id);
+          events.push({ kind: "git_push", startedAt, ts });
+        }
       }
     }
 
@@ -286,6 +294,8 @@ export class ClaudeCodeAdapter implements TranscriptAdapter {
         events.push({ kind: "tool_use", tool, id, ts });
         const input = isRecord(block.input) ? block.input : {};
         events.push(...this.toolSignals(tool, input, ts, sidechain));
+        const command = tool === "Bash" && !sidechain ? str(input.command) : undefined;
+        if (id && command?.includes("git push")) this.pushCalls.set(id, ts);
       }
     }
     // Only the main thread ending its turn means "waiting on the user".

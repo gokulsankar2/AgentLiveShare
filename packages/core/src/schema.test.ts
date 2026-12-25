@@ -45,6 +45,25 @@ describe("AgentCard schema", () => {
     expect(parsed).not.toHaveProperty("futureField");
   });
 
+  it("reads a card with git.landed, and one from before the field", () => {
+    const landed = { branch: "main", head: "a1b2c3d", at: "2026-12-20T10:00:00Z" };
+    const card = exampleCard();
+    expect(AgentCard.parse(card).git).not.toHaveProperty("landed");
+    expect(AgentCard.parse({ ...card, git: { ...card.git, landed } }).git.landed).toEqual(landed);
+    for (const bad of [{ head: "--x" }, { branch: "" }, { at: "today" }])
+      expect(
+        AgentCard.safeParse({ ...card, git: { ...card.git, landed: { ...landed, ...bad } } })
+          .success,
+      ).toBe(false);
+  });
+
+  // An older reader meets git.landed as an unknown key of `git`.
+  it("strips unknown keys inside git, as older readers do with landed", () => {
+    const card = exampleCard();
+    const parsed = AgentCard.parse({ ...card, git: { ...card.git, later: 1 } });
+    expect(parsed.git).toEqual(card.git);
+  });
+
   it("rejects an unknown schema major version", () => {
     expect(AgentCard.safeParse({ ...exampleCard(), v: 2 }).success).toBe(false);
   });

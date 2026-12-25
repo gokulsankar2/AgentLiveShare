@@ -162,6 +162,7 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
     intent: card.intent,
     branch: card.git.branch,
     head: card.git.head,
+    ...(card.git.landed ? { landed: card.git.landed } : {}),
     ...(phase === "working"
       ? { inProgress: realFiles(card.files.inProgress) }
       : {
@@ -178,6 +179,14 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
   };
 }
 
+/** The teammates get_team_status lists: everyone in a session, and the recently finished. */
+export function listedTeammates(ctx: ToolContext, includeIdle = false): AgentView[] {
+  const finishedWindow = includeIdle ? RECENT_WINDOW_MS : DEFAULT_FINISHED_MS;
+  return recentTeammates(ctx).filter(
+    (a) => phaseOf(a) !== "finished" || isRecent(a, finishedWindow),
+  );
+}
+
 /**
  * get_team_status: one compact row per teammate agent — those working now, and
  * those that finished recently (last 2 h; 24 h with includeIdle). Finished
@@ -187,14 +196,11 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
 export function teamStatus(ctx: ToolContext, includeIdle = false): ToolResult {
   const missing = viewMissing(ctx);
   if (missing) return missing;
-  const finishedWindow = includeIdle ? RECENT_WINDOW_MS : DEFAULT_FINISHED_MS;
-  const shown = recentTeammates(ctx)
-    .filter((a) => phaseOf(a) !== "finished" || isRecent(a, finishedWindow))
-    .sort(
-      (a, b) =>
-        PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] ||
-        (a.card.agentId < b.card.agentId ? -1 : 1),
-    );
+  const shown = listedTeammates(ctx, includeIdle).sort(
+    (a, b) =>
+      PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] ||
+      (a.card.agentId < b.card.agentId ? -1 : 1),
+  );
   const rows = shown.map((a) => teammateRow(ctx, a));
   const n = rows.length;
   const since = includeIdle ? "24 hours" : "2 hours";
@@ -446,6 +452,7 @@ export function handoffContext(ctx: ToolContext, agentId: string): ToolResult {
     stale: agent.stale,
     branch: card.git.branch,
     head: card.git.head,
+    ...(card.git.landed ? { landed: card.git.landed } : {}),
     intent: card.intent,
     summary: card.summary,
     nextTasks: card.tasks.filter((t) => t.state !== "done"),

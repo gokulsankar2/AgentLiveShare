@@ -176,6 +176,7 @@ export function reduceFacts(facts: SessionFacts, event: AgentEvent): SessionFact
     case "compaction":
     case "file_read":
     case "command":
+    case "git_push": // detected from git by the daemon, not a fact of the transcript
       break;
   }
   return f;

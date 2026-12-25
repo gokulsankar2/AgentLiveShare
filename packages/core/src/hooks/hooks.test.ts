@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -472,6 +472,22 @@ describe("hooks: PostToolUse (als updates, mid-task)", () => {
   };
   const cursorDir = () => join(root, "hook-cursors");
   const cursorFile = () => readFile(join(cursorDir(), "aaaaaaaa.json"), "utf8");
+  /** view.json's mtime is what lets a check through early: set it, don't race it. */
+  const pinViewTime = (sec = 0) => utimes(join(root, "view.json"), T0 / 1000, T0 / 1000 + sec);
+
+  it("checks inside the interval once view.json has changed, and only once per change", async () => {
+    await baseline(card(ME), card(BOB));
+    await pinViewTime();
+    expect(await post(T0)).toBeUndefined();
+    await view([card(ME), finished()]);
+    await pinViewTime(1);
+    expect(await post(T0 + 1)).toContain("finished its work");
+    await view([card(ME), finished(), finished("dave--00000001")]);
+    await pinViewTime(1); // unchanged mtime: still throttled
+    expect(await post(T0 + 2)).toBeUndefined();
+    await pinViewTime(2);
+    expect(await post(T0 + 3)).toContain("dave--00000001");
+  });
 
   it("tells a mid-task agent that a teammate finished, and the next prompt doesn't repeat it", async () => {
     const mine = card(ME);
@@ -537,8 +553,10 @@ describe("hooks: PostToolUse (als updates, mid-task)", () => {
 
   it("checks at most once per interval, leaving the cursor alone in between", async () => {
     await baseline(card(ME), card(BOB));
+    await pinViewTime();
     expect(await post(T0)).toBeUndefined(); // first call checks
     await view([card(ME), finished()]);
+    await pinViewTime(); // same mtime: the daemon hasn't rewritten it
     const before = await cursorFile();
     expect(await post(T0 + 1)).toBeUndefined();
     expect(await post(T0 + STEP - 1)).toBeUndefined();

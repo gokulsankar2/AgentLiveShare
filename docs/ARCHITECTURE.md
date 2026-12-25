@@ -83,7 +83,9 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
   "seq": 42,                                // monotonic per agentId — THE ordering key
   "updatedAt": "2026-10-31T19:05:00Z",      // display/staleness only, never ordering
   "status": "active",                       // active | waiting_on_user | idle | ended
-  "git": { "branch": "feat/refresh-tokens", "head": "a1b2c3d" },
+  "git": { "branch": "feat/refresh-tokens", "head": "a1b2c3d",
+           "landed": { "branch": "staging", "head": "9f8e7d6c5b4a",     // optional: last push (Dec 2026)
+                       "at": "2026-10-31T19:04:00Z" } },
   "intent": "Add refresh-token rotation to auth middleware",          // ≤200 chars
   "summary": "Rotation logic written; 2 tests failing on clock skew.",// ≤400 chars
   "tasks": [                                                          // ≤8, text ≤80
@@ -113,6 +115,7 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
   - If even the minimal card is over the hard cap, it throws (fail closed).
   - `"+N more"` is a marker entry, not a path: readers such as `check_conflicts` must skip it.
   - *Week 1 (builder):* a plan with more than 8 tasks keeps its pending and in-progress tasks by dropping the oldest `done` ones first, and the Tier-1 `summary` counts the whole plan. `files.*` list each file once, deduplicated after paths are made repo-relative (`/repo/a.ts` and `a.ts` are the same file).
+- **`git.landed` (Dec 2026)** is the last push this agent made to a remote branch of `origin`, `agent-sync` excluded. It's optional and `v` stays 1: older cards don't have it, and older readers strip unknown keys. It's a fact from git, not transcript text (§2.4, *Landed*). `landed.branch` is redacted exactly like `git.branch`, and the egress gate scans it like every other string; `landed.head` is cut to 12 hex. The Budgeter drops the whole field nearly last (after `intent`, before cutting `git.branch`): a cut branch name names no ref.
 - **No field holds raw tool output, code, or command text.** This data minimization is the strongest privacy control. Redaction is the backstop.
 - The schema lives in zod in `core/schema.ts`; `agentCardJsonSchema()` exports it as JSON Schema (draft 2020-12) for docs and other-language readers, generated from the zod schema so the two can't drift.
 
@@ -327,12 +330,28 @@ interface SyncTransport {
 - **seq recovery:** on daemon start, read your own remote file first and set `seq = remote.seq + 1`. This covers lost local state and a new machine.
   - *Nov 2026 review (second pass):* the floor is also the seq saved in `local.json` and the daemon's own reader's tombstone for the agent, since a GC'd card leaves no remote file. On a CAS conflict the Publisher re-reads its remote card, not only its blob sha: if another writer (the session resumed on a second machine, an old daemon) pushed a seq at or above ours, the card is re-rendered with `remote.seq + 1` before the retry. Before, the retry overwrote it with a lower seq that every reader rejected.
 
+**Landed: publish a push at once (Dec 2026).** Measured over 8 simulated runs, a teammate's agent merging and pushing to the shared branch reached another working agent 32 to 54 s later; in 4 of 7 runs the reader had already tried to push by then. The goal is roughly 8–20 s.
+
+| Stage, after the push | Measured | What changed |
+|---|---|---|
+| The pusher's turn ends (only "finished" was announced) | 10–20 s | The push itself is announced (`git.landed`) |
+| Publish debounce | 11–14 s | A landed push skips it, and the 15 s minimum interval |
+| The reader's daemon polls | 3–13 s | 5 s while collaborating |
+| The PostToolUse hook's 20 s throttle lets a check through | 1–26 s | A changed `view.json` is checked at once |
+
+**Live check (2026-12-25, throwaway repo):** two `als daemon` processes on two clones, made-up transcripts, real pushes to a scratch branch, and the real `als updates` hook run about once a second. ✅ Four accepted pushes were told 3.5, 6.9, 9.5 and 8.7 s after the push finished, once each, with the branch name only inside the frame; a rejected push was never announced. A real agent makes tool calls less often than that, so expect a few seconds more. Not covered: real agents (no eval series has run on this yet), and whether hearing sooner changes what they do.
+
+- *Detection.* The adapter notes a main-thread (not sidechain) Bash call whose command contains `git push`, and when its result arrives emits only `{ kind: "git_push", startedAt, ts }`: never the command or its output. The daemon then reads, in the background, the reflogs of `refs/remotes/origin/*` (`git log -g --grep-reflog='^update by push$'`, through the same injected git runner as checkout resolution, `gitCheckouts().pushes`). Git writes that entry after an accepted push and none after a rejected one. The newest entry made during such a call (2 s slack at both ends) and not already recorded becomes `git.landed`; otherwise nothing is recorded, including when git fails. The upper bound stops a later push (the user's own, or one found while re-reading an old transcript) from being credited to the agent.
+- *Publish* (reason `landed`). Skips the debounce and `MIN_PUSH_INTERVAL_MS`. It still respects the semantic hash, the conflict pause, retry-after and the `MeteredTransport` gate, the no-push-before-the-team-config rule, pause and never-sync. Once per distinct landed head, and at most one per `LANDED_PUSH_INTERVAL_MS` (5 s) per agent; extra ones are ordinary HIGH events.
+- *Known gaps.* Nothing is recorded with reflogs off (`core.logAllRefUpdates=false`); in a clone whose fetch refspec doesn't cover the pushed branch (`git clone --single-branch`, found in the live check: git keeps no tracking ref to log to); for pushes made outside the agent's Bash tool, by a subagent, from a background Bash call (its result arrives before the push ends), or spelled without the words `git push` (`git -C dir push`, aliases, scripts); to a remote not called `origin`; from another clone than the one the session's cwd is in; or to a branch name over 100 characters. Worktrees share reflogs, so two sessions pushing within seconds of each other can be credited with each other's push. Of several branches pushed in the same second, one is recorded. The push is noticed when its whole Bash call ends, so `git push && <slow command>` is announced late. A `GIT_COMMITTER_DATE` in the pushing shell dates the reflog entry and can put it outside the call.
+
 **Reads (Poller):**
 - Call `GET /repos/{o}/{r}/git/ref/heads/agent-sync` with `If-None-Match`. **304s don't count against the primary rate limit.**
 - On change, `GET /git/trees/{sha}?recursive=1`. Diff blob shas against the cache, then `GET /git/blobs/{sha}` only for the files that changed.
 - **Adaptive interval:**
   - 10s when the window is focused or a local agent is active
   - 30s when unfocused
+  - 5s (`COLLABORATING_INTERVAL_MS`) while a local agent is active and at least one teammate's agent in the view is working (active, fresh card) *(Dec 2026)*. Most of those polls are free 304s
   - 120s when `x-ratelimit-remaining` is under 10%
 - Honor `retry-after` on secondary-limit 403/429 responses. *(Nov 2026 review: `MeteredTransport` is the daemon's one shared gate, so a `retry-after` that any caller gets holds back the poller, every Publisher and GC until it passes; calls refused by the gate are counted as `gated`. Before, only the caller that got it waited.)*
 
@@ -416,7 +435,7 @@ Log these as metrics.
 
 | Tool | Input | Output / effect |
 |---|---|---|
-| `get_team_status` | `{ includeIdle?: bool }` | Compact list of agents working now and agents that finished in the last 2 h (24 h with `includeIdle`): `agentId, login, phase, status, intent, branch, head, inProgress[]` (working) or `modified[]` + `filesNotListed` (finished), task counts, notes for you, `ageSeconds` |
+| `get_team_status` | `{ includeIdle?: bool }` | Compact list of agents working now and agents that finished in the last 2 h (24 h with `includeIdle`): `agentId, login, phase, status, intent, branch, head, inProgress[]` (working) or `modified[]` + `filesNotListed` (finished), task counts, `landed`, notes for you, `ageSeconds` |
 | `get_teammate_agent_status` | `{ agentId? , login? }` | Full card(s) for that agent or user |
 | `check_conflicts` | `{ paths: string[] }` | Agents whose `files.inProgress`, recent `modified`, or `claims` overlap the paths, plus the winning claimant |
 | `claim_paths` | `{ globs: string[], ttlMinutes ≤120 }` | Writes to `outbox/`. The daemon merges it into your card and pushes HIGH |
@@ -530,6 +549,16 @@ Log these as metrics.
 - *Finished only.* Mid-task it reports `finished` events. "Started" isn't worth interrupting a task for (PreToolUse still warns before editing a shared file), so the cursor records the agent as working **with `startedUntold`**, and the next prompt reports it if it's still working. Recording the phase matters: keeping the old entry instead would lose a second finish (finished → working → finished).
 - *Subagents.* PostToolUse also fires for a subagent's tool calls, with `agent_id` in stdin. The docs don't say whose context gets the output then, nor which `session_id` is sent; live (Claude Code 2.1.312) the subagent's calls carried **the parent's `session_id`**, so they would have used the main session's cursor. The hook does nothing when `agent_id` is present, not even using up the throttle. The main agent hears at its own next tool call, at the latest when the subagent returns.
 - *Cost (measured, 10-card view, median).* About 64 ms per tool call with the extension's bundle and 105 ms with the CLI's `dist/`, against 66 and 113 ms for a real check. Node start-up and module loading are most of it, so the throttle saves little time; it mainly limits view reads, cursor writes and how often a notice can interrupt. Loading less before the stamp read, or an `async` hook (whose context arrives a turn later and has no enforced timeout), are options if the delay is noticeable. Hook stdin includes the whole tool result, so the cap went from 1 MB to 16 MB, and a larger input is still read to the end.
+- *Pushes (Dec 2026).* `als updates` also reports a teammate's `git.landed`, mid-task and at the prompt, once per head (the cursor keeps it, so the two hooks share that too).
+  - *Only if it's news here:* the reader's clone has `refs/remotes/origin/<branch>` (so a teammate's private feature branch stays quiet) and that ref doesn't already contain the head. A fetched head is marked told, silently. A head unknown locally means "not fetched", so it's reported. Only a plain branch name (`isSafeBranchName`, the handoff brief's check) and a hex head reach git, by full ref path, with no shell and `LANDED_GIT_TIMEOUT_MS` (2 s) in all; if git fails or times out, it's reported.
+  - SessionStart records a push as known only for the teammates it actually showed.
+  - A push and a finish seen in the same check are one entry. A finish after its push was told is a short entry.
+  - Outside the frame there's only fixed text, logins/agentIds and counts; the branch name is inside `teammate_data`. The guidance says to fetch and look before merging or pushing, re-check the plan if it touches what you depend on, ask the user if unclear, and otherwise carry on. As before, no `permissionDecision`, `decision` or `continue`, and exit 0 with no output on any problem.
+  - `get_team_status` rows and the handoff brief show `landed` too, inside the framing.
+  - *Throttle:* a tool call inside the 20 s also checks when `view.json`'s mtime differs from the one in the stamp (one `stat`). The daemon rewrites the file at least every 30 s, so that's an extra check or two a minute.
+  - *Not done: holding a `git push`.* A check that stops the reader's push until it has looked was considered and left out. PreToolUse `additionalContext` reaches the model only with the tool's result, so it would have to deny the call, which would let an untrusted card block a user's command.
+  - *Repeated notices (security review):* a collaborator who rewrites their card with a new made-up `landed.head` each time gets a notice next to the reader's tool calls about as often as the reader polls (5 s), where the throttle used to allow one per 20 s. The text stays framed and advisory and names the sender's login, and the same person can push to the shared branch for real, so there's no extra cap.
+  - *Known gaps:* a push made while the reader is idle waits for the next prompt or tool call; a reader that fetched the head but didn't merge it isn't reminded; a branch the reader has never fetched stays quiet until it does.
 - *Known gaps.* A teammate that finishes, starts again and finishes between two checks isn't reported twice. A change counts as told when the hook prints it: Claude Code doesn't confirm delivery. "Finished" means the turn ended, not that anything was merged or pushed; the handoff brief says how to check.
 - **Live check (2026-11-28, throwaway repo):** `als daemon` played teammate `als-alice` with a made-up transcript; a `claude -p` agent with the installed hooks (pointed at scratch state; its own daemon `--dry-run`) was partway through adding a function that calls `computeTotal`. Alice's turn then ended, having changed `computeTotal` to return cents. ✅ The note arrived next to the agent's `Edit` result, 40 s after Alice's turn ended (12 s push debounce, 25 s until the reader's daemon polled it, 3 s to the next unthrottled tool call), and the edit went through. The agent said its function would be wrong once that change landed, finished the task, and asked its user whether to switch to cents. The prompt didn't mention Agent Live Share. A second run confirmed the subagent rule: nothing on the subagent's two calls, the note on the main thread's `Agent` result. Not covered: the interactive app, two real people, and a teammate whose change was really merged.
 

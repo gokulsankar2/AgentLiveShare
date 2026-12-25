@@ -21,6 +21,8 @@ import { agentIdFromPath, RateLimitedError, type SyncTransport } from "./transpo
 
 export const FOCUSED_INTERVAL_MS = 10_000;
 export const UNFOCUSED_INTERVAL_MS = 30_000;
+/** While a local agent is active and a teammate's agent is working: hear of a push sooner. */
+export const COLLABORATING_INTERVAL_MS = 5_000;
 export const LOW_BUDGET_INTERVAL_MS = 120_000;
 /** Below this share of the primary limit, slow down. */
 export const LOW_BUDGET_FRACTION = 0.1;
@@ -54,6 +56,8 @@ export interface PollContext {
   focused: boolean;
   /** A local agent session is active. */
   localActive: boolean;
+  /** Some teammate's agent in the view is active and fresh. */
+  teammateWorking?: boolean;
 }
 
 export type PollResult =
@@ -265,12 +269,13 @@ export class Poller {
   }
 
   /**
-   * The nominal interval for this context (10/30/120 s), without jitter or
+   * The nominal interval for this context (5/10/30/120 s), without jitter or
    * backoff: what staleness is measured against (§2.5).
    */
   nominalDelay(ctx: PollContext): number {
     const { remaining, limit } = this.deps.transport.rateLimit();
     if (limit > 0 && remaining < limit * LOW_BUDGET_FRACTION) return LOW_BUDGET_INTERVAL_MS;
+    if (ctx.localActive && ctx.teammateWorking) return COLLABORATING_INTERVAL_MS;
     return ctx.focused || ctx.localActive ? FOCUSED_INTERVAL_MS : UNFOCUSED_INTERVAL_MS;
   }
 

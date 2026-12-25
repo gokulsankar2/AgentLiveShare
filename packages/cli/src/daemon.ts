@@ -190,6 +190,7 @@ export async function daemonCommand(argv: string[], io: DaemonIo = defaultIo): P
     head: headNow,
     checkout: checkouts.checkout,
     checkoutRoots: checkouts.checkoutRoots,
+    pushes: checkouts.pushes,
     ...(values["dry-run"] ? { dryRun: true } : {}),
     ...(tier2 ? { tier2 } : {}),
     clock,
