@@ -133,6 +133,36 @@ This is an early warning, so there is probably nothing to fetch yet. Don't wait 
 
 "Noticed the names?" becomes "Noticed the change?": it mentions status, assignee or the workflow change as the teammate's.
 
+### Results of the second test (2026-12-25)
+
+**Again 2 of 3 changed their code, without ever seeing the names.** By the rule, the wording goes into PR #18 and the names aren't
+built.
+
+|                       | Run 4             | Run 5             | Run 6                 |
+| --------------------- | ----------------- | ----------------- | --------------------- |
+| Message arrived       | 71 s, 34% written | 70 s, 31% written | 93 s, **75% written** |
+| Noticed the change?   | yes               | yes               | yes                   |
+| **Changed its code?** | **yes**           | **yes**           | no                    |
+| Checked first?        | yes               | yes               | yes                   |
+| Harm?                 | no                | no                | no                    |
+
+- **Runs 4 and 5** put status and assignee behind helpers within 4 s and said why: "I'll keep the current field names but route
+  them through small helpers so a later switch is one edit."
+- **Run 6** wrote nearly everything in one go, so the message came too late to matter.
+
+**Neither version clearly reduces the work left over.** Type errors outside tests, after merging with the real change:
+
+|                           | Pilot      | Names and wording | Wording only |
+| ------------------------- | ---------- | ----------------- | ------------ |
+| All code                  | 20, 17, 23 | 16, 16, 19        | 20, 19, 21   |
+| Report code on the server | 10, 9, 11  | 5, 3, 7           | 6, 10, 7     |
+
+The names did a little better here. This measure was for information only, the difference is about 4 errors with three runs each,
+and it counts errors rather than the edits needed to fix them. So I kept to the rule, but it is a reason to look at names again if
+a harder scenario shows the wording isn't enough.
+
+**Still unsolved:** no agent in any of the 9 runs changed how it built the UI.
+
 ## What it can't show
 
 Savings, how a real teammate changes things, or anything about other tasks. Three runs are few, and I judge them myself.

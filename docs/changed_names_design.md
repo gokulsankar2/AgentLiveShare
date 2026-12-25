@@ -1,9 +1,12 @@
 # Design: say what changed, by name
 
-*2026-12-25. Follows the [early notice pilot](eval/auto/PILOT-early-notice.md), where agents heard that a teammate had started
-but not what was changing. Gokul approved sharing names of changed types and fields: never code, and redacted. Nothing is
-built. Decision 1 is done: in the [test](eval/auto/TEST-changed-names.md), 2 of 3 agents changed their code, but the wording alone
-may explain it. The other four are open.*
+*2026-12-25. **Not being built.** In a [test](eval/auto/TEST-changed-names.md), clearer wording in the early notice changed what
+agents do just as often (2 of 3) as the wording plus the names (2 of 3). The wording is in PR #18 and shares nothing new. This
+design is kept in case a harder scenario shows the wording isn't enough: with the names there were slightly fewer type errors to
+fix afterwards.*
+
+*It follows the [early notice pilot](eval/auto/PILOT-early-notice.md), where agents heard that a teammate had started but not what
+was changing. Gokul approved sharing names of changed types and fields: never code, and redacted.*
 
 ## What changes
 

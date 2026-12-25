@@ -52,6 +52,8 @@ it.
 | 37 | Early notice pilot, 3 runs on PR 18's build, with the transcripts read: [PILOT-early-notice.md](PILOT-early-notice.md) | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: agents check first, but don't change their code |
 | 38 | Design: names of changed types on cards, with a throwaway prototype replayed on the 11 ALS runs: [changed_names_design.md](../../changed_names_design.md) | orchestrator | claude-opus-5-6 | high | done, waiting for Gokul's review |
 | 39 | Changed names test, second developer only, 3 runs with a scripted message: [TEST-changed-names.md](TEST-changed-names.md) | orchestrator (script); simulated developer claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 2 of 3 changed their code; names and wording not separated |
+| 40 | Wording-only test, 3 more runs: [TEST-changed-names.md](TEST-changed-names.md) | orchestrator (script); simulated developer claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 2 of 3 again, so the names aren't built |
+| 41 | Tested wording into PR #18 (`c387ffa`) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
 
 No task failed at its tier, so nothing was moved up a tier.
 
