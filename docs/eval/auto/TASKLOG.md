@@ -56,6 +56,9 @@ it.
 | 41 | Tested wording into PR #18 (`c387ffa`) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
 | 42 | Design a fairer test: [DESIGN-series3.md](DESIGN-series3.md) | orchestrator | claude-opus-5-6 | high | done, not built |
 | 43 | Make finished cards true ([PR #19](https://github.com/gokulsankar2/AgentLiveShare/pull/19)) | worker | claude-sonnet-5-6 | medium | done; 3 problems found in the orchestrator's review and fixed there |
+| 44 | List files changed through Bash ([PR #20](https://github.com/gokulsankar2/AgentLiveShare/pull/20)) | worker | claude-sonnet-5-6 | medium | done in two rounds; the second fixed the security review's findings |
+| 45 | Security review of task 44 | worker | claude-opus-5-6 | high | 6 findings, 3 of them medium; all fixed |
+| 46 | Correct-cards pilot, run 1: [PILOT-true-cards.md](PILOT-true-cards.md) | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: cards correct, one undone change still listed |
 
 No task failed at its tier, so nothing was moved up a tier.
 
