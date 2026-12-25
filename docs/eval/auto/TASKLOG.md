@@ -40,6 +40,9 @@ it.
 | 25 | Fix `fetchTasklane` (`--first-parent`), `computeVerdict` (reject consumer merging before producer), add `metrics.ts` & `run-series.ts`, repair Series 2 verdicts | Antigravity | Gemini 4 Hydrogen (High) | — | done; `021106` reclassified as fail (consumer merged first) |
 | 26 | `--first-parent` missed the producer's merge when the consumer synced first; `landedMerges`, `consumerLanding`, `repair-verdict.ts --rescan-merges`, all series 2 runs re-scanned | orchestrator | claude-opus-5-6 | high | done (0a17ae4); only 042753 changed (fail to valid) |
 | 27 | Series 2 finished at 5 + 5, analysis in RESULTS-series2.md | orchestrator | claude-opus-5-6 | high | done |
+| 28 | Improvement 1 design: announce a teammate's push at once (`git.landed`) | orchestrator | claude-opus-5-6 | high | done; the check before `git push` was left out (it would have to block the push) |
+| 29 | Improvement 1 build, on `eval/improve-1` | worker | claude-sonnet-5-5 | medium | done, draft PR 17 |
+| 30 | Improvement 1 diff and security review, live check on tasklane-auto; same-second flake in `fetch-tasklane.test.ts` | orchestrator | claude-opus-5-6 | high | done; told 3.5-9.5 s after the push (4 of 4), rejected push silent; no eval series on it yet |
 
 No task failed at its tier, so nothing was moved up a tier.
 
