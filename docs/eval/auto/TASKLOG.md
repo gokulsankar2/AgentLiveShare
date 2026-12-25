@@ -54,6 +54,8 @@ it.
 | 39 | Changed names test, second developer only, 3 runs with a scripted message: [TEST-changed-names.md](TEST-changed-names.md) | orchestrator (script); simulated developer claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 2 of 3 changed their code; names and wording not separated |
 | 40 | Wording-only test, 3 more runs: [TEST-changed-names.md](TEST-changed-names.md) | orchestrator (script); simulated developer claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 2 of 3 again, so the names aren't built |
 | 41 | Tested wording into PR #18 (`c387ffa`) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
+| 42 | Design a fairer test: [DESIGN-series3.md](DESIGN-series3.md) | orchestrator | claude-opus-5-6 | high | done, not built |
+| 43 | Make finished cards true ([PR #19](https://github.com/gokulsankar2/AgentLiveShare/pull/19)) | worker | claude-sonnet-5-5 | medium | done; 3 problems found in the orchestrator's review and fixed there |
 
 No task failed at its tier, so nothing was moved up a tier.
 
