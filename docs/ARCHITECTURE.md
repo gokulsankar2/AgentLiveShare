@@ -552,6 +552,8 @@ Log these as metrics.
 - *Pushes (Dec 2026).* `als updates` also reports a teammate's `git.landed`, mid-task and at the prompt, once per head (the cursor keeps it, so the two hooks share that too).
   - *Only if it's news here:* the reader's clone has `refs/remotes/origin/<branch>` (so a teammate's private feature branch stays quiet) and that ref doesn't already contain the head. A fetched head is marked told, silently. A head unknown locally means "not fetched", so it's reported. Only a plain branch name (`isSafeBranchName`, the handoff brief's check) and a hex head reach git, by full ref path, with no shell and `LANDED_GIT_TIMEOUT_MS` (2 s) in all; if git fails or times out, it's reported.
   - SessionStart records a push as known only for the teammates it actually showed.
+  - A push more than 2 h old isn't news, like an old finish, unless this session had last seen that agent working (it slept through the push).
+  - When the last push went to another branch than the one the agent is on, the handoff brief suggests fetching the pushed branch first.
   - A push and a finish seen in the same check are one entry. A finish after its push was told is a short entry.
   - Outside the frame there's only fixed text, logins/agentIds and counts; the branch name is inside `teammate_data`. The guidance says to fetch and look before merging or pushing, re-check the plan if it touches what you depend on, ask the user if unclear, and otherwise carry on. As before, no `permissionDecision`, `decision` or `continue`, and exit 0 with no output on any problem.
   - `get_team_status` rows and the handoff brief show `landed` too, inside the framing.

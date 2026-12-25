@@ -1,5 +1,6 @@
 import { MORE_MARKER } from "../distill/card.js";
 import { isAbsolutePath, normalizePath, relativeInside, resolvePath } from "../paths.js";
+import { SYNC_BRANCH } from "../sync/github.js";
 import { claimsOn, emptyView, mergeCard } from "../sync/merge.js";
 import type { AgentView, LoadedView } from "./view.js";
 
@@ -482,6 +483,18 @@ export function handoffContext(ctx: ToolContext, agentId: string): ToolResult {
     : [
         "The teammate's branch name isn't a plain ref name, so no git command is suggested; ask the teammate which branch to fetch.",
       ];
+  // What they pushed may be on another branch than the one they sit on (merged
+  // into a shared branch): that push is the change to look at first.
+  const pushed = card.git.landed;
+  if (
+    pushed &&
+    pushed.branch !== b &&
+    pushed.branch !== SYNC_BRANCH && // its files are raw cards: never read unframed
+    isSafeBranchName(pushed.branch)
+  )
+    steps.unshift(
+      `Their last push went to \`${pushed.branch}\` (commit ${pushed.head}). To see it: \`git fetch origin ${pushed.branch}\`, then \`git diff HEAD...origin/${pushed.branch}\`. The steps below are for the branch their agent is on, which may not be pushed.`,
+    );
   const lines = [
     header(ctx, `Handoff brief for ${card.agentId} (${card.owner.login}).`),
     state,

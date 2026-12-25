@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitRunner } from "../daemon/checkout.js";
 import type { AgentCard } from "../schema.js";
-import { UNTRUSTED_PREFACE } from "../teamview/tools.js";
+import { handoffContext, UNTRUSTED_PREFACE } from "../teamview/tools.js";
+import { loadView } from "../teamview/view.js";
 import { postToolUseContext, promptSubmitContext, sessionStartContext } from "./hooks.js";
 
 // docs/ARCHITECTURE.md §2.5, "Mid-task updates": telling of a teammate's push.
@@ -159,6 +160,19 @@ describe("hooks: a teammate's push (git.landed)", () => {
     expect(await prompt(fakeGit().git)).toContain("pushed a change");
   });
 
+  it("doesn't call an hours-old push news, unless the agent was last seen working", async () => {
+    const hoursAgo = new Date(T0 - 3 * 60 * 60_000).toISOString();
+    const old = { ...landed(), at: hoursAgo };
+    await view(card(BOB, old, { ...done, updatedAt: hoursAgo }));
+    expect(await start()).toBeUndefined();
+    expect(await prompt(fakeGit().git)).toBeUndefined();
+
+    await view(card(BOB)); // seen working, then the reader slept through the push
+    await prompt(fakeGit().git, T0 + 1);
+    await view(card(BOB, old, { ...done, updatedAt: hoursAgo }));
+    expect(await prompt(fakeGit().git, T0 + 2)).toContain("pushed a change");
+  });
+
   it("reports push and finish together once; a later finish after a told push is short", async () => {
     await view(card(BOB));
     await start();
@@ -209,5 +223,25 @@ describe("hooks: a teammate's push (git.landed)", () => {
       await view(card(BOB, landed(`333333${i}ccccc`)));
       expect(await post(git, T0 + i * LATER, 20)).toContain("pushed a change");
     }
+  });
+});
+
+describe("handoff brief: a push to another branch", () => {
+  const brief = async (branch: string) => {
+    await view(card(BOB, landed("1111111aaaaa", branch), done));
+    const loaded = await loadView(join(root, "view.json"), T0);
+    const r = handoffContext({ view: loaded, self: ME, now: T0, repoRoot: root }, BOB);
+    return r.text.slice(0, r.text.indexOf(UNTRUSTED_PREFACE));
+  };
+
+  it("points at the pushed branch before the one the agent is on", async () => {
+    const text = await brief("staging");
+    expect(text).toContain("`git fetch origin staging`");
+    expect(text.indexOf("origin staging")).toBeLessThan(text.indexOf("origin feat/billing"));
+  });
+
+  it("suggests nothing for the same branch, the sync branch or an unsafe name", async () => {
+    for (const b of ["feat/billing", "agent-sync", "x;rm -rf ~"])
+      expect(await brief(b)).not.toContain("Their last push");
   });
 });

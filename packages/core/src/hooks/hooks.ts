@@ -465,7 +465,13 @@ async function teammateUpdates(
     }
     const landed = a.card.git.landed;
     let pushed = false;
-    if (reader && landed && landed.head !== before?.landed) {
+    // The same rule as "finished": an old push isn't news, unless this session
+    // had last seen the agent at work (it slept through the push).
+    const recentPush =
+      landed !== undefined &&
+      (opts.now - Date.parse(landed.at) <= DEFAULT_FINISHED_MS ||
+        (before !== undefined && before.phase !== "finished"));
+    if (reader && landed && recentPush && landed.head !== before?.landed) {
       const state = await landedState(reader.run, landed);
       pushed = state === "report";
       if (state !== "quiet") landedNow.set(a.card.agentId, { head: landed.head, reported: pushed });

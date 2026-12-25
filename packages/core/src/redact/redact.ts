@@ -245,7 +245,13 @@ export function redactCard(
   const keepFile = (p: string) => !isNeverSyncPath(p, config);
   const out: AgentCard = {
     ...card,
-    git: { ...card.git, branch: scrub(card.git.branch) },
+    git: {
+      ...card.git,
+      branch: scrub(card.git.branch),
+      ...(card.git.landed
+        ? { landed: { ...card.git.landed, branch: scrub(card.git.landed.branch) } }
+        : {}),
+    },
     intent: scrub(card.intent),
     summary: scrub(card.summary),
     tasks: card.tasks.map((t) => ({ ...t, text: scrub(t.text) })),
