@@ -49,6 +49,7 @@ it.
 | 34 | Design of the early notice, replayed on the 8 series 2 ALS runs: [early_notice_design.md](../../early_notice_design.md) | orchestrator | claude-opus-5-6 | high | done, approved by Gokul |
 | 35 | Build the early notice and the longer intent, on `feat/early-notice` | worker | claude-sonnet-5-5 | medium | accepted on the first try, with small fixes by the orchestrator (`+N more` overlap, help texts, one spec sentence) |
 | 36 | Early notice diff and security review, nine broken-on-purpose checks, live check on tasklane-auto | orchestrator | claude-opus-5-6 | high | done, 699 tests pass, draft PR 18 |
+| 37 | Early notice pilot, 3 runs on PR 18's build, with the transcripts read: [PILOT-early-notice.md](PILOT-early-notice.md) | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: agents check first, but don't change their code |
 
 No task failed at its tier, so nothing was moved up a tier.
 
