@@ -202,8 +202,9 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
 
 1. ~~**Early warnings (step 3):** may ALS interrupt a working agent when a teammate starts?~~ **Yes, once per teammate
    session** (Gokul, 2026-12-25).
-2. **Files from git (step 2):** is it fine for cards to list files changed by any means, not only the edit tools? I recommend
-   yes, with the same privacy rules.
+2. ~~**Files from git (step 2)**~~: **built** as recommended while Gokul was away, draft
+   [PR #20](https://github.com/gokulsankar2/AgentLiveShare/pull/20). It shares more file paths than before, so please check you're
+   happy with that.
 3. ~~**Sharing changed names:** may a card carry names of changed types and fields?~~ **Allowed, names only** (Gokul,
    2026-12-25), **but not built:** clearer wording in the early notice [worked as often](eval/auto/TEST-changed-names.md).
 4. ~~**Several pushes**~~ and
