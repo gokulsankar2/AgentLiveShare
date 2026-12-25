@@ -266,25 +266,41 @@ describe("distill: git.landedBefore", () => {
     git: { ...c.git, landedBefore: earlier },
   });
 
-  it("goes right after the files tail, oldest first, long before landed", () => {
-    const r = budgetCard(withEarlier(full()), { target: 400 });
-    expect(r.steps.indexOf("git.landedBefore")).toBe(r.steps.indexOf("files.modified") + 1);
-    expect(r.steps).toContain("git.landed");
-    const one = budgetCard(withEarlier(base()), {
-      target: serializedCardBytes(withEarlier(base())) - 10,
-    });
-    expect(one.steps).toEqual(["git.landedBefore"]);
+  it("outlasts the plan, goes oldest first, and before claims and landed", () => {
+    const { steps } = budgetCard(withEarlier(full()), { target: 300 });
+    expect(steps.indexOf("git.landedBefore")).toBeGreaterThan(steps.indexOf("tasks"));
+    expect(steps.indexOf("git.landedBefore")).toBeLessThan(steps.indexOf("git.landed"));
+    const bare: AgentCard = { ...full(), files: { modified: [], inProgress: [] } };
+    const two = withEarlier({ ...bare, tasks: [], decisions: [], summary: "", notes: [] });
+    const one = budgetCard(two, { target: serializedCardBytes(two) - 10 });
     expect(one.card.git.landedBefore).toEqual(earlier.slice(0, 1));
   });
 
+  // Seen live (auto-20261225-233703): `git push origin staging && git push -u
+  // origin feature/reports` on a full card published only the feature branch.
+  it("keeps the staging push on a full card with a six-step plan", () => {
+    const card: AgentCard = {
+      ...full(),
+      git: {
+        branch: "staging",
+        head: "1d84cf0",
+        landed: push("feature/reports", "4bbad667cd10"),
+        landedBefore: [push("staging", "1d84cf0aaaaa")],
+      },
+      tasks: Array.from({ length: 6 }, () => ({ text: long(45, "p"), state: "pending" as const })),
+      decisions: [],
+    };
+    const r = budgetCard(card);
+    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    expect(r.card.git.landedBefore).toEqual(card.git.landedBefore);
+    expect(r.card.tasks.length).toBeGreaterThanOrEqual(4);
+  });
+
   it("never pushes a full card over the target", () => {
-    const without = budgetCard(full());
-    expect(without.bytes).toBeGreaterThan(TARGET_CARD_BYTES - 100);
+    expect(budgetCard(full()).bytes).toBeGreaterThan(TARGET_CARD_BYTES - 100);
     const r = budgetCard(withEarlier(full()));
     expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
     expect(r.card.git.landed).toEqual(push("main"));
-    expect(r.card.tasks).toEqual(without.card.tasks);
-    expect(r.card.decisions).toEqual(without.card.decisions);
     expect(AgentCard.safeParse(r.card).success).toBe(true);
   });
 });

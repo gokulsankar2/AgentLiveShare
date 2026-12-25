@@ -67,16 +67,6 @@ const STEPS: readonly Step[] = [
     apply: (c) => shrinkModified(c, MIN_MODIFIED_FILES),
   },
   {
-    // Older news than `landed`: it goes early, the oldest first.
-    name: "git.landedBefore",
-    apply: (c) => {
-      if (!c.git.landedBefore) return undefined;
-      const { landedBefore, ...git } = c.git;
-      const rest = landedBefore.slice(0, -1);
-      return { ...c, git: rest.length ? { ...git, landedBefore: rest } : git };
-    },
-  },
-  {
     // Every in-progress file is also in files.modified, so beyond the few most
     // recent ones this list only repeats paths. It goes before anything a
     // teammate taking over the work needs (review, Nov 2026).
@@ -123,6 +113,18 @@ const STEPS: readonly Step[] = [
   {
     name: "tasks",
     apply: (c) => (c.tasks.length ? { ...c, tasks: c.tasks.slice(0, -1) } : undefined),
+  },
+  {
+    // A push teammates may not have heard of outlasts plan items, the oldest
+    // first. It used to go right after the files tail; in a real run a full
+    // card then lost the push to staging and kept the feature branch's.
+    name: "git.landedBefore",
+    apply: (c) => {
+      if (!c.git.landedBefore) return undefined;
+      const { landedBefore, ...git } = c.git;
+      const rest = landedBefore.slice(0, -1);
+      return { ...c, git: rest.length ? { ...git, landedBefore: rest } : git };
+    },
   },
   {
     name: "claims",
