@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { GitRunner } from "../daemon/checkout.js";
 import { ensureStateDir, writeJsonAtomic } from "../daemon/state.js";
 import { MORE_MARKER } from "../distill/card.js";
-import type { Landed } from "../schema.js";
+import { type Landed, pushesOf } from "../schema.js";
 import { SYNC_BRANCH } from "../sync/github.js";
 import {
   allPushed,
@@ -122,16 +122,32 @@ const Cursor = z.object({
        * second early notice; a restart waits for the prompt.
        */
       startTold: z.boolean().optional(),
-      /** The `git.landed` head this session knows of: told, shown, or already fetched. */
+      /**
+       * Pushed heads this session knows of (told, shown, or already fetched):
+       * those on the card first, at most TOLD_HEADS_MAX. `reported`: told as
+       * news, so a later "finished" can be brief.
+       */
+      heads: z.array(z.object({ head: z.string(), reported: z.boolean().optional() })).optional(),
+      /** The first of `heads`; older cursor files have only this. */
       landed: z.string().optional(),
-      /** ...and it was told as news (so a later "finished" can be brief). */
       landedReported: z.boolean().optional(),
+      /** When this session last got a mid-task push notice about this agent (ms). */
+      pushNoticeAt: z.number().optional(),
+      /** A push waits to be told: it stays news however old it gets. */
+      pushHeld: z.boolean().optional(),
     }),
   ),
   /** When this session last got an early notice (ms). */
   startNoticeAt: z.number().optional(),
 });
 type Cursor = z.infer<typeof Cursor>;
+type ToldHead = { head: string; reported?: boolean | undefined };
+
+/** Pushed heads remembered per teammate agent. */
+const TOLD_HEADS_MAX = 6;
+
+const toldHeads = (seen: Cursor["seen"][string] | undefined): ToldHead[] =>
+  seen?.heads ?? (seen?.landed ? [{ head: seen.landed, reported: seen.landedReported }] : []);
 
 const cursorPath = (stateDir: string, sid8: string) => join(stateDir, CURSOR_DIR, `${sid8}.json`);
 
@@ -152,7 +168,11 @@ interface CursorUpdate {
   previous?: Cursor | undefined;
   /** Working teammates this session still hasn't been told of. */
   startedUntold?: ReadonlySet<string>;
-  landed?: ReadonlyMap<string, { head: string; reported: boolean }>;
+  /** Heads this check learned of. */
+  heads?: ReadonlyMap<string, readonly ToldHead[]>;
+  /** Teammates with a push still waiting to be told. */
+  pushHeld?: ReadonlySet<string>;
+  pushNoticeAt?: ReadonlyMap<string, number>;
   /** Teammates already told as working, when `previous` isn't carried over whole. */
   startTold?: ReadonlySet<string>;
   startNoticeAt?: number | undefined;
@@ -171,7 +191,9 @@ async function writeCursor(
   {
     previous,
     startedUntold = new Set(),
-    landed = new Map(),
+    heads = new Map(),
+    pushHeld = new Set(),
+    pushNoticeAt = new Map(),
     startTold = new Set(),
     startNoticeAt,
   }: CursorUpdate,
@@ -180,15 +202,29 @@ async function writeCursor(
   for (const a of recentTeammates(ctx)) {
     const id = a.card.agentId;
     const old = previous?.seen[id];
-    const push =
-      landed.get(id) ??
-      (old?.landed ? { head: old.landed, reported: old.landedReported === true } : undefined);
+    const onCard = pushesOf(a.card.git).map((p) => p.head);
+    const known = new Map<string, ToldHead>();
+    for (const h of [...(heads.get(id) ?? []), ...toldHeads(old)])
+      if (!known.has(h.head)) known.set(h.head, h);
+    // Those on the card come first, so they are never the ones forgotten.
+    const rank = (h: ToldHead) => (onCard.indexOf(h.head) + 1 || onCard.length + 1) - 1;
+    const told6 = [...known.values()].sort((x, y) => rank(x) - rank(y)).slice(0, TOLD_HEADS_MAX);
+    const [first] = told6;
+    const noticeAt = pushNoticeAt.get(id) ?? pastTime(old?.pushNoticeAt, now);
     const phase = phaseOf(a);
     const untold = startedUntold.has(id);
     // Recorded as working and not owed: the session has been told.
     const told = old?.startTold || startTold.has(id) || (phase === "working" && !untold);
     seen[id] = {
-      ...(push ? { landed: push.head, ...(push.reported ? { landedReported: true } : {}) } : {}),
+      ...(first
+        ? {
+            heads: told6,
+            landed: first.head,
+            ...(first.reported ? { landedReported: true } : {}),
+          }
+        : {}),
+      ...(noticeAt !== undefined ? { pushNoticeAt: noticeAt } : {}),
+      ...(pushHeld.has(id) ? { pushHeld: true } : {}),
       phase,
       seq: a.card.seq,
       ...(untold ? { startedUntold: true } : {}),
@@ -292,10 +328,8 @@ export async function sessionStartContext(opts: {
   const sid8 = sid8Of(opts.input);
   if (sid8) {
     const shown = new Map(
-      (said?.listed ? listedTeammates(ctx) : []).flatMap((a) =>
-        a.card.git.landed
-          ? [[a.card.agentId, { head: a.card.git.landed.head, reported: false }] as const]
-          : [],
+      (said?.listed ? listedTeammates(ctx) : []).map(
+        (a) => [a.card.agentId, pushesOf(a.card.git).map(({ head }) => ({ head }))] as const,
       ),
     );
     // A resume or compaction starts the baseline over, but what this session
@@ -304,8 +338,15 @@ export async function sessionStartContext(opts: {
     const startTold = new Set(
       Object.entries(old?.seen ?? {}).flatMap(([id, s]) => (s.startTold ? [id] : [])),
     );
+    const pushNoticeAt = new Map(
+      Object.entries(old?.seen ?? {}).flatMap(([id, s]) => {
+        const at = pastTime(s.pushNoticeAt, opts.now);
+        return at === undefined ? [] : [[id, at] as const];
+      }),
+    );
     await writeCursor(opts.stateDir, sid8, ctx, opts.now, {
-      landed: shown,
+      heads: shown,
+      pushNoticeAt,
       startTold,
       startNoticeAt: pastTime(old?.startNoticeAt, opts.now),
     }).catch(() => {});
@@ -457,24 +498,97 @@ function withDeadline(git: GitRunner, cwd: string, ms: number) {
   };
 }
 
-/**
- * Whether a teammate's push is news to this clone. The card is untrusted: only
- * a plain branch name and a hex head ever reach git.
- * - quiet: not a branch this clone has from origin (e.g. a private feature branch);
- * - known: the clone's origin branch already contains the head (it was fetched);
- * - report: it doesn't, the head is unknown here, or git couldn't tell.
- */
-async function landedState(
+/** Mid-task, a reader session gets at most one push notice per teammate agent in this long. */
+export const PUSH_NOTICE_INTERVAL_MS = 60_000;
+/** Pushed heads one check asks git about, over all teammates; the rest wait for the next. */
+export const LANDED_MAX_CHECKS = 12;
+
+/** A teammate whose card lists pushes this session doesn't know of. */
+interface Unknown {
+  id: string;
+  /** It waited last time: it goes first. */
+  waited: boolean;
+  pushes: Landed[];
+}
+
+interface PushNews {
+  /** Heads now known, per agent; `reported` marks the news. */
+  heads: Map<string, ToldHead[]>;
+  /** The pushes that are news, per agent, newest first. */
+  news: Map<string, Landed[]>;
+  /** Agents left unasked: over the cap. */
+  deferred: Set<string>;
+}
+
+/** A branch name and head fit to give git. The card is untrusted. */
+const askable = ({ branch, head }: Landed) =>
+  isSafeBranchName(branch) && branch !== SYNC_BRANCH && COMMIT_SHA.test(head);
+
+const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
+
+/** Refs named in one git call: made-up cards mustn't overflow a command line. */
+const REFS_PER_CALL = 100;
+
+/** Which of `refs` this clone has, or undefined if git can't tell. */
+async function listRefs(
   run: (args: string[]) => Promise<string | undefined>,
-  { branch, head }: Landed,
-): Promise<"quiet" | "known" | "report"> {
-  if (!isSafeBranchName(branch) || branch === SYNC_BRANCH || !COMMIT_SHA.test(head)) return "quiet";
-  const ref = `refs/remotes/origin/${branch}`;
-  const refs = await run(["for-each-ref", "--format=%(refname)", ref]);
-  if (refs === undefined) return "report";
-  if (!refs.split("\n").includes(ref)) return "quiet";
-  // Exit 0 (no output) means contained; 1 (not) and 128 (unknown object) are undefined.
-  return (await run(["merge-base", "--is-ancestor", head, ref])) === undefined ? "report" : "known";
+  refs: readonly string[],
+): Promise<Set<string> | undefined> {
+  const here = new Set<string>();
+  for (let i = 0; i < refs.length; i += REFS_PER_CALL) {
+    const chunk = refs.slice(i, i + REFS_PER_CALL);
+    const listed = await run(["for-each-ref", "--format=%(refname)", ...chunk]);
+    if (listed === undefined) return undefined;
+    for (const ref of listed.split("\n")) here.add(ref);
+  }
+  return here;
+}
+
+/**
+ * Which of those pushes are news to this clone. A push is
+ * - quiet (left out, and asked again next time): not a branch this clone has
+ *   from origin, e.g. a private feature branch;
+ * - known: the clone's origin branch already contains the head (it was fetched);
+ * - news: it doesn't, the head is unknown here, or git couldn't tell.
+ * The branches are listed together, then one call per head, at most
+ * LANDED_MAX_CHECKS.
+ * A head pushed to several branches goes by the newest one this clone has.
+ */
+async function pushNews(
+  run: (args: string[]) => Promise<string | undefined>,
+  unknown: readonly Unknown[],
+): Promise<PushNews> {
+  const out: PushNews = { heads: new Map(), news: new Map(), deferred: new Set() };
+  const asked = unknown.map((u) => ({ ...u, pushes: u.pushes.filter(askable) }));
+  const wanted = [...new Set(asked.flatMap((u) => u.pushes.map((p) => originRef(p.branch))))];
+  if (!wanted.length) return out;
+  const here = await listRefs(run, wanted);
+  let budget = LANDED_MAX_CHECKS;
+  for (const u of asked.sort((a, b) => Number(b.waited) - Number(a.waited))) {
+    const byHead = new Map<string, Landed>();
+    for (const p of u.pushes)
+      if (!byHead.has(p.head) && (here === undefined || here.has(originRef(p.branch))))
+        byHead.set(p.head, p);
+    if (!byHead.size) continue;
+    if (byHead.size > budget) {
+      out.deferred.add(u.id);
+      continue;
+    }
+    budget -= byHead.size;
+    const heads: ToldHead[] = [];
+    const news: Landed[] = [];
+    for (const p of byHead.values()) {
+      // Exit 0 (no output) means contained; 1 (not) and 128 (unknown object) are undefined.
+      const contained =
+        here !== undefined &&
+        (await run(["merge-base", "--is-ancestor", p.head, originRef(p.branch)])) !== undefined;
+      heads.push({ head: p.head, ...(contained ? {} : { reported: true }) });
+      if (!contained) news.push(p);
+    }
+    out.heads.set(u.id, heads);
+    if (news.length) out.news.set(u.id, news);
+  }
+  return out;
 }
 
 /** An early notice waits this long for a plan or a file before it goes without one. */
@@ -490,6 +604,8 @@ interface Update {
   agent: AgentView;
   /** A push this session hasn't been told of. */
   pushed: boolean;
+  /** The pushes that are news, newest first. */
+  newPushes: Landed[];
   /** "finished", for a push already told: little left to say. */
   repeat: boolean;
   /** "started", told mid-task ahead of the next prompt. */
@@ -544,7 +660,7 @@ async function teammateUpdates(
   /** Mid-task "started" candidates that are ready: told now only if picked. */
   const ready: Update[] = [];
   const startedUntold = new Set<string>();
-  const landedNow = new Map<string, { head: string; reported: boolean }>();
+  const teammates = recentTeammates(ctx);
   const reader = opts.git
     ? withDeadline(
         opts.git,
@@ -552,7 +668,33 @@ async function teammateUpdates(
         opts.gitTimeoutMs ?? LANDED_GIT_TIMEOUT_MS,
       )
     : undefined;
-  for (const a of recentTeammates(ctx)) {
+  // Pushes first: one git listing serves every teammate.
+  const unknown: Unknown[] = [];
+  const held = new Set<string>();
+  for (const a of reader ? teammates : []) {
+    const id = a.card.agentId;
+    const before = cursor?.seen[id];
+    const told = new Set(toldHeads(before).map((h) => h.head));
+    // The same rule as "finished": an old push isn't news, unless this session
+    // had last seen the agent at work (it slept through the push) or made it wait.
+    const pushes = pushesOf(a.card.git).filter(
+      (p) =>
+        !told.has(p.head) &&
+        (opts.now - Date.parse(p.at) <= DEFAULT_FINISHED_MS ||
+          (before !== undefined && before.phase !== "finished") ||
+          before?.pushHeld === true),
+    );
+    if (!pushes.length) continue;
+    const noticeAt = pastTime(before?.pushNoticeAt, opts.now);
+    if (midTask && noticeAt !== undefined && opts.now - noticeAt < PUSH_NOTICE_INTERVAL_MS)
+      held.add(id);
+    else unknown.push({ id, waited: before?.pushHeld === true, pushes });
+  }
+  const checked = reader ? await pushNews(reader.run, unknown) : undefined;
+  reader?.done();
+  for (const id of checked?.deferred ?? []) held.add(id);
+
+  for (const a of teammates) {
     const phase: Phase = phaseOf(a);
     const before = cursor?.seen[a.card.agentId];
     const finished =
@@ -561,19 +703,8 @@ async function teammateUpdates(
       // Newly seen agents that finished long ago aren't news.
       (before !== undefined || a.ageSeconds * 1000 <= DEFAULT_FINISHED_MS);
     const started = phase === "working" && (before?.phase !== "working" || !!before.startedUntold);
-    const landed = a.card.git.landed;
-    let pushed = false;
-    // The same rule as "finished": an old push isn't news, unless this session
-    // had last seen the agent at work (it slept through the push).
-    const recentPush =
-      landed !== undefined &&
-      (opts.now - Date.parse(landed.at) <= DEFAULT_FINISHED_MS ||
-        (before !== undefined && before.phase !== "finished"));
-    if (reader && landed && recentPush && landed.head !== before?.landed) {
-      const state = await landedState(reader.run, landed);
-      pushed = state === "report";
-      if (state !== "quiet") landedNow.set(a.card.agentId, { head: landed.head, reported: pushed });
-    }
+    const newPushes = checked?.news.get(a.card.agentId) ?? [];
+    const pushed = newPushes.length > 0;
     // Two cards' "+3 more" entries are not a file in common.
     const theirs = [...a.card.files.modified, ...a.card.files.inProgress].filter(
       (f) => !MORE_MARKER.test(f),
@@ -581,6 +712,7 @@ async function teammateUpdates(
     const update = {
       agent: a,
       pushed,
+      newPushes,
       repeat: false,
       early: false,
       overlap: [...new Set(theirs.filter((f) => myFiles.has(f)))],
@@ -588,7 +720,11 @@ async function teammateUpdates(
     // Mid-task, a start never told goes with its push, which can't wait anyway.
     const tellStarted = started && (!midTask || (pushed && !before?.startTold));
     if (finished) {
-      const repeat = !pushed && before?.landedReported === true && before.landed === landed?.head;
+      const landed = a.card.git.landed?.head;
+      const repeat =
+        !pushed &&
+        !held.has(a.card.agentId) &&
+        toldHeads(before).some((h) => h.head === landed && h.reported === true);
       updates.push({ ...update, event: "finished", repeat });
     } else if (tellStarted) {
       updates.push({ ...update, event: "started" });
@@ -601,7 +737,6 @@ async function teammateUpdates(
       if (pushed) updates.push({ ...update, event: "landed" });
     }
   }
-  reader?.done();
 
   const lastNotice = pastTime(cursor?.startNoticeAt, opts.now);
   const early = pickEarly(ready, lastNotice, opts.now);
@@ -611,7 +746,12 @@ async function teammateUpdates(
   const saved = writeCursor(opts.stateDir, sid8, ctx, opts.now, {
     previous: cursor,
     startedUntold,
-    landed: landedNow,
+    ...(checked ? { heads: checked.heads } : {}),
+    pushHeld: held,
+    // Like the early notice: only a mid-task one starts the wait.
+    pushNoticeAt: new Map(
+      midTask ? updates.filter((u) => u.pushed).map((u) => [u.agent.card.agentId, opts.now]) : [],
+    ),
     startNoticeAt: early.length ? opts.now : lastNotice,
   });
   // Mid-task, a failed write throws (the caller stays silent); a prompt reports anyway.
@@ -664,24 +804,31 @@ function updatesText(ctx: ToolContext, updates: readonly Update[], midTask: bool
       data: {
         event: u.event,
         ...brief,
+        // Which of the card's pushes are news, unless it's just `landed`.
+        ...(u.pushed && (u.newPushes.length > 1 || u.newPushes[0] !== u.agent.card.git.landed)
+          ? { newPushes: u.newPushes }
+          : {}),
         ...(u.overlap.length ? { overlapsYourFiles: u.overlap } : {}),
       },
     };
   });
 
   // Outside the frame: only regex-validated logins/agentIds, counts and fixed text.
-  const did = (event: Update["event"], pushed: boolean) => {
+  const did = (event: Update["event"], pushes: number) => {
     const state =
       event === "finished"
         ? "finished its work"
         : event === "started"
           ? "started working"
           : undefined;
-    if (!pushed) return `${state} in this repository`;
-    const push = "pushed a change to a branch this repository shares";
+    if (!pushes) return `${state} in this repository`;
+    const push =
+      pushes === 1
+        ? "pushed a change to a branch this repository shares"
+        : `pushed changes to ${pushes} branches this repository shares`;
     return state ? `${push} and ${state}` : push;
   };
-  const lines = items.map(({ event, pushed, row, overlap }) => {
+  const lines = items.map(({ event, newPushes, row, overlap }) => {
     const who = row.yours
       ? `Your other session (${row.agentId})`
       : `${row.login}'s agent (${row.agentId})`;
@@ -690,7 +837,7 @@ function updatesText(ctx: ToolContext, updates: readonly Update[], midTask: bool
       : "";
     // When every line is an early one, the intro already says what happened.
     if (onlyEarly) return `- ${who}${touch ? `.${touch}` : ""}`;
-    return `- ${who} ${did(event, pushed)}.${touch}`;
+    return `- ${who} ${did(event, newPushes.length)}.${touch}`;
   });
   const when = midTask ? "while you've been working" : "since your last prompt";
   const intro = !onlyEarly

@@ -141,6 +141,64 @@ describe("daemon: git.landed", () => {
     await h.daemon.stop();
   });
 
+  const push = (branch: string, head: string, sec: number) => ({
+    branch,
+    head: head.repeat(12),
+    at: at(sec),
+  });
+
+  it("keeps the last push of each of three branches, from one call or several", async () => {
+    const reflog = [entryAt(2, "a", "staging"), entryAt(3, "b", "feat/x")];
+    const h = await harness(async () => reflog);
+    await h.tick(0);
+    await h.push(1, 3, "t1");
+    await h.tick(3);
+    await h.tick(4);
+    expect(h.card().git.landed).toEqual(push("feat/x", "b", 3));
+    expect(h.card().git.landedBefore).toEqual([push("staging", "a", 2)]);
+
+    reflog.push(entryAt(20, "c", "main"), entryAt(21, "d", "feat/x"), entryAt(22, "e", "other"));
+    await h.push(19, 23, "t2");
+    await h.tick(23);
+    await h.tick(24);
+    expect(h.card().git.landed).toEqual(push("other", "e", 22));
+    expect(h.card().git.landedBefore).toEqual([push("feat/x", "d", 21), push("main", "c", 20)]);
+    await h.daemon.stop();
+  });
+
+  it("sends a second push inside 5 s as soon as the 5 s are over", async () => {
+    const reflog = [entryAt(2, "a", "staging")];
+    const h = await harness(async () => reflog);
+    await h.tick(0);
+    await h.push(2, 2, "t1");
+    await h.tick(2);
+    await h.tick(3);
+    expect(h.card().git.landed.branch).toBe("staging");
+    reflog.push(entryAt(5, "b", "feat/x"));
+    await h.push(5, 5, "t2");
+    await h.tick(5);
+    await h.tick(7);
+    expect(h.card().git.landed.branch).toBe("staging");
+    await h.tick(8);
+    expect(h.card().git.landed.branch).toBe("feat/x");
+    await h.daemon.stop();
+  });
+
+  it("publishes the same commit pushed on to another branch at once", async () => {
+    const reflog = [entryAt(2, "a", "feat/x")];
+    const h = await harness(async () => reflog);
+    await h.tick(0);
+    await h.push(2, 2, "t1");
+    await h.tick(2);
+    await h.tick(3);
+    reflog.push(entryAt(20, "a", "staging"));
+    await h.push(20, 20, "t2");
+    await h.tick(20);
+    await h.tick(21);
+    expect(h.card().git.landed.branch).toBe("staging");
+    await h.daemon.stop();
+  });
+
   it("records nothing when git fails", async () => {
     const h = await harness(async () => {
       throw new Error("git");

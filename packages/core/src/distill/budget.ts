@@ -67,6 +67,16 @@ const STEPS: readonly Step[] = [
     apply: (c) => shrinkModified(c, MIN_MODIFIED_FILES),
   },
   {
+    // Older news than `landed`: it goes early, the oldest first.
+    name: "git.landedBefore",
+    apply: (c) => {
+      if (!c.git.landedBefore) return undefined;
+      const { landedBefore, ...git } = c.git;
+      const rest = landedBefore.slice(0, -1);
+      return { ...c, git: rest.length ? { ...git, landedBefore: rest } : git };
+    },
+  },
+  {
     // Every in-progress file is also in files.modified, so beyond the few most
     // recent ones this list only repeats paths. It goes before anything a
     // teammate taking over the work needs (review, Nov 2026).

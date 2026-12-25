@@ -368,6 +368,20 @@ describe("redact: egress gate and failure handling", () => {
     expect(card.git.branch).not.toContain("AKIA");
   });
 
+  it("scrubs every earlier pushed branch, and the egress gate scans them", () => {
+    const base = baseCard();
+    const push = { branch: "fix/AKIAIOSFODNN7EXAMPLE", head: "abc1234", at: base.updatedAt };
+    const git = { ...base.git, landed: { ...push, branch: "main" }, landedBefore: [push] };
+    expect(egressGate(JSON.stringify({ ...base, git }))).toMatchObject({
+      ok: false,
+      rules: ["aws_access_key"],
+    });
+    const { card, count } = redactCard({ ...base, git });
+    expect(count).toBe(1);
+    expect(JSON.stringify(card)).not.toContain("AKIA");
+    expect(card.git.landedBefore).toHaveLength(1);
+  });
+
   it("egress gate: blocks the push when a second pass still finds a secret", () => {
     expect(egressGate(JSON.stringify(baseCard()))).toEqual({ ok: true });
     const leaked = JSON.stringify({ ...baseCard(), summary: "key AKIAIOSFODNN7EXAMPLE" });

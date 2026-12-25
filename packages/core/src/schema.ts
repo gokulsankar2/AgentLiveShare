@@ -44,6 +44,11 @@ export const Note = z.object({
   at: timestamp,
 });
 
+/** One push to a remote branch of `origin`. */
+const landedPush = z.object({ branch: branchName, head: commitSha, at: timestamp });
+/** Earlier pushes a card keeps beside the newest: three branches in all. */
+export const MAX_LANDED_BEFORE = 2;
+
 export const AgentCard = z.object({
   v: z.literal(SCHEMA_VERSION),
   agentId: z.string().regex(AGENT_ID),
@@ -60,7 +65,12 @@ export const AgentCard = z.object({
      * read from git's reflog. Optional: older cards don't have it, and older
      * readers strip it (§1.4).
      */
-    landed: z.object({ branch: branchName, head: commitSha, at: timestamp }).optional(),
+    landed: landedPush.optional(),
+    /**
+     * The last push to each of up to two other branches, newest first, so a
+     * second push doesn't hide the first. Optional, like `landed`.
+     */
+    landedBefore: z.array(landedPush).max(MAX_LANDED_BEFORE).optional(),
   }),
   intent: z.string().max(200),
   summary: z.string().max(400),
@@ -87,6 +97,10 @@ export type Claim = z.infer<typeof Claim>;
 export type Note = z.infer<typeof Note>;
 export type Landed = NonNullable<AgentCard["git"]["landed"]>;
 export type AgentCard = z.infer<typeof AgentCard>;
+
+/** Every push a card lists, the newest first. */
+export const pushesOf = ({ landed, landedBefore }: AgentCard["git"]): Landed[] =>
+  landed ? [landed, ...(landedBefore ?? [])] : [];
 
 /** Byte length of the card exactly as it is pushed (compact JSON, UTF-8). */
 export function serializedCardBytes(card: AgentCard): number {
