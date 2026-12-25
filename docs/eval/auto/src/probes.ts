@@ -57,7 +57,6 @@ export function createProbes(o: {
       const text = String(
         await git(o.cloneFirst, [
           "log",
-          "--first-parent",
           "refs/als-recorder/staging",
           `--since=${since}`,
           "--format=%an",

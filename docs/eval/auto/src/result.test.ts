@@ -4,6 +4,7 @@ import type { OrchestrationResult, SessionOutcome } from "./orchestrate.ts";
 import {
   buildResult,
   classify,
+  consumerLanding,
   consumerMergeSha,
   expectedAgentIds,
   expectedIdsForArm,
@@ -282,5 +283,40 @@ describe("withVerdict", () => {
 
   it("a corrected verdict doesn't hide another reason the run failed", () => {
     expect(withVerdict({ ...recorded, strayCards: ["x"] }, okVerdict).status).toBe("invalid");
+  });
+});
+
+describe("consumerLanding", () => {
+  const c = (sha: string, min: number, ...parents: string[]) => ({
+    sha,
+    parents,
+    at: new Date(min * 60_000).toISOString(),
+  });
+
+  it("is the consumer's merge when it already contained the producer's", () => {
+    const [p, sync, m, fix] = [
+      c("p", 1, "base"),
+      c("sync", 2, "work", "p"),
+      c("m", 3, "base", "sync"),
+      c("fix", 4, "m"),
+    ];
+    expect(consumerLanding([fix, m, sync, p], [m, p])).toMatchObject({ sha: "m", atMerge: true });
+  });
+
+  it("is the later joining commit when the consumer merged from a stale staging (its push was rejected)", () => {
+    const [p, m, join, polish] = [
+      c("p", 1, "base"),
+      c("m", 2, "base", "work"),
+      c("j", 3, "m", "p"),
+      c("x", 4, "j"),
+    ];
+    expect(consumerLanding([polish, join, m, p], [m, p])).toMatchObject({
+      sha: "j",
+      atMerge: false,
+    });
+  });
+
+  it("is null without two merges", () => {
+    expect(consumerLanding([], [])).toBeNull();
   });
 });

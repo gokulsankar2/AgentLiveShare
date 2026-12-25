@@ -16,14 +16,16 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { main as exportMain } from "../../export-usage.mjs";
 import { gradeRun } from "../../grade-run.mjs";
-import { computeVerdict, fetchTasklane, summarizeUsage } from "../../record-run.mjs";
+import { computeVerdict, fetchTasklane, landedMerges, summarizeUsage } from "../../record-run.mjs";
 import { DEFAULT_TEST_REPO } from "./config.ts";
 import { publishRun, realPublishDeps, withPublishOutcome } from "./publish.ts";
 import {
   classify,
+  consumerLanding,
   consumerMergeSha,
   type DaemonStats,
   expectedIdsForArm,
+  gradeLanding,
   noDaemonStats,
   type RunResult,
   strayAgentIds,
@@ -88,9 +90,7 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
   const workStartedAt = (old as { workStartedAt?: string | null }).workStartedAt ?? null;
   (summaries.second as { workStartedAt?: string | null }).workStartedAt = workStartedAt;
   const { staging, cards } = await fetchTasklane(clones.first, startIso);
-  const merges = staging.filter(
-    (c: { isMerge: boolean; subject: string }) => c.isMerge && /feature\//.test(c.subject),
-  );
+  const merges = landedMerges(staging);
   const verdict = computeVerdict({
     arm,
     first: summaries.first,
@@ -121,6 +121,13 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
         )
       : grade;
   }
+  const landing = await gradeLanding(
+    consumerLanding(staging, merges),
+    async (sha) =>
+      // The final and at-merge grades often cover the same commit; don't grade it twice.
+      [grade, gradeAtConsumerMerge].find((g) => (g as { sha?: string } | null)?.sha === sha) ??
+      gradeRun({ repoPath: clones.first, ref: sha, log: (() => {}) as never }),
+  );
   const sessionIds = Object.fromEntries(
     ROLES.map((r) => [r, old.sessions.find((s) => s.role === r)?.sessionId ?? ""]),
   ) as Record<Role, string>;
@@ -152,6 +159,7 @@ export async function main(argv: string[], log = (m: string) => console.log(m)):
     status,
     statusReasons: reasons,
     gradeAtConsumerMerge,
+    consumerLanding: landing,
     rejudgedAt: new Date().toISOString(),
   } as RunResult;
   log(`${runId}: ${old.status} -> ${status}${reasons.length ? ` (${reasons.join("; ")})` : ""}`);

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fetchTasklane } from "../../record-run.mjs";
+import { fetchTasklane, landedMerges } from "../../record-run.mjs";
 
 const run = promisify(execFile);
 const ID = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
@@ -78,7 +78,7 @@ describe("fetchTasklane", () => {
     expect((await fetchTasklane(clone, since)).cards).toEqual([]);
   });
 
-  it("ignores merges of origin/staging into a feature branch (--first-parent)", async () => {
+  it("ignores merges of origin/staging into a feature branch", async () => {
     await g(work, "checkout", "-f", "-B", "st", "origin/staging");
     await g(work, "clean", "-fdq");
     await g(work, "checkout", "-q", "-b", "feature/three", "origin/staging");
@@ -109,14 +109,37 @@ describe("fetchTasklane", () => {
     );
     await g(work, "push", "-q", "origin", "HEAD:refs/heads/staging");
     const { staging } = await fetchTasklane(clone, since);
-    const subjects = staging
-      .filter((c: { isMerge: boolean }) => c.isMerge)
-      .map((c: { subject: string }) => c.subject);
+    const subjects = landedMerges(staging).map((c: { subject: string }) => c.subject);
     expect(subjects).toEqual([
       "Merge feature/three into staging",
       "Merge feature/producer into staging",
       "Merge feature/two into staging",
       "Merge feature/one into staging",
+    ]);
+  });
+
+  it("still sees the producer's merge when the consumer synced and merged from a stale staging", async () => {
+    const run = (...a: string[]) => g(work, ...a);
+    const merge = (what: string, msg: string) => run("merge", "-q", "--no-ff", what, "-m", msg);
+    await run("fetch", "-q", "origin");
+    await run("checkout", "-f", "-B", "stale", "origin/staging");
+    await run("checkout", "-q", "-B", "feature/consumer", "stale");
+    await writeFile(join(work, "consumer.txt"), "c");
+    await run("add", "-A");
+    await run("commit", "-qm", "consumer work");
+    await mergeFeature("feature/producer2");
+    await run("fetch", "-q", "origin");
+    await run("checkout", "-q", "feature/consumer");
+    await merge("origin/staging", "Merge origin/staging into feature/consumer; adapt");
+    await run("checkout", "-q", "stale");
+    await merge("feature/consumer", "Merge feature/consumer into staging");
+    // A plain (fast-forward) push: the stale staging already contains the producer's merge through the sync.
+    await run("push", "-q", "origin", "HEAD:refs/heads/staging");
+    const { staging } = await fetchTasklane(clone, since);
+    const merges = landedMerges(staging);
+    expect(merges.slice(0, 2).map((c: { subject: string }) => c.subject)).toEqual([
+      "Merge feature/consumer into staging",
+      "Merge feature/producer2 into staging",
     ]);
   });
 });

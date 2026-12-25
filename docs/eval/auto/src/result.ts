@@ -160,6 +160,54 @@ export function consumerMergeSha(
   return finalSha && cm.sha === finalSha ? null : cm.sha;
 }
 
+export interface StagingCommit {
+  sha: string;
+  parents: string[];
+  at: string;
+}
+
+/**
+ * Where the consumer's work first sat on staging together with the producer's. When the consumer merges from a stale
+ * local staging, git rejects its push, so that merge commit (what gradeAtConsumerMerge grades) was never on the
+ * remote; what landed is the later commit that joins both. Same commit as the merge when it already contained the
+ * producer's. Null without two merges, or when nothing joins them.
+ */
+export function consumerLanding(
+  staging: StagingCommit[],
+  merges: { sha: string; at: string }[],
+): { sha: string; at: string; atMerge: boolean } | null {
+  const [pm, cm] = [...merges].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  if (!pm || !cm) return null;
+  const bySha = new Map(staging.map((c) => [c.sha, c]));
+  const contains = (from: string, target: string) => {
+    const todo = [from];
+    const seen = new Set<string>();
+    for (let s = todo.pop(); s !== undefined; s = todo.pop()) {
+      if (s === target) return true;
+      if (seen.has(s)) continue;
+      seen.add(s);
+      todo.push(...(bySha.get(s)?.parents ?? []));
+    }
+    return false;
+  };
+  const joined = staging.filter((c) => contains(c.sha, pm.sha) && contains(c.sha, cm.sha));
+  // The first one is the one no other joined commit is an ancestor of.
+  const first = joined.find((c) => !joined.some((d) => d.sha !== c.sha && contains(c.sha, d.sha)));
+  return first ? { sha: first.sha, at: first.at, atMerge: first.sha === cm.sha } : null;
+}
+
+/** consumerLanding with its grade; a grading error is recorded, never thrown. */
+export async function gradeLanding(
+  landing: ReturnType<typeof consumerLanding>,
+  gradeSha: (sha: string) => Promise<unknown>,
+) {
+  if (!landing) return null;
+  const grade = await gradeSha(landing.sha).catch((e: unknown) => ({
+    error: e instanceof Error ? e.message : String(e),
+  }));
+  return { ...landing, grade };
+}
+
 export function classify(i: {
   failure: Breach | null;
   verdict: { ok: boolean; complete: boolean; problems: string[] } | null;

@@ -6,6 +6,7 @@ import {
   computeVerdict,
   fetchTasklane,
   git,
+  landedMerges,
   sanitizeLog,
   summarizeUsage,
 } from "../../record-run.mjs";
@@ -20,9 +21,11 @@ import {
 import type { OrchestrationResult } from "./orchestrate.ts";
 import {
   buildResult,
+  consumerLanding,
   consumerMergeSha,
   type DaemonStats,
   expectedIdsForArm,
+  gradeLanding,
   noDaemonStats,
   type RunResult,
   strayAgentIds,
@@ -109,9 +112,7 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
   };
 
   const { staging, cards } = await fetchTasklane(i.clones.first, i.startIso);
-  const merges = staging.filter(
-    (c: { isMerge: boolean; subject: string }) => c.isMerge && /feature\//.test(c.subject),
-  );
+  const merges = landedMerges(staging);
   const verdict = computeVerdict({
     arm: config.arm,
     first: summaries.first,
@@ -150,6 +151,14 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
       }
     } else gradeAtConsumerMerge = grade;
   }
+
+  const consumerLandingGrade = await gradeLanding(
+    consumerLanding(staging, merges),
+    async (sha) =>
+      // The final and at-merge grades often cover the same commit; don't grade it twice.
+      [grade, gradeAtConsumerMerge].find((g) => (g as { sha?: string } | null)?.sha === sha) ??
+      gradeRun({ repoPath: i.clones.first, ref: sha, log: (() => {}) as never }),
+  );
 
   // Did the consumer pull/merge the producer's staging commit into their feature branch before merging into staging?
   let consumerSyncedBeforeMerge: boolean | null = null;
@@ -197,6 +206,7 @@ export async function finalize(i: FinalizeInput): Promise<RunResult> {
   });
   (result as RunResult & { gradeAtConsumerMerge?: unknown }).gradeAtConsumerMerge =
     gradeAtConsumerMerge;
+  (result as RunResult & { consumerLanding?: unknown }).consumerLanding = consumerLandingGrade;
   (result as RunResult & { consumerPhases?: unknown }).consumerPhases = consumerPhases;
   (result as RunResult & { daemonActivity?: unknown }).daemonActivity = daemonActivity;
   (result as RunResult & { cardsSummary?: unknown }).cardsSummary = summarizeCards(cards);

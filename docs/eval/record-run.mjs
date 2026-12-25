@@ -157,6 +157,22 @@ export function parseStagingLog(text) {
 }
 
 /**
+ * The feature merges made into staging, from staging's whole history. Merges that bring staging into a feature
+ * branch (syncs) don't count. `--first-parent` is the wrong tool for this: a consumer that merges origin/staging
+ * into its feature branch and then merges that from a stale local staging leaves the producer's merge off the
+ * first-parent line, so a consumer that adapted before merging was judged as having merged first
+ * (s1-als-auto-20261225-042753).
+ */
+export function landedMerges(staging) {
+  return staging.filter((c) => {
+    if (!c.isMerge || !/feature\//.test(c.subject)) return false;
+    if (/^Merge (?:remote-tracking )?(?:branch(?:es)? )?['"]?(?:(?:refs\/)?(?:remotes\/)?origin\/)?(?:staging|main)\b/i.test(c.subject)) return false;
+    const into = /\binto ['"]?([^\s'";:,]+)/i.exec(c.subject);
+    return !into || !into[1].includes("feature/");
+  });
+}
+
+/**
  * Judge one scenario-1 attempt from both people's summaries and the staging merges.
  * `first` produced the change, `second` consumes it.
  */
@@ -498,6 +514,13 @@ async function readJson(path) {
   }
 }
 
+/** Every commit reachable from `ref` since `since`, newest first ([] if the ref is missing). See landedMerges. */
+export async function stagingLog(repoPath, ref, since) {
+  return parseStagingLog(
+    await git(repoPath, ["log", ref, `--since=${since}`, "--format=%H%x09%P%x09%an%x09%aI%x09%s"]).catch(() => ""),
+  );
+}
+
 export async function fetchTasklane(repoPath, since) {
   // Two fetches, not one: a control run has no agent-sync branch, and a single fetch naming a missing ref fails as a
   // whole, which left staging stale and the run judged "no merge seen" (auto-20261213-060039).
@@ -509,10 +532,7 @@ export async function fetchTasklane(repoPath, since) {
     if (listed !== null && listed.trim() === "") await git(repoPath, ["update-ref", "-d", "refs/als-recorder/agent-sync"]).catch(() => {});
   });
   const sinceArg = new Date(Date.parse(since) - 10 * 60_000).toISOString();
-  const fmt = "--format=%H%x09%P%x09%an%x09%aI%x09%s";
-  // --first-parent walks only merges that landed on staging, ignoring merges of origin/staging into feature branches.
-  const stagingText = await git(repoPath, ["log", "--first-parent", "refs/als-recorder/staging", `--since=${sinceArg}`, fmt]).catch(() => "");
-  const staging = parseStagingLog(stagingText);
+  const staging = await stagingLog(repoPath, "refs/als-recorder/staging", sinceArg);
 
   const cards = [];
   const cardLog = await git(repoPath, ["log", "refs/als-recorder/agent-sync", `--since=${sinceArg}`, "--format=%H%x09%aI", "--name-only", "--max-count=300"]).catch(() => "");
@@ -684,7 +704,7 @@ export async function main(argv, log = (m) => console.log(`[${new Date().toLocal
 
     // 2. Everything read from the remote and the VS Code log.
     const { staging, cards } = await fetchTasklane(repoPath, startedAt.toISOString());
-    const merges = staging.filter((c) => c.isMerge && /feature\//.test(c.subject));
+    const merges = landedMerges(staging);
     const alsPath = v["als-log"] ?? (await findAlsLog(vscodeLogRoots(), startedAt.getTime() - 15 * 60_000));
     const alsText = alsPath ? sanitizeLog(await readFile(alsPath, "utf8")) : "";
 

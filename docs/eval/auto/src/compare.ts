@@ -28,6 +28,7 @@ export type RunLike = {
   verdict?: { ok: boolean; facts?: { mergeGapSec?: number } } | null;
   sessions: Session[];
   gradeAtConsumerMerge?: Grade;
+  consumerLanding?: { atMerge: boolean; grade: Grade } | null;
   usageSummaries?: Record<string, UsageSummaryLike>;
   consumerPhases?: ConsumerPhases | null;
   daemonActivity?: { first: DaemonActivity | null; second: DaemonActivity | null } | null;
@@ -51,12 +52,14 @@ const toolTotal = (u: UsageSummaryLike | undefined, names: readonly string[]): n
   return total;
 };
 
+const fullPass = (g: Grade): number | null =>
+  g && "passed" in g ? (g.passed === g.total ? 1 : 0) : null;
+
 /** The numbers compared per run. Missing values are null so they drop out of the averages. */
 export function metricsOf(r: RunLike): Record<string, number | null> {
   const s = (role: string, phase: string) =>
     r.sessions.find((x) => x.role === role && x.phase === phase);
   const sum = (f: (x: Session) => number) => r.sessions.reduce((a, x) => a + f(x), 0);
-  const g = r.gradeAtConsumerMerge;
   const u1 = r.usageSummaries?.first;
   const u2 = r.usageSummaries?.second;
   const tokens = (role: string) => r.usageSummaries?.[role]?.totalTokens ?? null;
@@ -86,7 +89,10 @@ export function metricsOf(r: RunLike): Record<string, number | null> {
     "sec follow-up": s("second", "followup")?.durationSec ?? null,
     "sec run wall": wall,
     "merge gap sec": r.verdict?.facts?.mergeGapSec ?? null,
-    "adapted at consumer merge (1/0)": g && "passed" in g ? (g.passed === g.total ? 1 : 0) : null,
+    // At the consumer's own merge attempt. 0 with "adapted when landed" 1 means git rejected the push and the
+    // consumer adapted then: nothing broken reached staging.
+    "adapted at consumer merge (1/0)": fullPass(r.gradeAtConsumerMerge),
+    "adapted when landed (1/0)": fullPass(r.consumerLanding?.grade),
     "synced staging pre-merge (1/0)":
       r.consumerSyncedBeforeMerge == null ? null : r.consumerSyncedBeforeMerge ? 1 : 0,
     "ALS injections consumer": u2?.alsInjections ?? null,

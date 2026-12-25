@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { computeVerdict, evaluatePreflight, goReason, hasWorkInStatus, shouldGrade, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
+import { computeVerdict, evaluatePreflight, goReason, hasWorkInStatus, landedMerges, shouldGrade, parseStagingLog, runLogRow, sanitizeLog, summarizeUsage, vscodeLogRoots } from "./record-run.mjs";
 
 const ev = (timestamp, extra = {}) => ({ timestamp, type: "assistant", isSidechain: false, isAlsInjection: false, isAskUserQuestion: false, isEditLike: false, tools: [], ...extra });
 const exported = (events, models = ["claude-sonnet-5-5"]) => ({
@@ -309,4 +309,23 @@ test("summarizeUsage records token breakdown, tool counts, ALS bytes and active 
   assert.deepEqual(s.alsBytes, { total: 200, hook: 120, instructions: 0, mcpResult: 80 });
   assert.equal(s.activeSec, 70);
   assert.deepEqual(s.promptTimes, ["2026-12-02T06:42:00.000Z"]);
+});
+
+test("landedMerges: feature merges into staging count, syncs into a feature branch don't", () => {
+  const c = (subject, isMerge = true) => ({ subject, isMerge });
+  const landed = [
+    "Merge feature/reports into staging",
+    "Merge branch 'feature/reports' into staging",
+    "Merge remote-tracking branch 'origin/feature/reports' into staging",
+    "Merge feature/reports",
+  ];
+  const syncs = [
+    "Merge origin/staging into feature/reports; build reports on columns and user ids",
+    "Merge remote-tracking branch 'origin/staging' into feature/reports",
+    "Merge branch 'staging' into feature/reports",
+    "Merge feature/configurable-columns into feature/reports",
+    "Merge origin/staging into staging",
+  ];
+  assert.deepEqual(landedMerges([...landed, ...syncs].map((s) => c(s))).map((x) => x.subject), landed);
+  assert.deepEqual(landedMerges([c("feat: Merge feature/x into staging", false)]), []);
 });
