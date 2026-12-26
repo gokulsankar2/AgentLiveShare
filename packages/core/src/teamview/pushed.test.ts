@@ -224,8 +224,8 @@ describe("finished and pushed: say where the work landed", () => {
 });
 
 describe("a working agent's files", () => {
-  const row = async (files: AgentCard["files"]) => {
-    const ctx = await view(card(BOB, { status: "active", files }));
+  const row = async (files: AgentCard["files"], over: Partial<AgentCard> = {}) => {
+    const ctx = await view(card(BOB, { status: "active", files, ...over }));
     return data(teamStatus(ctx).text)[0];
   };
 
@@ -238,16 +238,38 @@ describe("a working agent's files", () => {
     expect(r.filesNotListed).toBe(7);
   });
 
-  it("names each file once, also in the count", async () => {
-    const r = await row({ modified: ["a.ts", "b.ts", "+3 more"], inProgress: ["a.ts", "c.ts"] });
+  // Since Dec 2026 a card names a file in one list only, and the marker counts
+  // files named in neither.
+  it("takes the count as it is when no file is in both lists", async () => {
+    const r = await row({ modified: ["b.ts", "+3 more"], inProgress: ["a.ts", "c.ts"] });
     expect(r.inProgress).toEqual(["a.ts", "c.ts"]);
+    expect(r.modifiedEarlier).toEqual(["b.ts"]);
+    expect(r.filesNotListed).toBe(3);
+  });
+
+  it("reads an older card, where the files in progress are in both lists", async () => {
+    const r = await row({ modified: ["a.ts", "b.ts", "+3 more"], inProgress: ["a.ts", "c.ts"] });
     expect(r.modifiedEarlier).toEqual(["b.ts"]);
     expect(r.filesNotListed).toBe(2); // 5 changed, 3 named
   });
 
   it("adds nothing when every file is in progress", async () => {
-    const r = await row({ modified: ["a.ts"], inProgress: ["a.ts"] });
+    const r = await row({ modified: [], inProgress: ["a.ts"] });
     expect(r).not.toHaveProperty("modifiedEarlier");
     expect(r).not.toHaveProperty("filesNotListed");
+  });
+
+  // An agent that stopped updating mid-task isn't editing any more, but the
+  // files it had in progress are still files it changed.
+  it("keeps the files in progress of an agent that went silent", async () => {
+    const files = { modified: ["b.ts", "+3 more"], inProgress: ["a.ts"] };
+    const old = { updatedAt: new Date(T0 - 30 * 60_000).toISOString() };
+    const r = await row(files, old);
+    expect(r.phase).toBe("unresponsive");
+    expect(r.modified).toEqual(["a.ts", "b.ts"]);
+    expect(r.filesNotListed).toBe(3);
+    const ctx = await view(card(BOB, { status: "active", files, ...old }));
+    const brief = data(handoffContext(ctx, BOB).text);
+    expect(brief.files).toEqual({ modified: ["a.ts", "b.ts"], notListed: 3, inProgress: [] });
   });
 });

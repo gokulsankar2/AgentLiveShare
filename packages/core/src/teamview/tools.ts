@@ -178,16 +178,31 @@ function notesFor(ctx: ToolContext, notes: AgentView["card"]["notes"]) {
   return notes.filter((n) => n.to === "*" || me === undefined || n.to.toLowerCase() === me);
 }
 
+/** Every file a card names, each once and the most recent first. */
+const namedFiles = ({ files }: AgentView["card"]) => [
+  ...new Set(realFiles([...files.inProgress, ...files.modified])),
+];
+
+/**
+ * How many changed files a card only counts. Its marker counts the files in
+ * neither list; until Dec 2026 the files in progress were in both, so on such
+ * a card the marker also counts those cut from `modified`.
+ */
+function filesNotListed({ files }: AgentView["card"]): number {
+  const hidden = hiddenFiles(files.modified);
+  const inBoth = files.inProgress.some((f) => files.modified.includes(f));
+  const recounted = inBoth ? files.inProgress.filter((f) => !files.modified.includes(f)).length : 0;
+  return Math.max(0, hidden - recounted);
+}
+
 /**
  * A working agent's files, each named once: what it is editing now, what it
  * changed earlier in the task, and how many more the card only counts.
  */
-function workingFiles({ files }: AgentView["card"]) {
-  const inProgress = realFiles(files.inProgress);
-  const modified = realFiles(files.modified);
-  const modifiedEarlier = modified.filter((f) => !inProgress.includes(f));
-  const changed = modified.length + hiddenFiles(files.modified);
-  const notListed = changed - modifiedEarlier.length - inProgress.length;
+function workingFiles(card: AgentView["card"]) {
+  const inProgress = realFiles(card.files.inProgress);
+  const modifiedEarlier = namedFiles(card).filter((f) => !inProgress.includes(f));
+  const notListed = filesNotListed(card);
   return {
     inProgress,
     ...(modifiedEarlier.length ? { modifiedEarlier } : {}),
@@ -200,12 +215,13 @@ const SHORT_ROW_FILES = 3;
 
 /** The same agent with fewer changed files named and the rest counted, to fit more agents in one text. */
 export function withFewerFiles(a: AgentView): AgentView {
-  const { files } = a.card;
-  const named = realFiles(files.modified);
+  const named = namedFiles(a.card);
   if (named.length <= SHORT_ROW_FILES) return a;
-  const rest = named.length - SHORT_ROW_FILES + hiddenFiles(files.modified);
-  const modified = [...named.slice(0, SHORT_ROW_FILES), `+${rest} more`];
-  return { ...a, card: { ...a.card, files: { ...files, modified } } };
+  const kept = named.slice(0, SHORT_ROW_FILES);
+  const rest = named.length - kept.length + filesNotListed(a.card);
+  const inProgress = kept.filter((f) => a.card.files.inProgress.includes(f));
+  const modified = [...kept.filter((f) => !inProgress.includes(f)), `+${rest} more`];
+  return { ...a, card: { ...a.card, files: { modified, inProgress } } };
 }
 
 /** A compact row for one teammate agent: what it is doing, or what it did. */
@@ -215,7 +231,7 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
   const done = card.tasks.filter((t) => t.state === "done").length;
   const next = card.tasks.filter((t) => t.state !== "done").map((t) => t.text);
   const leftover = openInPlan(a);
-  const hidden = hiddenFiles(card.files.modified);
+  const hidden = filesNotListed(card);
   return {
     agentId: card.agentId,
     login: card.owner.login,
@@ -230,7 +246,7 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
     ...(phase === "working"
       ? workingFiles(card)
       : {
-          modified: realFiles(card.files.modified),
+          modified: namedFiles(card),
           ...(hidden ? { filesNotListed: hidden } : {}),
         }),
     ...(card.tasks.length
@@ -264,10 +280,7 @@ export function startedRow(ctx: ToolContext, a: AgentView) {
     .filter((t) => t.state !== "done")
     .map((t) => t.text)
     .slice(0, STARTED_ROW_ITEMS);
-  const files = [...new Set(realFiles([...card.files.modified, ...card.files.inProgress]))].slice(
-    0,
-    STARTED_ROW_ITEMS,
-  );
+  const files = namedFiles(card).slice(0, STARTED_ROW_ITEMS);
   return {
     agentId: card.agentId,
     login: card.owner.login,
@@ -557,7 +570,7 @@ export function handoffContext(ctx: ToolContext, agentId: string): ToolResult {
   const phase = phaseOf(agent);
   const notes = notesFor(ctx, card.notes);
   const done = card.tasks.filter((t) => t.state === "done").map((t) => t.text);
-  const hidden = hiddenFiles(card.files.modified);
+  const hidden = filesNotListed(card);
   const leftover = openInPlan(agent);
   const brief = {
     agentId: card.agentId,
@@ -578,7 +591,7 @@ export function handoffContext(ctx: ToolContext, agentId: string): ToolResult {
       : { nextTasks: card.tasks.filter((t) => t.state !== "done") }),
     doneTasks: done,
     files: {
-      modified: realFiles(card.files.modified),
+      modified: namedFiles(card),
       ...(hidden ? { notListed: hidden } : {}),
       inProgress: phase === "working" ? realFiles(card.files.inProgress) : [],
     },

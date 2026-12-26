@@ -177,8 +177,8 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
   // "In progress" means the agent is still at it: once its turn has ended (or
   // it went idle) nothing is being edited, even if the last edit was 2 min ago.
   const working = status === "active";
-  const modified: string[] = [];
-  const inProgress: string[] = [];
+  const changed: string[] = [];
+  const recent = new Set<string>();
   if (repoRoot) {
     // Edits are deduped on the raw tool path; "/repo/a.ts" and "a.ts" are the
     // same file once resolved. Most recent first, so the first one wins.
@@ -190,8 +190,8 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       if (ctx.keepPath && !ctx.keepPath(rel)) continue;
       const path = scrub(rel);
       if (path.length > 200) continue;
-      modified.push(path);
-      if (working && ctx.now.getTime() - Date.parse(e.ts) < IN_PROGRESS_MS) inProgress.push(path);
+      changed.push(path);
+      if (working && ctx.now.getTime() - Date.parse(e.ts) < IN_PROGRESS_MS) recent.add(path);
     }
   }
 
@@ -213,7 +213,10 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
       .filter(Boolean);
   const tier1Blockers = blockersFrom(facts).map((b) => cap(b, 120));
   const blockers = [...new Set([...tier1Blockers, ...capList(t2?.blockers ?? [])])].slice(0, 3);
-  const tier1Summary = summaryFrom(facts.tasks, tasks.length, modified.length);
+  const tier1Summary = summaryFrom(facts.tasks, tasks.length, changed.length);
+  // Each file is named once: in progress, or changed earlier. The marker at the
+  // end of `modified` counts the files named in neither list.
+  const named = truncateWithMarker(changed, MAX_FILES);
   const summary = t2?.summary.trim() ? cap(t2.summary.trim(), 400) : truncate(tier1Summary, 400);
 
   // The same redaction as git.branch: it leaves the machine just the same.
@@ -244,8 +247,8 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     summary,
     tasks,
     files: {
-      modified: truncateWithMarker(modified, MAX_FILES),
-      inProgress: inProgress.slice(0, MAX_FILES),
+      modified: named.filter((f) => !recent.has(f)),
+      inProgress: named.filter((f) => recent.has(f)),
     },
     // An ended session holds nothing: its leftover claims would read as live.
     claims: (status === "ended" ? [] : (ctx.claims ?? []))

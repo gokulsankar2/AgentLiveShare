@@ -205,7 +205,7 @@ describe("distill: Tier 1 — tasks and files", () => {
 
   it("collects files.modified from Edit/Write/MultiEdit/NotebookEdit, most recent first", () => {
     const c = card([edit("/repo/a.ts", 1), edit("/repo/b.ts", 2), edit("/repo/a.ts", 3)]);
-    expect(c.files.modified).toEqual(["a.ts", "b.ts"]);
+    expect(c.files.inProgress).toEqual(["a.ts", "b.ts"]);
   });
 
   it("makes paths repo-relative and drops paths outside the repo", () => {
@@ -216,7 +216,7 @@ describe("distill: Tier 1 — tasks and files", () => {
     expect(toRepoRelative("/repo", "/repo", "/repo")).toBeUndefined();
     expect(toRepoRelative("/repo/..foo/x.ts", "/repo", "/repo")).toBe("..foo/x.ts");
     const c = card([edit("/etc/hosts", 1), edit("../outside.ts", 2), edit("/repo/in.ts", 3)]);
-    expect(c.files.modified).toEqual(["in.ts"]);
+    expect(c.files).toEqual({ modified: [], inProgress: ["in.ts"] });
   });
 
   it("keeps subagent (sidechain) file edits", () => {
@@ -227,7 +227,7 @@ describe("distill: Tier 1 — tasks and files", () => {
 
   it("files.inProgress = files edited in the last 5 minutes (injected clock)", () => {
     const c = card([edit("/repo/old.ts", 0), edit("/repo/new.ts", 200)], 400);
-    expect(c.files.modified).toEqual(["new.ts", "old.ts"]);
+    expect(c.files.modified).toEqual(["old.ts"]); // each file is named once
     expect(c.files.inProgress).toEqual(["new.ts"]);
   });
 
@@ -253,17 +253,24 @@ describe("distill: Tier 1 — tasks and files", () => {
 
   it("lists a file once even when it was edited by absolute and relative path", () => {
     const c = card([edit("/repo/src/a.ts", 1), edit("src/a.ts", 2), edit("./src/a.ts", 3)]);
-    expect(c.files.modified).toEqual(["src/a.ts"]);
-    expect(c.files.inProgress).toEqual(["src/a.ts"]);
+    expect(c.files).toEqual({ modified: [], inProgress: ["src/a.ts"] });
     expect(c.summary).toBe("1 file modified.");
+  });
+
+  it("names a working agent's files once, 14 at most over both lists, and counts the rest", () => {
+    const edits = Array.from({ length: 20 }, (_, i) => edit(`/repo/f${i}.ts`, i * 40));
+    const { files } = card(edits, 800); // edits 13 to 19 are under 5 minutes old
+    expect(files.inProgress).toEqual([19, 18, 17, 16, 15, 14, 13].map((i) => `f${i}.ts`));
+    expect(files.modified).toEqual([...[12, 11, 10, 9, 8, 7, 6].map((i) => `f${i}.ts`), "+6 more"]);
   });
 
   it("caps files.modified at 15 entries with a '+N more' marker", () => {
     const edits = Array.from({ length: 20 }, (_, i) => edit(`/repo/f${i}.ts`, i));
-    const c = card(edits);
-    expect(c.files.modified).toHaveLength(15);
-    expect(c.files.modified[0]).toBe("f19.ts");
-    expect(c.files.modified[14]).toBe("+6 more");
+    const done = card(edits, 3600);
+    expect(done.files.inProgress).toEqual([]);
+    expect(done.files.modified).toHaveLength(15);
+    expect(done.files.modified[0]).toBe("f19.ts");
+    expect(done.files.modified[14]).toBe("+6 more");
     expect(truncateWithMarker(["a", "b", "+3 more"], 2)).toEqual(["a", "+4 more"]);
     expect(truncateWithMarker(["a", "b"], 2)).toEqual(["a", "b"]);
   });

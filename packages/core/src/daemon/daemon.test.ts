@@ -111,7 +111,7 @@ describe("daemon: two daemons converge (Week-2 deliverable)", () => {
       await a.daemon.tick();
       await b.daemon.tick();
       const card = b.daemon.poller.view.agents["alice--aaaaaaaa"]?.card;
-      if (card?.files.modified.includes("src/auth/refresh.ts")) {
+      if (card?.files.inProgress.includes("src/auth/refresh.ts")) {
         seenAt ??= now;
         break;
       }
@@ -443,7 +443,7 @@ describe("daemon: team config and GC (Week 4)", () => {
     now += 60_000;
     await daemon.tick();
     const pushed = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
-    expect(pushed.files.modified).toEqual(["src/auth/refresh.ts"]); // internal/keys.ts never left the machine
+    expect(pushed.files).toEqual({ modified: [], inProgress: ["src/auth/refresh.ts"] }); // internal/keys.ts never left the machine
     expect(
       logs.some((l) =>
         l.startsWith("team config: loaded (0 patterns, 0 allowlisted, 1 never-sync paths)"),
@@ -940,7 +940,7 @@ describe("daemon: subagent transcripts (Nov 2026 review)", () => {
       await daemon.tick();
     }
     const card = JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
-    expect(card.files.modified).toEqual(["src/auth/rotate.ts"]);
+    expect(card.files.inProgress).toEqual(["src/auth/rotate.ts"]);
     // The subagent's own reply and prompt are not the session's.
     expect(JSON.stringify(card)).not.toContain("Write the rotation helper");
     expect(card.status).toBe("active");
@@ -979,7 +979,7 @@ describe("daemon: a hung git call (security review, Nov 2026)", () => {
       await daemon.tick(); // would never return if the tick awaited the hung refresh
     }
     expect(calls).toBeGreaterThan(1);
-    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").files.modified).toEqual([
+    expect(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}").files.inProgress).toEqual([
       "src/auth/refresh.ts",
     ]);
     await daemon.stop();

@@ -343,7 +343,7 @@ describe("windows: checkouts, project folders and claim globs", () => {
     await daemon.tick();
     for (const id of ["winnie--aaaaaaaa", "winnie--bbbbbbbb"]) {
       const pushed = JSON.parse(remote.read(agentPath(id)) ?? "{}") as AgentCard;
-      expect(pushed.files?.modified).toEqual([SHARED]);
+      expect(pushed.files?.inProgress).toEqual([SHARED]);
     }
     await daemon.stop();
   });

@@ -75,7 +75,9 @@ export function buildTier2Input(
    * call can run before the first push (Week-4 live check: Haiku wrote "no
    * files recorded" on a card that listed one).
    */
-  files: readonly string[] = previous?.files.modified ?? [],
+  files: readonly string[] = previous
+    ? [...previous.files.inProgress, ...previous.files.modified]
+    : [],
 ): Tier2Input {
   return {
     previousCard: previous && {

@@ -98,7 +98,7 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
   ],
   "files": {
     "modified":   ["src/auth/refresh.ts", "src/auth/refresh.test.ts"],// ≤15, repo-relative
-    "inProgress": ["src/auth/middleware.ts"]                          // edited in last 5 min
+    "inProgress": ["src/auth/middleware.ts"]                          // edited in last 5 min, not repeated above
   },
   "claims":    [{ "glob": "src/auth/**",                                // advisory, ≤5
                   "since": "2026-10-31T19:00:00Z",                    // claim-conflict tie-break (§2.4)
@@ -113,7 +113,8 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
 - **Size:** at most 1536 bytes serialized; the Budgeter's target equals the hard cap (`TARGET_CARD_BYTES`, `MAX_CARD_BYTES`), as nothing adds to a card after it. *Until Dec 2026 the target was 1024: with a plan on the card, only 3 or 4 file names fit, and a file that isn't named can't trigger a conflict warning.* The Budgeter drops content in this order: `intent` back to its first sentence (Dec 2026: the extra sentences never push anything else off a card) → `files.modified` tail (adds `"+N more"`) → `files.inProgress` beyond the 3 most recent → `tasks.done` → `decisions` → shortens `summary` → `notes` (oldest first).
   - *Revised in the Nov 2026 review:* `decisions` used to go first and `files.inProgress` only after `notes`. At a turn end every edited file is under 5 minutes old, so a finishing agent's card kept up to 15 in-progress paths (all repeated in `files.modified`) while its done tasks, summary, note and every Tier-2 decision were dropped: exactly what a teammate picking up the work needs (use case 2). In-progress paths are now trimmed early and are empty once the turn has ended (see §2.2 `files.inProgress`).
   - *Revised in Week 3:* `notes` used to go first. In the Week-3 end-to-end run a claim plus a note took the card to 1,048 bytes, and the note the user had just posted was silently dropped while finished tasks stayed. Notes are deliberate messages to teammates, so they now outlast finished tasks and the summary.
-  - *Week 1:* the `files.modified` step keeps the 3 most recent files. A bare `"+N more"` tells a teammate nothing, and on real sessions it was being emptied while every pending task survived.
+  - *Revised Dec 2026:* a file is named in one list only, so a working agent's card no longer spends 90 to 290 bytes on repeated names, which had cut its `intent` to one sentence in a real run. `"+N more"` counts the files named in neither list; dropping a file from `inProgress` adds it to that count.
+  - *Week 1:* the `files.modified` step keeps the 3 most recent files, those in `inProgress` included. A bare `"+N more"` tells a teammate nothing, and on real sessions it was being emptied while every pending task survived.
   - If the card is still over target after the spec's steps, the Budgeter goes on to trim `files.inProgress`, the remaining tasks, `git.landedBefore`, `claims`, `blockers`, the rest of `files.modified`, `intent`, and `git.branch`, in that order. That guarantees the cap for any schema-valid card, which a fast-check property test checks.
   - If even the minimal card is over the hard cap, it throws (fail closed).
   - `"+N more"` is a marker entry, not a path: readers such as `check_conflicts` must skip it.
@@ -191,7 +192,7 @@ type AgentEvent =
 | `intent` | First substantive user prompt in the session, replaced by a later prompt if it looks like a new topic. Skip prompts under 20 chars or matching `^(yes\|ok\|continue\|go\|y)\b`. Strip injected blocks (`<system-reminder>`, `<command-name>`, pasted-content tags). ≤200 chars: the first sentence, then the next whole sentences that fit (following lines too, up to a markdown heading, list, quote, fence or table; one without end punctuation is the last). Tier 2's intent is one sentence. |
 | `tasks` | Latest todo-tool input (`TodoWrite` / plan tool, via a tool-name map). This gives pending tasks almost for free. |
 | `files.modified` | `file_path` from `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, plus files git shows were changed during the session's Bash calls (below). Made repo-relative with `/` separators on every OS (§2.1 *Windows paths*); anything outside the repo is dropped. Ordered by recency. |
-| `files.inProgress` | Subset edited in the last 5 min, only while `status` is `active` (empty once the turn ended, the session went idle or ended). |
+| `files.inProgress` | Files edited in the last 5 min, only while `status` is `active` (empty once the turn ended, the session went idle or ended). Not repeated in `files.modified` (Dec 2026); together they name at most 14 files, or 15 when that is all of them. Readers merge the two, and still accept older cards that name a file in both. |
 | `status` | Checked in this order: no writes for 30 min → `ended`; a `tool_use` with no result → `active` (a long build or test run writes nothing while it runs); no writes for 5 min → `idle`; `turn_end` with no newer user prompt → `waiting_on_user`; otherwise `active`. |
 | `blockers` | ≥3 `tool_error`s on the same tool in the last 10 tool results → `"Repeated <tool> failures"`. (Counted over tool results, not all events: each call now emits `tool_use` + result, which would make "last 10 events" only ~3 calls.) |
 | `summary` | Tier 1 has no prose source that's safe to sync, so it writes counts only: `"<done>/<total> tasks done, <n> files modified."`. Tier 2 replaces it. |
