@@ -8,12 +8,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
 import { main as exportMain } from "../../export-usage.mjs";
 import { fetchTasklane, summarizeUsage } from "../../record-run.mjs";
 import { extractPrompts } from "../../start-run.mjs";
 import { buildClaudeArgs, buildDaemonArgs, buildFetchHookCommand } from "./als-config.ts";
-import { type Arm, parseRunArgs, type RunConfig } from "./config.ts";
+import type { Arm, RunConfig } from "./config.ts";
 import type { DaemonHandle } from "./daemon.ts";
 import { collectDaemonStats, stopDaemonsAndSaveLogs } from "./finalize.ts";
 import { createLander } from "./land-branch.ts";
@@ -34,6 +33,7 @@ import {
   confirm,
   log,
   onStopSignals,
+  parseRunnerArgs,
   prepareRoles,
   ROLES,
   startDaemons,
@@ -48,52 +48,19 @@ export const LANDING_USAGE = `Usage: run-landing --arm als|control|fetch --work-
   --dry-run                 print the plan and commands; change nothing
 run-scenario's other limit flags, --run-id and --test-repo work too.`;
 
-const LANDING_FLAGS = [
-  "test-repo",
-  "work-dir",
-  "run-id",
-  "max-turns",
-  "session-timeout-min",
-  "session-budget-usd",
-  "total-budget-usd",
-  "run-timeout-min",
-  "max-five-hour-pct",
-  "max-weekly-pct",
-] as const;
-
 /** run-scenario's parsing and limits, with the three arms and without the flags that mean nothing here. */
 export function parseLandingArgs(
   argv: string[],
   opts: { home: string; now: number },
 ): { ok: true; config: RunConfig } | { ok: false; error: string } {
-  let values: Record<string, string | boolean | undefined>;
-  try {
-    values = parseArgs({
-      args: argv,
-      strict: true,
-      allowPositionals: false,
-      options: {
-        ...Object.fromEntries(LANDING_FLAGS.map((f) => [f, { type: "string" as const }])),
-        arm: { type: "string" },
-        "dry-run": { type: "boolean" },
-        yes: { type: "boolean" },
-        help: { type: "boolean" },
-      },
-    }).values as Record<string, string | boolean | undefined>;
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-  if (values.help) return { ok: false, error: "help requested" };
+  const args = parseRunnerArgs(argv, ["arm"], opts);
+  if (!args.ok) return args;
+  const { values } = args;
   const arm = values.arm;
   if (arm !== "als" && arm !== "control" && arm !== "fetch")
     return { ok: false, error: `--arm must be als, control or fetch (got ${arm ?? "none"})` };
   if (!values["work-dir"]) return { ok: false, error: "--work-dir is required" };
-  const rest = [
-    ...LANDING_FLAGS.flatMap((f) => (values[f] === undefined ? [] : [`--${f}=${values[f]}`])),
-    ...(values["dry-run"] ? ["--dry-run"] : []),
-    ...(values.yes ? ["--yes"] : []),
-  ];
-  const parsed = parseRunArgs(rest, opts);
+  const parsed = args.config();
   if (!parsed.ok) return { ok: false, error: parsed.error };
   return { ok: true, config: { ...parsed.config, arm: arm as Arm, publish: false } };
 }
