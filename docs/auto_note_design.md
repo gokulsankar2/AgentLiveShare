@@ -1,5 +1,7 @@
 # Design: a handoff note ALS writes by itself
 
+_**Outcome, 2026-12-26: not built.** Step 1 of the test below was run, and [one line in `CLAUDE.md` was enough](eval/auto/RESULTS-handoff.md#one-line-in-claudemd-six-handoffs). The design is kept as it was written, for the record._
+
 _2026-12-26, for Gokul's review. Nothing is built. It answers question 12 in [post_scenario1.md](post_scenario1.md) and follows the [handoff test](eval/auto/RESULTS-handoff.md), where a "what's left" note in the commit message passed on 4 of 4 planned details and an ALS card 2 of 4._
 
 ## In short

@@ -82,6 +82,9 @@ it.
 | 67 | Handoff test without the spec: 6 runs, and 6 more with a new first developer | simulated developers | claude-sonnet-5-5 | medium | 13 of 13 valid |
 | 68 | Handoff note in git as the simple alternative: 3 runs with a third first developer | simulated developers | claude-sonnet-5-5 | medium | 4 of 4 valid |
 | 69 | Handoff test: follow-up designs, runner options, regrading and write-up ([results](RESULTS-handoff.md)) | orchestrator | claude-opus-5-6 | high | done; each rule was committed before its runs |
+| 70 | [Design](../../auto_note_design.md) for a handoff note ALS writes itself, with privacy rules | orchestrator | claude-opus-5-6 | high | done; not built, see 71 |
+| 71 | One line in `CLAUDE.md` as the alternative: 6 handoffs, 12 sessions | simulated developers | claude-sonnet-5-5 | medium | 12 of 12 valid |
+| 72 | The same test: rule, runner options, grader message, regrading 21 runs, write-up | orchestrator | claude-opus-5-6 | high | done; the rule was committed before its runs |
 
 No task failed at its tier, so nothing was moved up a tier.
 

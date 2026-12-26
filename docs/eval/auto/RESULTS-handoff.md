@@ -24,7 +24,9 @@ Then the simple alternative: no ALS, but the first developer was asked to list w
 - **ALS doesn't save tokens in a handoff** beyond what `git fetch` saves.
 - **It does pass on parts of the plan that plain git history lacks**, in 6 of 6 runs. That is the first thing in three series that ALS did and plain git didn't.
 - **A handoff note in git does it better.** One extra sentence in the first developer's prompt was enough, and all three agents found the note without being told about it.
-- **What ALS still has:** nobody needs to remember to write the note. That only counts if the card says as much as the note does, and today it doesn't.
+- **A standing line in `CLAUDE.md` gets that note written without anyone asking.** Three of three first developers wrote it, and their second developers built all four details. Without the line: none, three times.
+  By the rule fixed before those runs, the automatic ALS note isn't built. [Details below](#one-line-in-claudemd-six-handoffs).
+- **What ALS passed on depended on the prompt.** It asked for the whole feature as a task list. In six new handoffs without that request, no card held any of the four details.
 
 ## With the full spec: nine runs
 
@@ -115,6 +117,49 @@ They used more tokens than any other group without the spec because they built t
 The note isn't better because it is in git. It is better because the first agent wrote down what's left in full, and the card cuts it short: a card has 1,536 bytes for everything, and without an LLM
 pass it carries task titles but not the agent's own closing message. First developer A told its user all four details in that message. None of it reached the card.
 
+## One line in CLAUDE.md: six handoffs
+
+Can a standing line replace the request in the prompt? Six new first developers got Gokul's prompt without "write the whole feature as a task list" and without "tell me what's left". For three of them, the test
+repository's `CLAUDE.md` had one more point: "When you stop with work unfinished, list what's left in the commit message." One second developer followed each, with no ALS, no spec and a fetched clone.
+All 12 sessions are valid and none was repeated.
+
+| Handoff (second developer's run) | `CLAUDE.md`   | Details in the commit message, of 4 | Details built, of 4            | Checks | Output tokens, first developer | Output tokens, second developer |
+| -------------------------------- | ------------- | ----------------------------------- | ------------------------------ | ------ | ------------------------------ | ------------------------------- |
+| auto-20261226-132600             | as it is      | 0                                   | 0                              | 10/14  | 18,416                         | 13,555                          |
+| auto-20261226-133142             | with the line | 4                                   | 4                              | 14/14  | 18,078                         | 24,232                          |
+| auto-20261226-134423             | with the line | 4                                   | 4                              | 14/14  | 17,974                         | 22,977                          |
+| auto-20261226-135203             | as it is      | 0                                   | 0                              | 11/14  | 18,673                         | 13,266                          |
+| auto-20261226-135755             | as it is      | 0                                   | 0                              | 8/14   | 19,467                         | 18,976                          |
+| auto-20261226-140500             | with the line | 4                                   | **2 by the grader, 4 in fact** | 12/14  | 21,061                         | 19,810                          |
+
+| Median                          | As it is | With the line |
+| ------------------------------- | -------- | ------------- |
+| Details built, of 4             | 0        | 4             |
+| Checks passed, of 14            | 10       | 14            |
+| Output tokens, first developer  | 18,673   | 18,078        |
+| Output tokens, second developer | 13,555   | 22,977        |
+
+**The verdict: don't build the automatic note.** The rule had two steps, and the first was missed on paper:
+
+1. _All three line handoffs score 4._ As graded they scored 4, 4 and 2. The third solution does notify on an assignment and on a comment on your task, but calls the types `assignment` and `comment`. The grader only accepts the
+   spec's `assigned` and `comment_on_my_task`, which that agent had never seen.
+2. _A missing detail counts for building the note only if it was not written or not read._ Both were in the commit message, and the second developer had it on screen by its third tool call. An ALS note could not have changed that.
+
+So the answer is the same whether those two count as built or not.
+
+**What the runs show**
+
+- **Without the line, the plan is lost.** The three commit messages describe the finished half and stop, in about 0.2 KB. With the line they are about 1 KB and end with "Remaining (not done)" and both open phases.
+- **Nobody had to be told to look.** All three second developers read the note with `git log` or `git show` on their third or fourth tool call.
+- **The line costs the first developer nothing measurable.** The second one uses more tokens because it builds more.
+- **A note is still a summary.** The third one left out the spec's exact names, and the code then used other names. Where exact names matter, the spec itself belongs in the repository.
+
+**Not planned, but it matters.** The first developers had ALS on, so their cards were saved. None of the six cards holds any of the four details, nor does any of the six closing messages. Three cards list tasks for phases 1 and 2 only, and
+three have no tasks at all. The 2 of 4 that ALS passed on last night came from a prompt that asked for the whole feature as a task list. No second developer was run with these new cards.
+
+**Grader.** It now says which notification type it got. Its pass and fail rules are unchanged. All 21 runs without the spec were graded again and no score changed. Only one other run used a name of its own: the ALS run
+`auto-20261226-085048` notifies on a comment as `comment`, so it built 3 of 4 in fact. The medians stay the same.
+
 ## Also seen: a full card keeps its push to `staging`
 
 [PR #21](https://github.com/gokulsankar2/AgentLiveShare/pull/21) fixed full cards dropping a push to `staging`, but no real run had shown it yet. All nine ALS agents here pushed to `staging`, and all nine
@@ -122,7 +167,7 @@ cards kept that push, including four of 1,495 to 1,526 bytes (the limit is 1,536
 
 ## Limits
 
-- Three runs per arm in each test, and three first developers in all. The note runs weren't taken in turn with ALS runs. Two of three agents missing a branch is not a rate.
+- Three runs per arm in each test, and three first developers before the `CLAUDE.md` test, which had six. The note runs weren't taken in turn with ALS runs. Two of three agents missing a branch is not a rate.
 - The first developer's prompt says to write the whole feature as a task list. That is Gokul's wording from the two-person plan, and it fills the card. An agent that keeps no plan would leave a much
   emptier one.
 - Both cards describe phases 3 and 4 in almost the same words, so the repeat is less independent than a different feature would be.
@@ -131,11 +176,11 @@ cards kept that push, including four of 1,495 to 1,526 bytes (the limit is 1,536
 - The second measure, tokens before the first change, was a poor choice: an agent that finds nothing to read starts early. The rule was fixed before the runs, so it stands.
 - One solution writes mentions as `@[userId]`, which the grader didn't know. As the design says, the form was added and the first six runs were graded again. Only `074705` changed, from 11 to 14.
 - The grader uses the API and the source. Nobody looked at the pages in a browser.
+- The `CLAUDE.md` test has three handoffs per arm, one feature and one model. The prompt splits the feature into four phases, so what is unfinished was clear. Work that is cut off halfway wasn't tested.
 
 ## What I would do
 
-1. **Take the cheap wins now, with or without ALS.** Two lines in a team's `CLAUDE.md`: run `git fetch` before picking up work, and list what's left in the commit message when you stop. They cover
-   everything ALS achieved here. I tested the second as a sentence in the prompt, not as a line in `CLAUDE.md`.
-2. **Keep ALS only if it writes that note by itself.** The card, or a file next to it, would carry the agent's own closing "what's left", redacted. That changes what is shared, so it needs Gokul's
-   decision (question 12 in [post_scenario1.md](../../post_scenario1.md)).
-3. **Then test it once against those two lines.** If it doesn't match the note without anyone asking for one, stop.
+1. **Add two lines to a team's `CLAUDE.md`, with or without ALS:** run `git fetch` before picking up work, and when you stop with work unfinished, list what's left in the commit message. Together they cover everything ALS
+   achieved in these handoffs. The second is now tested as a line in `CLAUDE.md`; the first isn't.
+2. **Don't build the automatic note.** The line does the job and shares nothing new.
+3. **Add no more features to ALS** unless a test with real people shows a use that these simulated ones miss. Two series of simulated runs found no saving, and in these handoffs a plain git habit did as well or better.

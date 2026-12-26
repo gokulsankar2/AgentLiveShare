@@ -197,3 +197,6 @@ Reported without a condition: what each first developer wrote about the rest and
 **Limits.** Three handoffs per arm, one feature, one model. The feature is planned in four phases in the prompt, which makes it clear what is unfinished. Work that stops because someone ran out of time is less clear, and this doesn't test it.
 
 **What I expect.** The line gets a note with all four details in all three handoffs, and the plain arm scores 0 to 2.
+
+**Outcome (10:08).** Plain: 0, 0, 0. Line: 4, 4, 2 as graded. The two missing details were written and read, and are in the code under type names the grader doesn't accept, so by the second point ALS could not have
+helped. **Stop: the automatic note isn't built.** See [RESULTS-handoff.md](RESULTS-handoff.md#one-line-in-claudemd-six-handoffs).
