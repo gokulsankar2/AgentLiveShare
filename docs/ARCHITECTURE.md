@@ -28,7 +28,7 @@ Agent Live Share is a real-time context sync layer that lets teammates' coding a
 │  ┌─────────────── VS Code Extension = Sync Daemon (1 per repo) ───────┐ │
 │  │ TranscriptTailer → Parser/Adapter → Tier-1 Extractor               │ │
 │  │      → Redactor(pass 1) → Distiller(Tier-2 Haiku, optional)        │ │
-│  │      → Redactor(pass 2, egress gate) → Budgeter(≤1KB) → zod validate│ │
+│  │      → Redactor(pass 2, egress gate) → Budgeter(≤1.5KB)→zod validate│ │
 │  │      → Publisher (debounce, seq, CAS)  ──────────────┐             │ │
 │  │ Poller (ETag, adaptive) → Merger → view.json ◄───────┼──┐          │ │
 │  │ UI: "Teammates" tree view, status bar, Pause/Preview │  │          │ │
@@ -110,7 +110,7 @@ fixtures/      anonymized transcripts, secret corpus (fake keys), golden outputs
 }
 ```
 
-- **Size:** target ≤1024 bytes serialized, hard cap 1536. The Budgeter drops content in this order: `intent` back to its first sentence (Dec 2026: the extra sentences never push anything else off a card) → `files.modified` tail (adds `"+N more"`) → `files.inProgress` beyond the 3 most recent → `tasks.done` → `decisions` → shortens `summary` → `notes` (oldest first).
+- **Size:** at most 1536 bytes serialized; the Budgeter's target equals the hard cap (`TARGET_CARD_BYTES`, `MAX_CARD_BYTES`), as nothing adds to a card after it. *Until Dec 2026 the target was 1024: with a plan on the card, only 3 or 4 file names fit, and a file that isn't named can't trigger a conflict warning.* The Budgeter drops content in this order: `intent` back to its first sentence (Dec 2026: the extra sentences never push anything else off a card) → `files.modified` tail (adds `"+N more"`) → `files.inProgress` beyond the 3 most recent → `tasks.done` → `decisions` → shortens `summary` → `notes` (oldest first).
   - *Revised in the Nov 2026 review:* `decisions` used to go first and `files.inProgress` only after `notes`. At a turn end every edited file is under 5 minutes old, so a finishing agent's card kept up to 15 in-progress paths (all repeated in `files.modified`) while its done tasks, summary, note and every Tier-2 decision were dropped: exactly what a teammate picking up the work needs (use case 2). In-progress paths are now trimmed early and are empty once the turn has ended (see §2.2 `files.inProgress`).
   - *Revised in Week 3:* `notes` used to go first. In the Week-3 end-to-end run a claim plus a note took the card to 1,048 bytes, and the note the user had just posted was silently dropped while finished tasks stayed. Notes are deliberate messages to teammates, so they now outlast finished tasks and the summary.
   - *Week 1:* the `files.modified` step keeps the 3 most recent files. A bare `"+N more"` tells a teammate nothing, and on real sessions it was being emptied while every pending task survived.
@@ -604,7 +604,7 @@ Log these as metrics.
 **Week 1: Core pipeline, offline**
 - Monorepo scaffold, zod schema, Claude Code adapter with tailer, Tier-1 reducer, redactor v1 with fixture corpus, Budgeter.
 - Spike: MCP session identity; confirm transcript entry types across several real sessions.
-- ✅ **Deliverable:** `als distill ~/.claude/projects/…/<id>.jsonl` prints a valid, redacted card ≤1KB. Golden tests and redaction tests pass in CI.
+- ✅ **Deliverable:** `als distill ~/.claude/projects/…/<id>.jsonl` prints a valid, redacted card ≤1KB (≤1.5KB since Dec 2026). Golden tests and redaction tests pass in CI.
 
 **Week 2: Sync layer**
 - `SyncTransport` with an in-memory fake and a GitHub implementation (Octokit, PAT from env for now).

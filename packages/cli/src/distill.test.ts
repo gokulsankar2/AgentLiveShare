@@ -28,7 +28,7 @@ const NOW = ["--now", "2026-11-11T10:07:30Z"];
 const GIT = "git -c core.fsmonitor=false -c core.hooksPath=/dev/null";
 
 describe("als distill", () => {
-  it("prints a valid card ≤1 KB for a transcript", async () => {
+  it("prints a valid card within the target for a transcript", async () => {
     const { io, out, err } = fakeIo();
     const code = await distillCommand(
       [
@@ -44,7 +44,7 @@ describe("als distill", () => {
       ],
       io,
     );
-    expect(err.join("")).toContain("bytes (target 1024)");
+    expect(err.join("")).toContain("bytes (target 1536)");
     expect(code).toBe(0);
     const json = out.join("").trim();
     expect(Buffer.byteLength(json)).toBeLessThanOrEqual(TARGET_CARD_BYTES);
