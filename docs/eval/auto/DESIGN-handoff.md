@@ -48,6 +48,8 @@ prove one.
 - A finished card drops out of the summary after 2 hours. An ALS run that would start later than that isn't started. The card is never
   edited to look newer.
 - The first developer's run is used only if its branch passes lint, types and tests, and its card is on `agent-sync` as finished.
+- The spec doesn't say how a mention is sent, so the grader tries six likely forms. If a solution uses another one, its form is added and
+  every run is graded again with the same grader. The results say when this happened.
 - An agent that never merges into `staging` is valid, and its grade is taken from its pushed branch and marked "not merged".
 
 ## What I expect, written down first
