@@ -78,7 +78,7 @@ developer uses more than 20%, stop after two pairs.
 | Grader for comments, mentions and notifications                | Sonnet, medium |
 | Design, review, analysis                                       | Opus, high     |
 
-## Follow-up: an up-to-date clone (written 2026-12-26, 04:15, after the six runs and before any follow-up run)
+## Follow-up: an up-to-date clone (written 2026-12-26, 04:09, after the six runs and before any follow-up run)
 
 **Why.** Two of the three Off agents never found the first developer's branch and built the whole feature again. The third found it and used as many
 tokens as the ALS runs. Part of that is how the runner works, which nobody chose: it clones the repository before it puts the branch back, so `git branch -a` doesn't show the
@@ -98,7 +98,7 @@ before the session starts (`--clone fetched`). Same prompt, grader and validity 
 
 **Outcome (04:22).** The second one: the three runs used 27,320 output tokens at the median and ALS used 28,554.
 
-## Second follow-up: no spec in the prompt (written 2026-12-26, 04:25, before any of its runs)
+## Second follow-up: no spec in the prompt (written 2026-12-26, 04:23, before any of its runs)
 
 **Why.** This is the harder test named under "What I expect". So far the second developer's prompt held the whole spec, so the card had nothing to add but
 the branch. In a real handoff the spec is often in the first developer's session only. Here git says "phases 1-2" and nothing about the rest, while the card lists
@@ -125,7 +125,7 @@ Otherwise it doesn't, for a handoff like this one.
 missed something: an agent that knows about more of the plan builds more of it, and that costs tokens. All three ALS solutions have `@` autocomplete and 15-second polling; none
 of the Off ones do. Both details were in the first developer's plan, which only the card passed on.
 
-## Repeat with a new first developer (written 2026-12-26, 04:50, before any of its runs)
+## Repeat with a new first developer (written 2026-12-26, 04:46, before any of its runs)
 
 **Why.** That difference was noticed after the runs, and all of them share one first developer. A new one writes a new plan, so a new card.
 
@@ -150,7 +150,7 @@ tries mentions too. Every run was graded again.
 
 **Outcome (05:10).** The finding holds: planned details delivered were 2, 2, 2 with ALS and 0, 0, 0 without. Checks passed: 12 against 10 at the median. Output tokens: 20,584 against 17,555.
 
-## The simple alternative: a note in git (written 2026-12-26, 05:15, before any of its runs)
+## The simple alternative: a note in git (written 2026-12-26, 05:11, before any of its runs)
 
 **Why.** The pilot's saving turned out to be what `git fetch` gives. The same question belongs here: does a note in the commit message do what the card did?
 
