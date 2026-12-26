@@ -178,7 +178,11 @@ async function harness({ who = ["a"], changes = reader, initial = {}, checkout }
     if (!out?.ok) throw new Error(out?.reason ?? "not tracked");
     return out.card;
   };
-  const files = (sec: number, w: Who = "a") => card(sec, w).files.modified;
+  // Everything the card names, being edited or changed earlier.
+  const files = (sec: number, w: Who = "a") => {
+    const f = card(sec, w).files;
+    return [...f.inProgress, ...f.modified];
+  };
   const pushed = () => JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}");
   await tick(0);
   return { daemon, tick, add, bash, card, files, pushed };
@@ -190,7 +194,7 @@ describe("daemon: files changed through Bash, real git", () => {
     const h = await harness();
     await h.bash(10, 12, () => write("src/totals.ts", 11));
     expect(h.card(14).files).toEqual({
-      modified: ["src/totals.ts"],
+      modified: [],
       inProgress: ["src/totals.ts"],
     });
     await h.bash(20, 21, () => commit(20));
