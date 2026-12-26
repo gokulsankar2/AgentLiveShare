@@ -1,6 +1,8 @@
 # Design: a test ALS can win or lose
 
-_2026-12-25. Being built since that evening (branch `eval/series-3`). Changes made before the first run are marked **(changed)**. This is step 4 of the plan in [post_scenario1.md](../../post_scenario1.md)._
+_Built and piloted on 2026-12-25: [results](RESULTS-series3.md)._
+
+_2026-12-25. Built that evening (branch `eval/series-3`). Changes made before the first run are marked **(changed)**. This is step 4 of the plan in [post_scenario1.md](../../post_scenario1.md)._
 
 ## Why scenario 1 can't answer the question
 

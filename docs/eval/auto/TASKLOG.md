@@ -69,6 +69,10 @@ it.
 | 54 | Name each changed file once on a card ([PR #23](https://github.com/gokulsankar2/AgentLiveShare/pull/23)) | orchestrator | claude-opus-5-6 | high | done, all checks pass; to be seen in the series 3 runs |
 | 55 | Series 3: prompts and rules, fixed before any run | orchestrator | claude-opus-5-6 | high | done (`eval/series-3`) |
 | 56 | Series 3: grader check for the hidden clash | worker; review by the orchestrator | claude-sonnet-5-6 | medium | accepted on the first try; fails a wrong merge and passes a right one; reads the shape every earlier run used |
+| 57 | Series 3: runner, `git fetch` arm and comparison | worker | claude-sonnet-5-6 | medium | accepted on the first try; the worker spotted that the hidden check's name gave away the fix |
+| 58 | Series 3: safety review of the runner, tried on real branches in a local copy ([PR #24](https://github.com/gokulsankar2/AgentLiveShare/pull/24)) | orchestrator | claude-opus-5-6 | high | done; check renamed before the first run |
+| 59 | Series 3: pilot, 9 runs (3 per arm) | simulated developers | claude-sonnet-5-5 | medium | 9 of 9 valid, 6-8% of a 5-hour window each |
+| 60 | Series 3: analysis and write-up ([results](RESULTS-series3.md)) | orchestrator | claude-opus-5-6 | high | done; the rule says stop |
 
 No task failed at its tier, so nothing was moved up a tier.
 

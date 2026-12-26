@@ -167,7 +167,8 @@ review is [early_notice_design.md](early_notice_design.md); where the two differ
 
 ### Step 4: a test that could prove or disprove it
 
-*Designed on 2026-12-25: [DESIGN-series3.md](eval/auto/DESIGN-series3.md). Not built.*
+*Built and piloted on 2026-12-25, 3 runs per arm: [RESULTS-series3.md](eval/auto/RESULTS-series3.md). **No saving, so the rule says
+stop.***
 
 - **Land through pull requests,** so git doesn't reject the second developer. Grade the result right after both merge,
   before any follow-up.
@@ -194,6 +195,9 @@ much. The pilot is for finding faults, not for a verdict.
 - **Narrow it** to handoffs and team visibility if early warnings don't change what agents do but scenario 2 looks good.
 - **Stop adding features** if neither holds.
 
+**After the pilot:** "go on" is out. ALS's median repair cost was 6% above both other arms. Early notices did reach the
+developers' summaries in every ALS run, so "narrow it" is still open, and scenario 2 decides it (question 11).
+
 ### Not now
 
 A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more speed work on sync.
@@ -213,12 +217,14 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    build on it.
 7. **Scenario 1:** keep it as a regression check and move the main test to pull requests? I recommend yes. The simulated
    developers stay on Sonnet 5.5 at medium.
-8. **Budget:** start with a 9-run pilot (3 per arm), then decide on the full 36? I recommend yes. The full set could take
+8. **Budget:** ~~start with a 9-run pilot (3 per arm)~~ **Done.** Then decide on the full 36? After the pilot I recommend no. The full set could take
    half a week's allowance at today's task size, and about two weeks' with longer tasks.
 9. ~~**Card size:** may cards grow from 1,024 to 1,536 bytes?~~ **Yes** (Gokul, 2026-12-25). Built, draft
    [PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22).
 10. ~~**Files listed twice:** may a working agent's card name each file once?~~ **Built** while Gokul was away ("make your own
     decisions", 2026-12-25), draft [PR #23](https://github.com/gokulsankar2/AgentLiveShare/pull/23). Say so if you disagree.
+11. **What next?** May I run scenario 2, a handoff, to see if ALS is worth keeping for that? I recommend yes, and no more
+    features against conflicts until then.
 
 ## How this was measured
 
