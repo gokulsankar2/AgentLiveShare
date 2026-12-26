@@ -95,3 +95,28 @@ before the session starts (`--clone fetched`). Same prompt, grader and validity 
   this one.
 
 **Limits.** Three runs, one first developer, and not taken in turn with the ALS runs. I expect the second outcome.
+
+**Outcome (04:22).** The second one: the three runs used 27,320 output tokens at the median and ALS used 28,554.
+
+## Second follow-up: no spec in the prompt (written 2026-12-26, 04:30, before any of its runs)
+
+**Why.** This is the harder test named under "What I expect". So far the second developer's prompt held the whole spec, so the card had nothing to add but
+the branch. In a real handoff the spec is often in the first developer's session only. Here git says "phases 1-2" and nothing about the rest, while the card lists
+the open tasks for phases 3 and 4.
+
+**What.** Six more second developers from the same saved state, in the order ALS, Off, Off, ALS, ALS, Off. The prompt is Gokul's second prompt with the spec taken out and
+nothing else changed. In both arms the clone is already fetched, so finding the branch isn't part of the difference. Same grader and validity rules.
+
+**How it is read, fixed now.** The card carries something useful that git doesn't if either holds:
+
+- ALS's median checks passed (of 14) is at least 2 higher, with a median total at most 10% higher; or
+- its median checks passed is no lower, with a median total at least 10% lower.
+
+Otherwise it doesn't, for a handoff like this one.
+
+**Limits.**
+
+- The grader looks for the spec's own names, such as `comment_on_my_task`, which neither arm has seen. Low scores are expected in both; only the difference counts.
+- The prompt still names comments, @mentions and notifications.
+- The card's task texts are cut short, and it wrongly shows some of phases 1 and 2 as open. It is used as ALS made it.
+- I expect a small difference at most.
