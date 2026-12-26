@@ -12,6 +12,7 @@ import {
   hookAgentProcess,
   hookOutput,
   installHooks,
+  LANDED_GIT_TIMEOUT_MS,
   loadView,
   parseHookInput,
   postToolUseContext,
@@ -92,6 +93,12 @@ function repoRootFor(io: HookIo, cwd: string | undefined): string {
   const start = cwd ?? io.env.CLAUDE_PROJECT_DIR ?? process.cwd();
   return io.exec("git", [...SAFE_GIT, "rev-parse", "--show-toplevel"], start) ?? start;
 }
+
+/** git for the `landed` check: safety flags, no shell, a short timeout. */
+const hookGit = (io: HookIo) => (args: string[], cwd: string) =>
+  io.execAsync
+    ? io.execAsync("git", [...SAFE_GIT, ...args], cwd, LANDED_GIT_TIMEOUT_MS)
+    : Promise.resolve(io.exec("git", [...SAFE_GIT, ...args], cwd));
 
 export const STATUS_USAGE =
   "Usage: als status [--brief] (--repo <owner/name> | --state-dir <dir>)\n";
@@ -215,7 +222,7 @@ export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promi
       if (!stateDir || !input) return 0;
       const midTask = input.hook_event_name === "PostToolUse";
       const run = midTask ? postToolUseContext : promptSubmitContext;
-      const ctx = await run({ stateDir, input, now: clock() });
+      const ctx = await run({ stateDir, input, now: clock(), git: hookGit(io) });
       if (ctx) io.stdout(`${hookOutput(midTask ? "PostToolUse" : "UserPromptSubmit", ctx)}\n`);
     } catch {
       // a hook must never block a prompt or disturb a tool call
@@ -227,7 +234,12 @@ export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promi
     io.stderr(UPDATES_USAGE);
     return 2;
   }
-  const ctx = await promptSubmitContext({ stateDir, input: { session_id: session }, now: clock() });
+  const ctx = await promptSubmitContext({
+    stateDir,
+    input: { session_id: session },
+    now: clock(),
+    git: hookGit(io),
+  });
   io.stdout(`${ctx ?? "No teammate updates since the last check."}\n`);
   return 0;
 }

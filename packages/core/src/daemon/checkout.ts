@@ -1,4 +1,5 @@
 import { normalizePath, samePath, withoutSuffix } from "../paths.js";
+import { SYNC_BRANCH } from "../sync/github.js";
 import type { Checkout } from "./session.js";
 
 // Which git checkout a session ran in — docs/ARCHITECTURE.md §1.3 ("git
@@ -10,6 +11,18 @@ import type { Checkout } from "./session.js";
 export type GitRunner = (args: string[], cwd: string) => Promise<string | undefined>;
 
 const SHA = /^[0-9a-f]{7,40}$/;
+
+/** A successful push of this clone, from a remote-tracking branch's reflog. */
+export interface RemotePush {
+  /** Branch name on `origin`. */
+  branch: string;
+  /** Full sha the push moved it to. */
+  head: string;
+  /** When git recorded it (ms; reflogs keep whole seconds). */
+  at: number;
+}
+
+const PUSH_ENTRY = /^([0-9a-f]{40,64})\trefs\/remotes\/origin\/(.+)@\{(\d+)\}$/;
 
 /**
  * Resolvers for the daemon's `checkout` and `checkoutRoots` options. A cwd
@@ -39,6 +52,30 @@ export function gitCheckouts(git: GitRunner, repoRoot: string) {
       const root = prefix ? withoutSuffix(cwd, prefix) : normalizePath(cwd);
       if (root === undefined) return undefined;
       return { root, head: head && SHA.test(head) ? head : undefined };
+    },
+    /**
+     * The pushes git recorded in the reflogs of origin's branches: it writes
+     * `update by push` after an accepted push and nothing after a rejected one.
+     * Our own sync branch is left out.
+     */
+    pushes: async (cwd: string): Promise<RemotePush[]> => {
+      const out = await git(
+        [
+          "log",
+          "-g",
+          "--no-show-signature",
+          "--date=unix",
+          "--grep-reflog=^update by push$",
+          "--format=%H%x09%gD",
+          "--glob=refs/remotes/origin/*",
+        ],
+        cwd,
+      );
+      return (out ?? "").split("\n").flatMap((l) => {
+        const [, head, branch, at] = PUSH_ENTRY.exec(l.trim()) ?? [];
+        if (!head || !branch || !at || branch === SYNC_BRANCH) return [];
+        return [{ head, branch, at: Number(at) * 1000 }];
+      });
     },
     /** This repo's worktrees (`git worktree list --porcelain`). */
     checkoutRoots: async (): Promise<string[]> => {

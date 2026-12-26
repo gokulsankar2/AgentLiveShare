@@ -17,7 +17,7 @@ import {
 import { relativeInside } from "../paths.js";
 import type { RedactConfig } from "../redact/redact.js";
 import { createScrubber, isNeverSyncPath } from "../redact/redact.js";
-import { AgentCard } from "../schema.js";
+import { AgentCard, type Landed } from "../schema.js";
 
 /** The redaction config to use right now, or why nothing may be pushed (an invalid team config). */
 export type RedactDecision =
@@ -29,6 +29,7 @@ import type { SyncTransport } from "../sync/transport.js";
 import { ClaudeCodeAdapter, parseTranscriptLines } from "../transcript/claude-code.js";
 import type { AgentEvent } from "../transcript/events.js";
 import { initialTailState, readNewLines, type TailState } from "../transcript/tailer.js";
+import type { RemotePush } from "./checkout.js";
 import { emptyOverlay, type Overlay, pruneOverlay } from "./outbox.js";
 
 // One tracked Claude Code session: transcript tail → adapter → Tier-1 facts
@@ -42,6 +43,10 @@ const SESSION_FILE = /^([0-9a-f]{8})[0-9a-f-]*\.jsonl$/i;
 const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.jsonl$/;
 /** How often to look for new subagent transcripts of a session. */
 export const SUBAGENT_SCAN_MS = 5_000;
+/** Clock slack between a transcript's timestamps and git's whole-second reflog. */
+export const PUSH_CLOCK_SLACK_MS = 2_000;
+/** A landed head is cut to this: unambiguous, and nothing like a secret to the egress gate. */
+const LANDED_SHA_CHARS = 12;
 
 /** One subagent transcript of a session, tailed on its own. */
 interface SubagentTail {
@@ -138,6 +143,11 @@ export class SessionTracker {
   private workingHead: string | undefined;
   readonly publisher: Publisher;
   private tail: TailState = initialTailState();
+  /** Completed `git push` calls git hasn't been asked about yet. */
+  private pushWindows: { from: number; to: number }[] = [];
+  private readonly recordedPushes = new Set<string>();
+  private landed: Landed | undefined;
+  private pushPending: Promise<void> | undefined;
   private adapter = new ClaudeCodeAdapter();
   private facts: SessionFacts = emptyFacts();
   private sessionId: string;
@@ -220,6 +230,11 @@ export class SessionTracker {
         this.facts = reduceFacts(this.facts, e);
         const level = significanceOf(e);
         if (level) this.publisher.mark(level);
+        if (e.kind === "git_push") {
+          const from = Date.parse(e.startedAt) - PUSH_CLOCK_SLACK_MS;
+          const to = Date.parse(e.ts) + PUSH_CLOCK_SLACK_MS;
+          if (from <= to) this.pushWindows.push({ from, to });
+        }
       }
     }
     await this.updateSubagents();
@@ -227,6 +242,49 @@ export class SessionTracker {
     // (team config not known yet). The scheduler decides if one is due.
     this.maybeRunTier2();
     return events;
+  }
+
+  /**
+   * Ask git what the completed `git push` calls pushed, in the background (a
+   * hung git must not stall a tick). The newest push made during one of those
+   * calls becomes `git.landed`; a rejected push left no entry, so nothing is
+   * recorded. The upper bound keeps a later push (the user's own, or one seen
+   * while re-reading an old transcript) from being credited to this agent.
+   */
+  detectPushes(read: (cwd: string) => Promise<RemotePush[]>): void {
+    const cwd = this.facts.cwd;
+    if (this.pushPending || !this.pushWindows.length || !cwd) return;
+    const windows = this.pushWindows.splice(0);
+    const id = (p: RemotePush) => `${p.branch} ${p.head} ${p.at}`;
+    this.pushPending = read(cwd)
+      .then(
+        (pushes) => {
+          let newest: RemotePush | undefined;
+          for (const p of pushes) {
+            // A name too long for the card would have to be cut, and name no ref.
+            if (p.branch.length > 100 || this.recordedPushes.has(id(p))) continue;
+            if (!windows.some((w) => p.at >= w.from && p.at <= w.to)) continue;
+            if (!newest || p.at > newest.at) newest = p;
+          }
+          if (!newest || (this.landed && newest.at < Date.parse(this.landed.at))) return;
+          this.recordedPushes.add(id(newest));
+          this.landed = {
+            branch: newest.branch,
+            head: newest.head.slice(0, LANDED_SHA_CHARS),
+            at: new Date(newest.at).toISOString(),
+          };
+          this.publisher.markLanded(this.landed.head);
+        },
+        () => {}, // git failed: nothing is recorded
+      )
+      .finally(() => {
+        this.pushPending = undefined;
+      });
+  }
+
+  /** Resolves when the running push detection (if any) has settled. */
+  async pushesSettled(): Promise<void> {
+    await this.pushPending;
   }
 
   /**
@@ -351,6 +409,7 @@ export class SessionTracker {
     const out = distillFacts(facts, {
       login: this.opts.login,
       head,
+      ...(this.landed ? { landed: this.landed } : {}),
       repoRoot: this.root,
       now,
       seq,

@@ -3,6 +3,7 @@ import {
   type AgentCard,
   type AgentStatus,
   type Claim,
+  type Landed,
   type Note,
   SCHEMA_VERSION,
 } from "../schema.js";
@@ -23,6 +24,8 @@ export interface CardContext {
   login: string;
   /** Short or full HEAD sha (git rev-parse, run by the caller). */
   head: string;
+  /** The last push this agent made, as git recorded it. */
+  landed?: Landed;
   /** Absolute repo root; edits outside it are dropped. Defaults to the transcript cwd. */
   repoRoot?: string;
   /** Injected clock. */
@@ -208,6 +211,9 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
   const tier1Summary = summaryFrom(facts.tasks, tasks.length, modified.length);
   const summary = t2?.summary.trim() ? cap(t2.summary.trim(), 400) : truncate(tier1Summary, 400);
 
+  // The same redaction as git.branch: it leaves the machine just the same.
+  const landedBranch = ctx.landed ? cap(ctx.landed.branch, 100) : "";
+
   return {
     v: SCHEMA_VERSION,
     agentId: `${ctx.login}--${sid8}`,
@@ -219,6 +225,9 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     git: {
       branch: cap(facts.gitBranch || "unknown", 100) || "unknown",
       head: ctx.head,
+      ...(ctx.landed && landedBranch
+        ? { landed: { branch: landedBranch, head: ctx.landed.head, at: ctx.landed.at } }
+        : {}),
     },
     intent,
     summary,

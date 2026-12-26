@@ -193,7 +193,7 @@ export class Controller {
           (args, cwd) => this.host.git([...SAFE_GIT, ...args], cwd),
           this.repoRoot as string,
         );
-        return { checkout: c.checkout, checkoutRoots: c.checkoutRoots };
+        return { checkout: c.checkout, checkoutRoots: c.checkoutRoots, pushes: c.pushes };
       })(),
       focused: () => this.host.focused(),
       ...(!dryRun && this.tier2 ? { tier2: this.tier2 } : {}),

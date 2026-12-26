@@ -15,6 +15,7 @@ import { type CallsPerHour, MeteredTransport } from "../sync/metrics.js";
 import { Poller } from "../sync/poller.js";
 import { mergeRedactConfig } from "../sync/teamconfig.js";
 import type { SyncTransport } from "../sync/transport.js";
+import type { RemotePush } from "./checkout.js";
 import { applyEntry, ORPHAN_ENTRY_MS, type Overlay, readOutbox } from "./outbox.js";
 import {
   type Checkout,
@@ -89,6 +90,11 @@ export interface DaemonOptions {
    * otherwise. Without it, every session uses repoRoot and head().
    */
   checkout?: (cwd: string) => Promise<Checkout | undefined>;
+  /**
+   * Pushes git recorded in the checkout at `cwd` (gitCheckouts().pushes).
+   * Without it, cards never carry `git.landed`.
+   */
+  pushes?: (cwd: string) => Promise<RemotePush[]>;
   /** Roots of this repo's other worktrees, whose transcripts are scanned too. */
   checkoutRoots?: () => Promise<string[]>;
   redact?: RedactConfig;
@@ -297,6 +303,7 @@ export class Daemon {
       // In the background: a hung git call must not stall every session's tick.
       void this.resolveCheckout(s);
       if (s.inRepo !== true) continue;
+      if (this.opts.pushes) s.detectPushes(this.opts.pushes);
       if (this.clock() - s.lastGrowthAt < ACTIVE_SESSION_MS) localActive = true;
       if (this.opts.dryRun) {
         this.preview(s);
@@ -308,7 +315,11 @@ export class Daemon {
     }
 
     if (polled) {
-      const ctx = { focused: this.opts.focused?.() ?? false, localActive };
+      const ctx = {
+        focused: this.opts.focused?.() ?? false,
+        localActive,
+        teammateWorking: this.teammateWorking(),
+      };
       // Staleness uses the nominal interval: a backoff or retry-after delay
       // would make readers call every card fresh for minutes (review, Nov 2026).
       this.pollInterval = this.poller.nominalDelay(ctx);
@@ -319,6 +330,16 @@ export class Daemon {
       await this.runGc();
     }
     await this.writeFiles(false);
+  }
+
+  /** Some teammate's agent in the view is active and its card is fresh. */
+  private teammateWorking(): boolean {
+    const own = new Set([...this.sessions.values()].map((s) => s.agentId));
+    const serverNow = this.poller.serverNow();
+    return Object.entries(this.poller.view.agents).some(
+      ([id, { card }]) =>
+        !own.has(id) && card.status === "active" && !isStale(card, serverNow, this.pollInterval),
+    );
   }
 
   /**
@@ -579,6 +600,9 @@ export class Daemon {
         continue;
       }
       if (s.inRepo !== true) continue;
+      // The preview must be what would be pushed, git.landed included.
+      if (this.opts.pushes) s.detectPushes(this.opts.pushes);
+      await s.pushesSettled();
       const r = s.render(s.publisher.seq, new Date(this.clock()));
       out.push({
         agentId: s.agentId,

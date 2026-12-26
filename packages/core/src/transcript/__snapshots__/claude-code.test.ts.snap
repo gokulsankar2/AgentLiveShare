@@ -6,6 +6,7 @@ exports[`golden: real and synthetic transcripts > real Claude Code 2.1.321 deskt
   "command": 50,
   "file_edit": 37,
   "file_read": 2,
+  "git_push": 1,
   "session_meta": 2,
   "todos": 23,
   "tool_error": 18,

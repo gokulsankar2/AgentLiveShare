@@ -14,6 +14,8 @@ const AGENT_ID = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})--[0-9a-f]{8}$/;
 
 const timestamp = z.iso.datetime({ offset: true });
 const repoPath = z.string().min(1).max(200);
+const branchName = z.string().min(1).max(100);
+const commitSha = z.string().regex(/^[0-9a-f]{7,40}$/);
 
 export const AgentStatus = z.enum(["active", "waiting_on_user", "idle", "ended"]);
 export const TaskState = z.enum(["pending", "in_progress", "done"]);
@@ -51,8 +53,14 @@ export const AgentCard = z.object({
   updatedAt: timestamp,
   status: AgentStatus,
   git: z.object({
-    branch: z.string().min(1).max(100),
-    head: z.string().regex(/^[0-9a-f]{7,40}$/),
+    branch: branchName,
+    head: commitSha,
+    /**
+     * The last push this agent made to a remote branch (`agent-sync` excluded),
+     * read from git's reflog. Optional: older cards don't have it, and older
+     * readers strip it (§1.4).
+     */
+    landed: z.object({ branch: branchName, head: commitSha, at: timestamp }).optional(),
   }),
   intent: z.string().max(200),
   summary: z.string().max(400),
@@ -77,6 +85,7 @@ export type TaskState = z.infer<typeof TaskState>;
 export type Task = z.infer<typeof Task>;
 export type Claim = z.infer<typeof Claim>;
 export type Note = z.infer<typeof Note>;
+export type Landed = NonNullable<AgentCard["git"]["landed"]>;
 export type AgentCard = z.infer<typeof AgentCard>;
 
 /** Byte length of the card exactly as it is pushed (compact JSON, UTF-8). */

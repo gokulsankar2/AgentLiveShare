@@ -24,7 +24,11 @@ function harness(
   let now = T0;
   const remote = opts.remote ?? new MemoryRemote(() => now);
   const transport = opts.transport ?? new MemoryTransport(remote, {}, seededRandom(1));
-  const state = { intent: "Add refresh-token rotation", status: "active" as AgentStatus };
+  const state = {
+    intent: "Add refresh-token rotation",
+    status: "active" as AgentStatus,
+    landed: undefined as string | undefined,
+  };
   const sleeps: number[] = [];
   const render = (seq: number, at: Date): Rendered => {
     const card: AgentCard = {
@@ -35,7 +39,13 @@ function harness(
       seq,
       updatedAt: at.toISOString(),
       status: state.status,
-      git: { branch: "main", head: "abc1234" },
+      git: {
+        branch: "main",
+        head: "abc1234",
+        ...(state.landed
+          ? { landed: { branch: "main", head: state.landed, at: at.toISOString() } }
+          : {}),
+      },
       intent: state.intent,
       summary: "",
       tasks: [],
@@ -426,5 +436,82 @@ describe("sync: Publisher — Nov 2026 review fixes", () => {
     h.at(3700);
     expect(await h.publisher.tick()).toMatchObject({ pushed: true, seq: 1 });
     expect(h.remoteSeq()).toBe(1);
+  });
+});
+
+describe("sync: Publisher — a push landed", () => {
+  const land = (h: ReturnType<typeof harness>, head: string) => {
+    h.state.landed = head;
+    h.publisher.markLanded(head);
+  };
+
+  it("pushes at once, skipping the debounce and the minimum interval", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    h.at(1);
+    land(h, "1111111");
+    expect(await h.publisher.tick()).toEqual({ pushed: true, reason: "landed", seq: 1 });
+  });
+
+  it("caps immediate pushes at one per 5 s; the rest follow the ordinary rules", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    h.at(1);
+    land(h, "1111111");
+    await h.publisher.tick();
+    h.at(3);
+    land(h, "2222222");
+    expect(await h.publisher.tick()).toMatchObject({ pushed: false });
+    h.at(7);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: false }); // no late jump
+    h.at(16);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "debounce" });
+    h.at(17);
+    land(h, "3333333");
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "landed" });
+  });
+
+  it("is immediate once per head", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    h.at(1);
+    land(h, "1111111");
+    await h.publisher.tick();
+    h.at(10);
+    h.state.intent = "Something else";
+    h.publisher.markLanded("1111111");
+    expect(await h.publisher.tick()).toMatchObject({ pushed: false });
+  });
+
+  it("pushes nothing when the card is unchanged", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    h.at(1);
+    h.publisher.markLanded("1111111");
+    expect(await h.publisher.tick()).toEqual({ pushed: false, why: "idle" });
+  });
+
+  it("waits out a retry-after, then pushes", async () => {
+    let limited = false;
+    const remote = new MemoryRemote(() => T0);
+    const inner = new MemoryTransport(remote, {}, seededRandom(1));
+    const transport: SyncTransport = {
+      readIndex: (etag) => inner.readIndex(etag),
+      readBlob: (sha) => inner.readBlob(sha),
+      rateLimit: () => inner.rateLimit(),
+      writeFile: (p, c, sha) =>
+        limited ? Promise.reject(new RateLimitedError(60_000)) : inner.writeFile(p, c, sha),
+    };
+    const h = harness({ transport, remote });
+    await h.publisher.tick();
+    limited = true;
+    h.at(1);
+    land(h, "1111111");
+    expect(await h.publisher.tick()).toMatchObject({ why: "rate_limited" });
+    limited = false;
+    h.at(30);
+    expect(await h.publisher.tick()).toMatchObject({ why: "backoff" });
+    h.at(62);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "landed" });
   });
 });

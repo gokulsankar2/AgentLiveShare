@@ -3,6 +3,7 @@ import type { AgentCard } from "../schema.js";
 import { MemoryRemote, MemoryTransport } from "./memory.js";
 import { METRICS_WINDOW_MS, MeteredTransport } from "./metrics.js";
 import {
+  COLLABORATING_INTERVAL_MS,
   FOCUSED_INTERVAL_MS,
   LOW_BUDGET_INTERVAL_MS,
   MAX_BLOBS_PER_POLL,
@@ -267,5 +268,23 @@ describe("sync: rate-budget metrics", () => {
       error: 0,
       gated: 0,
     });
+  });
+});
+
+describe("sync: Poller — interval while collaborating", () => {
+  const delay = (ctx: Partial<Parameters<Poller["nominalDelay"]>[0]>, remaining = 5_000) =>
+    new Poller({
+      transport: { rateLimit: () => ({ remaining, limit: 5_000, resetAt: 0 }) } as never,
+    }).nominalDelay({ focused: false, localActive: false, ...ctx });
+
+  it("polls every 5 s only with a local agent active and a teammate working", () => {
+    expect(delay({ localActive: true, teammateWorking: true })).toBe(COLLABORATING_INTERVAL_MS);
+    expect(delay({ localActive: true })).toBe(FOCUSED_INTERVAL_MS);
+    expect(delay({ teammateWorking: true })).toBe(UNFOCUSED_INTERVAL_MS);
+    expect(delay({ teammateWorking: true, focused: true })).toBe(FOCUSED_INTERVAL_MS);
+  });
+
+  it("lets a low rate limit win", () => {
+    expect(delay({ localActive: true, teammateWorking: true }, 10)).toBe(LOW_BUDGET_INTERVAL_MS);
   });
 });

@@ -41,7 +41,12 @@ export interface Io {
    * The same without blocking the event loop, with a shorter timeout: for
    * the daemon's periodic git calls (a hung git must not stall it).
    */
-  execAsync?: (cmd: string, args: string[], cwd?: string) => Promise<string | undefined>;
+  execAsync?: (
+    cmd: string,
+    args: string[],
+    cwd?: string,
+    timeoutMs?: number,
+  ) => Promise<string | undefined>;
 }
 
 export const defaultIo: Io = {
@@ -60,12 +65,12 @@ export const defaultIo: Io = {
       return undefined;
     }
   },
-  execAsync: (cmd, args, cwd) =>
+  execAsync: (cmd, args, cwd, timeoutMs = 5_000) =>
     new Promise((resolve) => {
       execFile(
         cmd,
         args,
-        { cwd, encoding: "utf8", timeout: 5_000, killSignal: "SIGKILL" },
+        { cwd, encoding: "utf8", timeout: timeoutMs, killSignal: "SIGKILL" },
         (err, stdout) => resolve(err ? undefined : stdout.trim()),
       );
     }),

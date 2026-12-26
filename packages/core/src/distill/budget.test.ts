@@ -167,6 +167,45 @@ describe("distill: Budgeter", () => {
   });
 });
 
+describe("distill: git.landed", () => {
+  const out = (branch: string, redact = {}) => {
+    const r = distillEvents(
+      [
+        {
+          kind: "session_meta",
+          sessionId: "c0ffee00-0000-4000-8000-000000000000",
+          cwd: "/r",
+          gitBranch: branch,
+          ts: "2026-11-11T10:00:00Z",
+        },
+      ],
+      {
+        login: "dev",
+        head: "abc1234",
+        now: new Date("2026-11-11T10:01:00Z"),
+        redact,
+        landed: { branch, head: "0123456789ab", at: "2026-11-11T10:00:30.000Z" },
+      },
+    );
+    if (!r.ok) throw new Error(r.reason);
+    return r;
+  };
+
+  it("redacts a secret-looking branch name the same way in both fields", () => {
+    const r = out("feat/AKIAIOSFODNN7EXAMPLE");
+    expect(r.json).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(r.card.git.landed?.branch).toBe(r.card.git.branch);
+    expect(r.card.git.landed?.head).toBe("0123456789ab");
+  });
+
+  it("is dropped whole, after everything but the branch cut, when the card can't fit", () => {
+    const card = out("feat/a-rather-long-branch-name-for-this").card;
+    const r = budgetCard(card, { target: 50 });
+    expect(r.steps.slice(-2)).toEqual(["git.landed", "git.branch"]);
+    expect(r.card.git).not.toHaveProperty("landed");
+  });
+});
+
 describe("distill pipeline", () => {
   const fixture = (name: string) =>
     readFileSync(new URL(`../../../../fixtures/transcripts/${name}`, import.meta.url), "utf8")
@@ -317,6 +356,7 @@ const cardArb: fc.Arbitrary<AgentCard> = fc
       { maxLength: 3 },
     ),
     redactions: fc.nat(),
+    landed: fc.option(str(100, 1)),
   })
   .map((r) => ({
     v: 1 as const,
@@ -326,7 +366,11 @@ const cardArb: fc.Arbitrary<AgentCard> = fc
     seq: r.seq,
     updatedAt: r.updatedAt,
     status: r.status,
-    git: { branch: r.branch, head: r.head },
+    git: {
+      branch: r.branch,
+      head: r.head,
+      ...(r.landed === null ? {} : { landed: { branch: r.landed, head: r.head, at: r.updatedAt } }),
+    },
     intent: r.intent,
     summary: r.summary,
     tasks: r.tasks,
