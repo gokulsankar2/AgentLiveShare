@@ -74,6 +74,10 @@ it.
 | 59 | Series 3: pilot, 9 runs (3 per arm) | simulated developers | claude-sonnet-5-5 | medium | 9 of 9 valid, 6-8% of a 5-hour window each |
 | 60 | Series 3: analysis and write-up ([results](RESULTS-series3.md)) | orchestrator | claude-opus-5-6 | high | done; the rule says stop |
 | 61 | Review guide for PRs 17 to 24, with the merges rehearsed (removed after the merge) | orchestrator | claude-opus-5-6 | medium | done; all eight merged 2026-12-26 |
+| 62 | Handoff test: design, with the rules fixed before any run ([design](DESIGN-handoff.md)) | orchestrator | claude-opus-5-6 | high | done |
+| 63 | Handoff test: grader for comments, mentions and notifications | worker; review by the orchestrator | claude-sonnet-5-6 | medium | accepted on the first try; one check from the orchestrator's brief dropped because the spec doesn't ask for it (empty comments) |
+| 64 | Handoff test: runner and comparison | worker | claude-sonnet-5-6 | medium | accepted on the first try; the worker spotted that one run's Claude memory would reach the next |
+| 65 | Handoff test: safety review, save and restore tried on a local copy ([PR #25](https://github.com/gokulsankar2/AgentLiveShare/pull/25)) | orchestrator | claude-opus-5-6 | high | done |
 
 No task failed at its tier, so nothing was moved up a tier.
 
