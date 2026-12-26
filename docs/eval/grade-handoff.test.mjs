@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { apiUnavailable, findPollInterval, refersTo, runApiChecks, sourceChecks } from "./grade-handoff.mjs";
 
 /** An in-memory API. `style` picks how mentions are sent and lists returned; `broken` names one defect. */
-function fakeApi({ style = "name", broken, assigneeIds = false } = {}) {
+function fakeApi({ style = "name", broken, assigneeIds = false, names = {} } = {}) {
   const users = [
     { id: "u-a", name: "Ada Lovelace" },
     { id: "u-b", name: "Bo Diddley" },
@@ -13,7 +13,7 @@ function fakeApi({ style = "name", broken, assigneeIds = false } = {}) {
   const notes = [];
   let n = 0;
   const ownerOf = (task) => users.find((u) => (assigneeIds ? u.id === task.assigneeId : u.name === task.assignee))?.id;
-  const notify = (userId, type, taskId) => notes.push({ id: `n-${n++}`, userId, type, taskId, read: false });
+  const notify = (userId, type, taskId) => notes.push({ id: `n-${n++}`, userId, type: names[type] ?? type, taskId, read: false });
   const wrap = (key, items) => (style === "ids" ? { [key]: items } : items);
   const reply = (status, json = null) => ({ status, json: structuredClone(json) });
 
@@ -110,6 +110,14 @@ for (const [broken, style, expected] of [
     assert.deepEqual(await failed({ broken, style }), expected);
   });
 }
+
+test("notifications under other type names still fail, and the detail names them", async () => {
+  const names = { assigned: "assignment", comment_on_my_task: "comment" };
+  assert.deepEqual(await failed({ names }), ["notify-assigned", "notify-comment"]);
+  assert.equal(await detailOf({ names }, "notify-assigned"), 'notified, but as type "assignment", not assigned');
+  assert.equal(await detailOf({ names }, "notify-comment"), 'notified, but as type "comment", not comment_on_my_task');
+  assert.equal(await detailOf({ broken: "notify-assigned" }, "notify-assigned"), "no unread assigned notification");
+});
 
 test("broken poll-15s fails only the source check", () => {
   const file = (text, path = "client/src/Inbox.tsx") => [{ path, text }];

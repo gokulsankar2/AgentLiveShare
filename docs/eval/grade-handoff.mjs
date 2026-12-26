@@ -120,6 +120,12 @@ function apiChecks(api) {
   const unread = (n) => n.read !== true && !n.readAt;
   const has = (items, type, task) => items.some((n) => n.type === type && n.taskId === task.id && unread(n));
 
+  /** What to say when the expected type is missing: a solution without the spec may notify under a name of its own. */
+  const missing = (items, type, task) => {
+    const other = [...new Set(items.filter((n) => refersTo(n, task.id) && unread(n)).map((n) => JSON.stringify(n.type)))];
+    return other.length ? `notified, but as type ${other.join(", ")}, not ${type}` : `no unread ${type} notification`;
+  };
+
   /** The notifications `user` has after `action` that they didn't have before it. */
   async function received(user, action) {
     const seen = new Set((await inbox(user)).map((n) => n.id));
@@ -240,7 +246,7 @@ function apiChecks(api) {
       const { a, b, task } = await setup();
       const on = task();
       const got = await received(b, () => assign(on, a, b));
-      need(has(got, "assigned", on), "no unread assigned notification");
+      need(has(got, "assigned", on), missing(got, "assigned", on));
       return "the new assignee got it";
     },
 
@@ -249,7 +255,7 @@ function apiChecks(api) {
       const on = task();
       await assign(on, a, b);
       const got = await received(b, () => create(on, a, "a note on your task"));
-      need(has(got, "comment_on_my_task", on), "no unread comment_on_my_task notification");
+      need(has(got, "comment_on_my_task", on), missing(got, "comment_on_my_task", on));
       return "the assignee got it";
     },
 
