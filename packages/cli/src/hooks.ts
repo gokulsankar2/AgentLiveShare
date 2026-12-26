@@ -106,7 +106,7 @@ export const CHECK_USAGE = "Usage: als check [<path>] (--repo <owner/name> | --s
 export const UPDATES_USAGE =
   "Usage: als updates --session <session-id> (--repo <owner/name> | --state-dir <dir>)\n" +
   "Runs as the UserPromptSubmit hook (teammates' agents that finished or started since this session last heard)\n" +
-  "and the PostToolUse hook (finished only, mid-task, at most one check per 20 s).\n";
+  "and the PostToolUse hook (mid-task: finished or pushed, and one early notice when a teammate starts).\n";
 
 /** `als status --brief`: the SessionStart hook (or a team summary in a terminal). */
 export async function statusCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
@@ -197,8 +197,9 @@ export async function checkCommand(argv: string[], io: HookIo = hookIo): Promise
 
 /**
  * `als updates`: the UserPromptSubmit and PostToolUse hooks. Tells a running
- * agent which teammates' agents finished (or, at a prompt, started) since it
- * last heard. By hand, `--session <id>` runs the prompt check for that session.
+ * agent which teammates' agents finished or started since it last heard
+ * (mid-task, "started" only as a rate-limited early notice). By hand,
+ * `--session <id>` runs the prompt check for that session.
  */
 export async function updatesCommand(argv: string[], io: HookIo = hookIo): Promise<number> {
   let values: Record<string, unknown>;
@@ -258,7 +259,8 @@ export const HOOKS_USAGE = `Usage: als hooks install --repo <owner/name> [--repo
 Installs the Agent Live Share Claude Code hooks into <repo-root>/.claude/settings.local.json
 (per user, not shared): SessionStart → als status --brief, PreToolUse on edits → als check,
 UserPromptSubmit → als updates (teammates' agents that finished or started since the last prompt),
-PostToolUse → als updates (finished only, so an agent working by itself hears mid-task).
+PostToolUse → als updates (the same mid-task, for an agent working by itself; "started" once per
+teammate session, at most one such notice every 10 minutes).
 `;
 
 /** `als hooks install|uninstall`. */

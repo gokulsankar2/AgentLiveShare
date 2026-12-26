@@ -51,7 +51,7 @@ Open the dogfood repo in VS Code. Its `origin` must be on GitHub. Then, from the
    - `SessionStart` gives each new session a teammate summary;
    - `PreToolUse` gives your agent a heads-up before it edits a file a teammate is on;
    - `UserPromptSubmit` tells it, with your next prompt, which teammates' agents finished or started;
-   - `PostToolUse` tells it between tool calls, during a long task, that a teammate's agent finished.
+   - `PostToolUse` tells it between tool calls, during a long task, that a teammate's agent finished or pushed, and once per teammate session that one started.
 
    If you set up hooks before `PostToolUse` was added, run this command again.
 

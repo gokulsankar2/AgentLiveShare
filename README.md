@@ -78,7 +78,7 @@ Then, in a GitHub repository:
 
 1. **Agent Live Share: Preview Card.** This shows exactly what would be shared, built offline, before anything is enabled. Click **Enable Sync for This Workspace** and sign in to GitHub. The opt-in is stored per workspace on your machine.
 2. **Agent Live Share: Set up MCP for Claude Code.** This registers `als-mcp` for this project (`claude mcp add --scope local`).
-3. **Agent Live Share: Set up Hooks for Claude Code.** This adds the SessionStart, UserPromptSubmit, PreToolUse and PostToolUse hooks to `.claude/settings.local.json`. A running agent then hears when a teammate's agent finishes work in the repo: between its tool calls during a long task, or at its next prompt. If you set hooks up before PostToolUse was added, run this again.
+3. **Agent Live Share: Set up Hooks for Claude Code.** This adds the SessionStart, UserPromptSubmit, PreToolUse and PostToolUse hooks to `.claude/settings.local.json`. A running agent then hears when a teammate's agent starts, pushes or finishes work in the repo: between its tool calls during a long task, or at its next prompt. If you set hooks up before PostToolUse was added, run this again.
 4. Start a new Claude Code session and ask _"what are my teammates working on?"_.
 
 The **Teammates** view in the Explorer and the `👥 N active` status bar item show the same thing to you. **Pause Sync** stops all pushes, and teammates then see your card go stale.
