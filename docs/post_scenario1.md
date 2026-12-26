@@ -228,7 +228,7 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
 11. ~~**What next?** May I run scenario 2, a handoff, to see if ALS is worth keeping for that?~~ **Run overnight 2026-12-26** on my own judgment, because you asked for work to continue and hadn't
     answered. [Results](eval/auto/RESULTS-handoff.md): with the full spec, ALS gives what `git fetch` gives. Without it, ALS passes on 2 of 4 planned details that git history lacks, and a handoff note
     in the commit message passes on all 4.
-12. **Should ALS write the handoff note itself?** When an agent stops, the card (or a file next to it) would carry the agent's own closing "what's left", redacted and capped. Today the spec rules that
+12. **Should ALS write the handoff note itself?** ([Design for your review](auto_note_design.md), nothing built.) When an agent stops, the card (or a file next to it) would carry the agent's own closing "what's left", redacted and capped. Today the spec rules that
     out for cards without an LLM pass ("no prose source that's safe to sync"), so it changes what teammates get to see. I recommend one narrow version, tested once against a plain handoff note. If
     it doesn't match the note, stop work on ALS. The other choice is to stop now and keep the two habits: fetch first, and list what's left.
 
