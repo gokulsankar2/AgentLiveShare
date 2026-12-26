@@ -2,7 +2,9 @@ import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { nextTimeChange, statusFrom, toRepoRelative } from "../distill/card.js";
 import {
+  addFileEdits,
   emptyFacts,
+  type FileEdit,
   reduceFacts,
   reduceSubagentEvent,
   type SessionFacts,
@@ -14,7 +16,7 @@ import {
   Tier2Scheduler,
   type Tier2Summarizer,
 } from "../distill/tier2.js";
-import { relativeInside } from "../paths.js";
+import { relativeInside, samePath } from "../paths.js";
 import type { RedactConfig } from "../redact/redact.js";
 import { createScrubber, isNeverSyncPath } from "../redact/redact.js";
 import { AgentCard, type Landed } from "../schema.js";
@@ -29,6 +31,7 @@ import type { SyncTransport } from "../sync/transport.js";
 import { ClaudeCodeAdapter, parseTranscriptLines } from "../transcript/claude-code.js";
 import type { AgentEvent } from "../transcript/events.js";
 import { initialTailState, readNewLines, type TailState } from "../transcript/tailer.js";
+import { type ChangeReader, MAX_CHANGED_PATHS, type RepoChanges } from "./changes.js";
 import type { RemotePush } from "./checkout.js";
 import { emptyOverlay, type Overlay, pruneOverlay } from "./outbox.js";
 
@@ -45,6 +48,12 @@ const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.jsonl$/;
 export const SUBAGENT_SCAN_MS = 5_000;
 /** Clock slack between a transcript's timestamps and git's whole-second reflog. */
 export const PUSH_CLOCK_SLACK_MS = 2_000;
+/** Finished Bash calls remembered per session, newest kept. */
+export const MAX_BASH_WINDOWS = 500;
+/** Calls with no result yet, newest kept. */
+const MAX_OPEN_BASH_CALLS = 50;
+/** A call open longer than this was abandoned: it no longer blocks another session's credit. */
+export const OPEN_BASH_MS = 15 * 60_000;
 /** A landed head is cut to this: unambiguous, and nothing like a secret to the egress gate. */
 const LANDED_SHA_CHARS = 12;
 
@@ -62,6 +71,16 @@ export interface CheckoutRequest {
   /** The hold in force when the read started: only that read releases it. */
   holdUntil: number;
 }
+
+/** The time a Bash call ran, clock slack included. */
+interface Window {
+  from: number;
+  to: number;
+  /** The checkout it ran in (real path when known); undefined if not yet resolved. */
+  root: string | undefined;
+}
+
+const covers = (w: Window, t: number) => t >= w.from && t <= w.to;
 
 /** One subagent transcript of a session, tailed on its own. */
 interface SubagentTail {
@@ -130,6 +149,8 @@ export type Tier2Attempt =
 export interface Checkout {
   root: string;
   head: string | undefined;
+  /** `root` with symlinks resolved: tells whether two sessions share a checkout. */
+  real?: string;
 }
 
 export class SessionTracker {
@@ -166,6 +187,18 @@ export class SessionTracker {
   private readonly recordedPushes = new Set<string>();
   private landed: Landed | undefined;
   private pushPending: Promise<void> | undefined;
+  /** Bash calls (the session's and its subagents') with no result yet: id → start. */
+  private readonly openCalls = new Map<string, { start: number; root: string | undefined }>();
+  private windows: Window[] = [];
+  /** A Bash call finished since the last read of what changed started. */
+  private changesWanted = false;
+  private changesPending: Promise<void> | undefined;
+  /** `windows`: those there were when the read started; only they can be credited. */
+  private changesAnswer: { root: string; windows: Window[]; changes: RepoChanges } | undefined;
+  /** What the previous status read listed: tells a new deletion from an old one. */
+  private listed: { root: string; paths: ReadonlySet<string> } | undefined;
+  private readonly readCommits = new Set<string>();
+  private turnHoldUntil = Number.NEGATIVE_INFINITY;
   private adapter = new ClaudeCodeAdapter();
   private facts: SessionFacts = emptyFacts();
   private sessionId: string;
@@ -235,6 +268,10 @@ export class SessionTracker {
       this.adapter = new ClaudeCodeAdapter();
       this.facts = emptyFacts();
       this.publisher.invalidate();
+      this.openCalls.clear();
+      this.windows = [];
+      this.listed = undefined;
+      this.readCommits.clear();
       // The subagents' edits went with the facts: read their files again too.
       this.subagents.clear();
       this.subagentScanAt = Number.NEGATIVE_INFINITY;
@@ -249,6 +286,7 @@ export class SessionTracker {
         const level = significanceOf(e);
         if (level) this.publisher.mark(level);
         this.wantCheckout(e);
+        this.trackBash(e);
         if (e.kind === "git_push") {
           const from = Date.parse(e.startedAt) - PUSH_CLOCK_SLACK_MS;
           const to = Date.parse(e.ts) + PUSH_CLOCK_SLACK_MS;
@@ -274,7 +312,191 @@ export class SessionTracker {
     const now = this.opts.clock();
     if (!(now - Date.parse(e.ts) <= CHECKOUT_EVENT_FRESH_MS)) return;
     this.checkoutWantedAt = now;
-    if (e.kind === "turn_end") this.holdUntil = now + CHECKOUT_FINAL_WAIT_MS;
+    if (e.kind === "turn_end") {
+      this.holdUntil = now + CHECKOUT_FINAL_WAIT_MS;
+      this.turnHoldUntil = this.holdUntil;
+    }
+  }
+
+  /**
+   * A finished Bash call may have changed files. Unlike the checkout read,
+   * replayed calls count too: the evidence carries its own times, so a
+   * restarted daemon gets the files back and nothing written since.
+   */
+  private trackBash(e: AgentEvent): void {
+    if (e.kind !== "tool_use" && e.kind !== "tool_result" && e.kind !== "tool_error") return;
+    if (e.tool !== "Bash") return;
+    const at = Date.parse(e.ts);
+    if (e.kind === "tool_use") {
+      if (Number.isNaN(at)) return;
+      this.openCalls.set(e.id, { start: at, root: this.knownRoot });
+      const oldest = this.openCalls.keys().next().value;
+      if (this.openCalls.size > MAX_OPEN_BASH_CALLS && oldest !== undefined)
+        this.openCalls.delete(oldest);
+      return;
+    }
+    const call = this.openCalls.get(e.id);
+    this.openCalls.delete(e.id);
+    if (call === undefined || !(call.start <= at)) return;
+    this.windows.push({
+      from: call.start - PUSH_CLOCK_SLACK_MS,
+      to: at + PUSH_CLOCK_SLACK_MS,
+      root: call.root,
+    });
+    if (this.windows.length > MAX_BASH_WINDOWS) this.windows.shift();
+    this.changesWanted = true;
+  }
+
+  /**
+   * Ask git what changed, in the background: one read at a time, and one more
+   * if a Bash call finished meanwhile. `applyChanges` takes the answer in.
+   */
+  readChanges(read: ChangeReader): void {
+    if (this.changesPending || this.changesAnswer || !this.changesWanted) return;
+    this.changesWanted = false;
+    const root = this.root;
+    const windows = [...this.windows];
+    const covered = (at: number) => windows.some((w) => covers(w, at));
+    const wanted = (c: { sha: string; at: number }) =>
+      !this.readCommits.has(c.sha) && covered(c.at);
+    this.changesPending = read(root, wanted, covered)
+      .then(
+        (changes) => {
+          this.changesAnswer = { root, windows, changes };
+        },
+        () => {}, // git failed: nothing is credited
+      )
+      .finally(() => {
+        this.changesPending = undefined;
+      });
+  }
+
+  /** Resolves when the running read of changed files (if any) has settled. */
+  async changesSettled(): Promise<void> {
+    await this.changesPending;
+  }
+
+  /** The turn just ended and the files of its last Bash call aren't in yet. */
+  get awaitingFinalFiles(): boolean {
+    const owed = this.changesWanted || this.changesPending || this.changesAnswer;
+    return !!owed && this.opts.clock() < this.turnHoldUntil;
+  }
+
+  /** The checkout, by its real path when known; undefined until resolved. */
+  private get knownRoot(): string | undefined {
+    return this.checkout?.real ?? this.checkout?.root;
+  }
+
+  /** The same, falling back to the daemon's repo root. */
+  private get sharedRoot(): string {
+    return this.knownRoot ?? this.opts.repoRoot;
+  }
+
+  /**
+   * Credit what the last read found. Call it once every session's transcript
+   * is up to date: `others` decide whose work a change could also be. However
+   * late the answer, each change carries its own time, so nothing done after
+   * the agent's calls is credited.
+   */
+  applyChanges(others: readonly SessionTracker[]): void {
+    const answer = this.changesAnswer;
+    if (!answer) return;
+    this.changesAnswer = undefined;
+    const { root, windows, changes } = answer;
+    const covering = (at: number) => windows.filter((w) => covers(w, at));
+    const before = this.listed?.root === root ? this.listed.paths : undefined;
+    /** Covered only by a call that came after the read started: the next read's. */
+    const later = (at: number) => !covering(at).length && this.ranBashAt(at);
+
+    const found = new Map<string, number>();
+    const add = (path: string, at: number) => {
+      if (covering(at).length && !(at <= (found.get(path) ?? Number.NEGATIVE_INFINITY)))
+        found.set(path, at);
+    };
+    for (const commit of changes.commits) {
+      let deferred = false;
+      for (const f of commit.files) {
+        if (f.at === undefined || (f.deleted && before?.has(f.path))) continue;
+        deferred ||= later(f.at);
+        add(f.path, f.at);
+      }
+      if (!deferred) this.readCommits.add(commit.sha);
+    }
+    const listed = new Set<string>();
+    for (const f of changes.files ?? []) {
+      // A deletion counts only if it wasn't there at the previous read.
+      const fresh = f.deleted && before !== undefined && !before.has(f.path);
+      // Left out of the list, a later call's deletion stays new to its read.
+      if (!(fresh && f.at !== undefined && later(f.at))) listed.add(f.path);
+      if (f.at !== undefined && (!f.deleted || fresh)) add(f.path, f.at);
+    }
+    this.listed = changes.files && { root, paths: listed };
+
+    const newest = [...found].sort((a, b) => b[1] - a[1]).slice(0, MAX_CHANGED_PATHS);
+    if (newest.length) this.credit(root, newest, covering, others);
+  }
+
+  /** A Bash call of this session was running at `t`, in the checkout `shared` if given. */
+  private ranBashAt(t: number, shared?: string): boolean {
+    // Where it is now counts too: a root noted just after a move can be the old one.
+    const current = this.knownRoot ?? (this.inRepo ? this.opts.repoRoot : undefined);
+    const here = shared === undefined || (current !== undefined && samePath(current, shared));
+    const there = (root: string | undefined) =>
+      here || (root !== undefined && samePath(root, shared as string));
+    if (this.windows.some((w) => covers(w, t) && there(w.root))) return true;
+    const now = this.opts.clock();
+    return [...this.openCalls.values()].some(
+      (c) => t >= c.start - PUSH_CLOCK_SLACK_MS && now - c.start < OPEN_BASH_MS && there(c.root),
+    );
+  }
+
+  /** When this session's own tools edited each file of the checkout at `root`. */
+  private editTimes(root: string, shared: string): Map<string, number[]> {
+    const roots = [root];
+    // Its own spelling of the same checkout (a symlinked path).
+    if (samePath(this.sharedRoot, shared)) roots.push(this.root);
+    const times = new Map<string, number[]>();
+    for (const e of this.facts.edits) {
+      for (const rel of new Set(roots.map((r) => toRepoRelative(e.path, r, e.cwd)))) {
+        if (rel === undefined) continue;
+        const list = times.get(rel);
+        if (list) list.push(Date.parse(e.ts));
+        else times.set(rel, [Date.parse(e.ts)]);
+      }
+    }
+    return times;
+  }
+
+  /** Put changed files among the session's edits, like a subagent's edits. */
+  private credit(
+    root: string,
+    found: readonly [string, number][],
+    covering: (at: number) => Window[],
+    others: readonly SessionTracker[],
+  ): void {
+    const shared = this.sharedRoot;
+    const sessions = others
+      .filter((o) => o !== this)
+      .map((o) => ({ session: o, edits: o.editTimes(root, shared) }));
+    const known = new Map(this.facts.edits.map((e) => [e.path, Date.parse(e.ts)]));
+    const added: FileEdit[] = [];
+    for (const [rel, at] of found) {
+      const from = Math.min(...covering(at).map((w) => w.from));
+      const to = at + PUSH_CLOCK_SLACK_MS;
+      // Another session in the same checkout may have done it: credit neither.
+      const theirs = sessions.some(
+        ({ session, edits }) =>
+          session.ranBashAt(at, shared) || edits.get(rel)?.some((t) => t >= from && t <= to),
+      );
+      const path = `${root}/${rel}`;
+      if (theirs || (known.get(path) ?? Number.NEGATIVE_INFINITY) >= at) continue;
+      added.push({ path, cwd: root, ts: new Date(at).toISOString() });
+    }
+    if (!added.length) return;
+    // Activity is what the transcript says: lastEventAt stays.
+    this.facts = addFileEdits(this.facts, added);
+    this.publisher.mark("MED");
+    this.publisher.invalidate();
   }
 
   /** The extra read that is owed, if any; the caller starts it now. */
@@ -385,6 +607,7 @@ export class SessionTracker {
       for (const e of parseTranscriptLines(read.lines, sub.adapter).events) {
         if (e.kind === "session_meta" && e.cwd) sub.cwd = e.cwd;
         this.wantCheckout(e); // a subagent commits too (its turn_end is never emitted)
+        this.trackBash(e);
         if (e.kind !== "file_edit") continue;
         this.facts = reduceSubagentEvent(this.facts, e, sub.cwd);
         this.publisher.mark("MED");

@@ -209,6 +209,34 @@ export function reduceSubagentEvent(
   return f;
 }
 
+/**
+ * Fold many file changes at once: each takes the place of an older entry for
+ * the same path, ordered by time, as in reduceSubagentEvent. One pass over the
+ * edits, however many there are to add.
+ */
+export function addFileEdits(facts: SessionFacts, added: readonly FileEdit[]): SessionFacts {
+  const newest = [...added].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const paths = new Set(newest.map((e) => e.path));
+  const edits: FileEdit[] = [];
+  let next = 0;
+  for (const old of facts.edits) {
+    if (paths.has(old.path)) continue;
+    for (; next < newest.length; next++) {
+      const e = newest[next] as FileEdit;
+      if (Date.parse(e.ts) < Date.parse(old.ts)) break;
+      edits.push(e);
+    }
+    edits.push(old);
+  }
+  edits.push(...newest.slice(next));
+  return {
+    ...facts,
+    edits,
+    editCount: facts.editCount + newest.length,
+    topicWords: [...new Set([...facts.topicWords, ...newest.flatMap((e) => pathWords(e.path))])],
+  };
+}
+
 export function foldEvents(events: Iterable<AgentEvent>, start = emptyFacts()): SessionFacts {
   let f = start;
   for (const e of events) f = reduceFacts(f, e);

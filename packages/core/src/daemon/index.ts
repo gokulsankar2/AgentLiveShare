@@ -1,3 +1,4 @@
+export * from "./changes.js";
 export * from "./checkout.js";
 export * from "./daemon.js";
 export * from "./outbox.js";
