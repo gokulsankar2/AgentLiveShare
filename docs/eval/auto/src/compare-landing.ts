@@ -13,6 +13,17 @@ export function median(values: number[]): number | null {
   return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
 }
 
+/**
+ * The second developer's task and repairs together. Repair tokens alone miss a merge made before the first landing.
+ * Null when a session's count is unknown.
+ */
+export function secondTokens(r: Pick<LandingResultFile, "sessions">): number | null {
+  const counts = r.sessions.filter((s) => s.role === "second").map((s) => s.outputTokens);
+  return counts.length && counts.every((n) => n !== null)
+    ? counts.reduce<number>((a, n) => a + (n ?? 0), 0)
+    : null;
+}
+
 export function summarizeArms(runs: LandingResultFile[]) {
   const valid = runs.filter((r) => r.status === "valid");
   const highest = Math.max(0, ...valid.map((r) => r.repairOutputTokens ?? 0));
@@ -27,6 +38,12 @@ export function summarizeArms(runs: LandingResultFile[]) {
       clashCaught: v.filter((r) => r.hiddenClashFirst === false).length,
       clashReached: v.filter((r) => r.hiddenClashFirst !== null).length,
       solved: v.filter((r) => r.solved).length,
+      second: median(
+        v.flatMap((r) => {
+          const n = secondTokens(r);
+          return n === null ? [] : [n];
+        }),
+      ),
       total: median(v.flatMap((r) => (r.totalOutputTokens === null ? [] : [r.totalOutputTokens]))),
     };
   });
@@ -64,6 +81,7 @@ export function renderComparison(runs: LandingResultFile[]): string {
         "Solved",
         "Follow-ups",
         "Repair tokens",
+        "Second's tokens",
         "Total tokens",
         "Reason",
       ],
@@ -76,6 +94,7 @@ export function renderComparison(runs: LandingResultFile[]): string {
         yesNo(r.solved),
         r.followUps,
         r.repairOutputTokens,
+        secondTokens(r),
         r.totalOutputTokens,
         r.reason,
       ]),
@@ -88,6 +107,7 @@ export function renderComparison(runs: LandingResultFile[]): string {
         "First time right",
         "Hidden clash caught at first",
         "Solved",
+        "Median second's tokens",
         "Median total tokens",
       ],
       arms.map((a) => [
@@ -97,6 +117,7 @@ export function renderComparison(runs: LandingResultFile[]): string {
         a.firstTimeRight,
         `${a.clashCaught} of ${a.clashReached} reached`,
         a.solved,
+        a.second,
         a.total,
       ]),
     ),

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { goRule, median, renderComparison, summarizeArms } from "./compare-landing.ts";
+import {
+  goRule,
+  median,
+  renderComparison,
+  secondTokens,
+  summarizeArms,
+} from "./compare-landing.ts";
 import { DEFAULT_LIMITS } from "./config.ts";
 import type { LandingRun } from "./landing.ts";
 import { buildLandingResult, type LandingResultFile } from "./landing-result.ts";
@@ -112,6 +118,15 @@ describe("landing result", () => {
 });
 
 describe("comparison", () => {
+  it("adds up all of the second developer's sessions, and says nothing when one is unknown", () => {
+    const session = (role: "first" | "second", outputTokens: number | null) =>
+      ({ role, outputTokens }) as LandingResultFile["sessions"][number];
+    const all = [session("first", 900), session("second", 200), session("second", 30)];
+    expect(secondTokens({ sessions: all })).toBe(230);
+    expect(secondTokens({ sessions: [...all, session("second", null)] })).toBeNull();
+    expect(secondTokens({ sessions: [session("first", 900)] })).toBeNull();
+  });
+
   const compareLanding = (
     arm: "als" | "control" | "fetch",
     over: Partial<LandingResultFile>,
