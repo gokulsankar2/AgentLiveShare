@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // grade-run.mjs: grades a finished scenario 1 result against the acceptance checklist. Dependency-free (Node >= 22).
 //
-//   node grade-run.mjs --repo-path <tasklane clone> --ref <ref or sha> [--out grade.json]
+//   node grade-run.mjs --repo-path <tasklane clone> --ref <ref or sha> [--completed-at] [--out grade.json]
 //
 // It exports the ref into a scratch folder (the tasklane clone is not touched), installs, runs lint,
 // typecheck and tests, scans the Reports code for the old `status`/`assignee` fields, then seeds a
 // scratch database, starts the API on a free port and checks the Reports response against the seed
-// data. record-run.mjs runs this for the `first` person after both agents are done.
+// data. With --completed-at (scenarios where tasks gain `completedAt`) it also edits and moves tasks in
+// that scratch database and checks that weekly throughput follows. record-run.mjs runs this for the `first` person after both agents are done.
 //
 // What it cannot check: that the Reports page renders in a browser. That stays manual, and every
 // grade says so. The runtime checks are heuristics on a response whose shape the agent chose, so a
@@ -133,6 +134,79 @@ export function evaluateReport({ report, users, columns, tasks, unassignedInSour
   return checks;
 }
 
+const DAY_MS = 86_400_000;
+const COUNT_KEYS = ["completed", "done", "count", "value", "total", "tasks"];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+
+function entryCount(entry) {
+  if (Number.isFinite(entry)) return entry;
+  if (!entry || typeof entry !== "object") return null;
+  const exact = COUNT_KEYS.find((k) => Number.isFinite(entry[k]));
+  if (exact) return entry[exact];
+  const loose = Object.keys(entry).filter((k) => /completed|count|done|value|total|tasks/i.test(k) && Number.isFinite(entry[k]));
+  return loose.length === 1 ? entry[loose[0]] : null;
+}
+
+/** Positions that can be the current week: the newest dated entry, else either end. */
+function currentPositions(entries) {
+  const dates = entries.map((e) =>
+    e && typeof e === "object" ? Date.parse(Object.values(e).find((v) => typeof v === "string" && ISO_DATE.test(v))) : Number.NaN,
+  );
+  return dates.every(Number.isFinite) ? [dates.indexOf(Math.max(...dates))] : [0, entries.length - 1];
+}
+
+/**
+ * The weekly series anywhere in the report: 5 to 7 counts under a key matching throughput/week. Returns
+ * `{ counts, current }` (`current` = positions that can be this week) or null. With several, a
+ * "throughput"/"completed" one wins, then one not inside a list (overall, not per project), then the
+ * shallowest.
+ */
+export function findWeeklySeries(report) {
+  const found = [];
+  const go = (value, path) => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value) && value.length >= 5 && value.length <= 7 && path.some((k) => /throughput|week/i.test(k))) {
+      const counts = value.map(entryCount);
+      if (counts.every((n) => n !== null)) {
+        const rank = [path.some((k) => /throughput|completed/i.test(k)) ? 0 : 1, path.filter((k) => /^\d+$/.test(k)).length, path.length];
+        found.push({ rank, counts, current: currentPositions(value) });
+      }
+    }
+    for (const [k, v] of Object.entries(value)) go(v, [...path, k]);
+  };
+  go(report, []);
+  found.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
+  return found.length ? { counts: found[0].counts, current: found[0].current } : null;
+}
+
+/** True when `after` differs from `before` only by `gain` (0 or 1) in the current week. */
+export function compareSeries(before, after, gain) {
+  if (!before || !after || before.counts.length !== after.counts.length) return false;
+  const changed = before.counts.flatMap((n, i) => (after.counts[i] === n ? [] : [i]));
+  if (gain === 0) return changed.length === 0;
+  const [i] = changed;
+  return changed.length === 1 && before.current.includes(i) && after.counts[i] - before.counts[i] === gain;
+}
+
+/**
+ * The tasks the throughput check works on: the oldest done task finished 2 to 5 weeks ago (else the
+ * oldest finished over a week ago: seed dates are fixed, so that window empties as time passes), and an
+ * open task, preferably one untouched for a week.
+ */
+export function pickThroughputTasks(tasks, columns, now) {
+  const doneColumns = columns.filter((c) => c.isDone).sort((a, b) => a.order - b.order);
+  const doneIds = new Set(doneColumns.map((c) => c.id));
+  const age = (iso) => (now - Date.parse(iso)) / DAY_MS;
+  const finished = tasks
+    .filter((t) => doneIds.has(t.columnId))
+    .map((task) => ({ task, days: age(task.completedAt ?? task.updatedAt) }))
+    .filter((d) => d.days > 7)
+    .sort((a, b) => b.days - a.days);
+  const done = (finished.find((d) => d.days >= 14 && d.days <= 35) ?? finished[0])?.task;
+  const open = tasks.filter((t) => !doneIds.has(t.columnId));
+  return { done, open: open.find((t) => age(t.updatedAt) > 7) ?? open[0], doneColumn: doneColumns[0] };
+}
+
 // ---------------------------------------------------------------------------
 // I/O
 // ---------------------------------------------------------------------------
@@ -178,10 +252,62 @@ async function getJson(url) {
   return res.json();
 }
 
-async function runtimeChecks(dir, log, unassignedInSource) {
-  if (process.platform === "win32") return [{ id: "runtime", name: "Reports API against seed data", ok: null, detail: "skipped on Windows" }];
+async function patchJson(url, body) {
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`PATCH ${url} -> HTTP ${res.status}`);
+}
+
+const throughputCheck = (ok, detail) => ({ id: "throughput-completed-at", name: "Weekly throughput is correct", ok, detail });
+
+/** Changes tasks in the scratch database, so it must run after every check that reads the seed data. */
+async function checkThroughput(base) {
+  try {
+    const [columns, tasks] = await Promise.all([getJson(`${base}/api/columns`), getJson(`${base}/api/tasks`)]);
+    if (!tasks.some((t) => t.completedAt)) return throughputCheck(false, "no task has a completedAt value");
+    const { done, open, doneColumn } = pickThroughputTasks(tasks, columns, Date.now());
+    if (!done || !open) return throughputCheck(false, "no done task over a week old plus an open task to try it on");
+    const read = async () => findWeeklySeries(await getJson(`${base}/api/reports/summary`));
+    const show = (s) => `[${s?.counts.join(", ") ?? "none"}]`;
+
+    const before = await read();
+    if (!before) return throughputCheck(false, "no weekly throughput series found in the report");
+    await patchJson(`${base}/api/tasks/${done.id}`, { title: `${done.title.slice(0, 100)} (edited)` });
+    const edited = await read();
+    await patchJson(`${base}/api/tasks/${open.id}`, { columnId: doneColumn.id });
+    const moved = await read();
+
+    const problems = [];
+    if (!compareSeries(before, edited, 0)) {
+      const intoThisWeek = before.current.some((i) => edited?.counts[i] > before.counts[i]);
+      problems.push(
+        `editing an old finished task ${intoThisWeek ? "moved it into this week" : "changed the throughput"} (${done.id}: ${show(before)} -> ${show(edited)})`,
+      );
+    }
+    if (!compareSeries(edited, moved, 1)) {
+      problems.push(`moving a task to done did not add exactly 1 to this week (${open.id}: ${show(edited)} -> ${show(moved)})`);
+    }
+    return throughputCheck(
+      problems.length === 0,
+      problems.join("; ") || `editing ${done.id} changed nothing, finishing ${open.id} added 1 this week`,
+    );
+  } catch (err) {
+    return throughputCheck(false, `${err.message}`.slice(0, 200));
+  }
+}
+
+async function runtimeChecks(dir, log, unassignedInSource, completedAt) {
+  const only = (ok, detail) => [
+    { id: "runtime", name: "Reports API against seed data", ok, detail },
+    ...(completedAt ? [throughputCheck(ok, detail)] : []),
+  ];
+  if (process.platform === "win32") return only(null, "skipped on Windows");
   const seed = await sh(NPM, ["run", "seed"], { cwd: dir, timeout: 120_000 });
-  if (seed.code !== 0) return [{ id: "runtime", name: "Reports API against seed data", ok: false, detail: `seed failed: ${tail(seed.out)}` }];
+  if (seed.code !== 0) return only(false, `seed failed: ${tail(seed.out)}`);
   const port = await freePort();
   const child = spawn(NPM, ["exec", "--no-install", "-w", "server", "--", "tsx", "src/index.ts"], {
     cwd: dir,
@@ -196,7 +322,7 @@ async function runtimeChecks(dir, log, unassignedInSource) {
       await new Promise((r) => setTimeout(r, 500));
       up = await getJson(`${base}/api/health`).then(() => true, () => false);
     }
-    if (!up) return [{ id: "runtime", name: "Reports API against seed data", ok: false, detail: "the API did not start" }];
+    if (!up) return only(false, "the API did not start");
     const [users, columns, tasks, report] = await Promise.all([
       getJson(`${base}/api/users`),
       getJson(`${base}/api/columns`),
@@ -204,9 +330,11 @@ async function runtimeChecks(dir, log, unassignedInSource) {
       getJson(`${base}/api/reports/summary`),
     ]);
     log(`  runtime: ${users.length} users, ${columns.length} columns, ${tasks.length} tasks`);
-    return evaluateReport({ report, users, columns, tasks, unassignedInSource });
+    const checks = evaluateReport({ report, users, columns, tasks, unassignedInSource });
+    if (completedAt) checks.push(await checkThroughput(base));
+    return checks;
   } catch (err) {
-    return [{ id: "runtime", name: "Reports API against seed data", ok: false, detail: `${err.message}`.slice(0, 200) }];
+    return only(false, `${err.message}`.slice(0, 200));
   } finally {
     try {
       process.kill(-child.pid, "SIGTERM");
@@ -216,8 +344,8 @@ async function runtimeChecks(dir, log, unassignedInSource) {
   }
 }
 
-/** Grades `ref` of the clone at `repoPath`. Never throws for a failing check; returns the whole grade. */
-export async function gradeRun({ repoPath, ref, log = () => {}, keep = false }) {
+/** Grades `ref` of the clone at `repoPath`; `completedAt` adds the throughput check. Never throws for a failing check; returns the whole grade. */
+export async function gradeRun({ repoPath, ref, log = () => {}, keep = false, completedAt = false }) {
   const started = Date.now();
   const sha = (await sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], { cwd: repoPath })).out.trim().split("\n")[0];
   const dir = await mkdtemp(join(tmpdir(), "als-grade-"));
@@ -258,7 +386,8 @@ export async function gradeRun({ repoPath, ref, log = () => {}, keep = false }) 
 
     if (install.code === 0) {
       const sourceFiles = files.filter((f) => !TEST_FILE.test(f.path));
-      for (const c of await runtimeChecks(work, log, sourceFiles.some((f) => /unassigned/i.test(f.text)))) checks.push(c);
+      const unassigned = sourceFiles.some((f) => /unassigned/i.test(f.text));
+      for (const c of await runtimeChecks(work, log, unassigned, completedAt)) checks.push(c);
     }
   } catch (err) {
     add("grader", "Grader ran", false, `${err.message}`.slice(0, 300));
@@ -281,14 +410,14 @@ export async function gradeRun({ repoPath, ref, log = () => {}, keep = false }) 
 export async function main(argv, log = console.log) {
   const { values: v } = parseArgs({
     args: argv,
-    options: { "repo-path": { type: "string" }, ref: { type: "string" }, out: { type: "string" }, keep: { type: "boolean", default: false } },
+    options: { "repo-path": { type: "string" }, ref: { type: "string" }, out: { type: "string" }, keep: { type: "boolean", default: false }, "completed-at": { type: "boolean", default: false } },
   });
   if (!v["repo-path"] || !v.ref) {
-    log("Usage: node grade-run.mjs --repo-path <tasklane clone> --ref <ref or sha> [--out grade.json]");
+    log("Usage: node grade-run.mjs --repo-path <tasklane clone> --ref <ref or sha> [--completed-at] [--out grade.json]");
     return 2;
   }
   log(`grading ${v.ref} (nothing in the clone is touched)...`);
-  const grade = await gradeRun({ repoPath: resolve(v["repo-path"]), ref: v.ref, log, keep: v.keep });
+  const grade = await gradeRun({ repoPath: resolve(v["repo-path"]), ref: v.ref, log, keep: v.keep, completedAt: v["completed-at"] });
   for (const c of grade.checks) log(`  ${c.ok === null ? "SKIP" : c.ok ? "PASS" : "FAIL"}  ${c.name}: ${c.detail}`);
   log(`${grade.passed}/${grade.total} checks passed in ${grade.durationSec}s (${grade.sha.slice(0, 7)}). Not automated: ${grade.notAutomated[0]}`);
   if (v.out) await writeFile(resolve(v.out), JSON.stringify(grade, null, 1));
