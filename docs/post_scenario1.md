@@ -217,9 +217,8 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    half a week's allowance at today's task size, and about two weeks' with longer tasks.
 9. ~~**Card size:** may cards grow from 1,024 to 1,536 bytes?~~ **Yes** (Gokul, 2026-12-25). Built, draft
    [PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22).
-10. **Files listed twice:** may a working agent's card name each file once, instead of under both `modified` and `inProgress`? I
-    recommend yes. It would keep the full intent on the card while the agent works
-    ([figures](eval/auto/PILOT-true-cards.md)).
+10. ~~**Files listed twice:** may a working agent's card name each file once?~~ **Built** while Gokul was away ("make your own
+    decisions", 2026-12-25), draft [PR #23](https://github.com/gokulsankar2/AgentLiveShare/pull/23). Say so if you disagree.
 
 ## How this was measured
 

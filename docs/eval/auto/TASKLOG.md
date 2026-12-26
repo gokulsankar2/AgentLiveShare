@@ -66,6 +66,9 @@ it.
 | 51 | Keep earlier pushes on a full card (`234cc86`) | orchestrator | claude-opus-5-6 | high | done, all checks pass; not yet seen in a real run |
 | 52 | Let cards grow to 1,536 bytes, and shorten long notices ([PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22)) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
 | 53 | Correct-cards pilot, run 4, with the bigger cards | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 14 names on finished cards; found that working cards list files twice |
+| 54 | Name each changed file once on a card ([PR #23](https://github.com/gokulsankar2/AgentLiveShare/pull/23)) | orchestrator | claude-opus-5-6 | high | done, all checks pass; to be seen in the series 3 runs |
+| 55 | Series 3: prompts and rules, fixed before any run | orchestrator | claude-opus-5-6 | high | done (`eval/series-3`) |
+| 56 | Series 3: grader check for the hidden clash | worker; review by the orchestrator | claude-sonnet-5-6 | medium | accepted on the first try; fails a wrong merge and passes a right one; reads the shape every earlier run used |
 
 No task failed at its tier, so nothing was moved up a tier.
 
