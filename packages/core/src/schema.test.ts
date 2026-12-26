@@ -57,6 +57,29 @@ describe("AgentCard schema", () => {
       ).toBe(false);
   });
 
+  it("reads up to two earlier pushes in git.landedBefore, and cards without them", () => {
+    const at = "2026-12-20T10:00:00Z";
+    const landed = { branch: "main", head: "a1b2c3d", at };
+    const earlier = [
+      { branch: "staging", head: "b1b2c3d", at },
+      { branch: "feat/x", head: "c1b2c3d", at },
+    ];
+    const card = exampleCard();
+    const git = (landedBefore: unknown) => ({ ...card.git, landed, landedBefore });
+    expect(AgentCard.parse({ ...card, git: git(earlier) }).git.landedBefore).toEqual(earlier);
+    expect(AgentCard.parse({ ...card, git: { ...card.git, landed } }).git).not.toHaveProperty(
+      "landedBefore",
+    );
+    for (const bad of [
+      [...earlier, earlier[0]],
+      [{ ...earlier[0], head: "--x" }],
+      [{ ...earlier[0], branch: "" }],
+      [{ ...earlier[0], at: "today" }],
+      "staging",
+    ])
+      expect(AgentCard.safeParse({ ...card, git: git(bad) }).success).toBe(false);
+  });
+
   // An older reader meets git.landed as an unknown key of `git`.
   it("strips unknown keys inside git, as older readers do with landed", () => {
     const card = exampleCard();

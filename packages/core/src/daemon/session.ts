@@ -19,7 +19,7 @@ import {
 import { relativeInside, samePath } from "../paths.js";
 import type { RedactConfig } from "../redact/redact.js";
 import { createScrubber, isNeverSyncPath } from "../redact/redact.js";
-import { AgentCard, type Landed } from "../schema.js";
+import { AgentCard, type Landed, MAX_LANDED_BEFORE } from "../schema.js";
 
 /** The redaction config to use right now, or why nothing may be pushed (an invalid team config). */
 export type RedactDecision =
@@ -185,7 +185,8 @@ export class SessionTracker {
   /** Completed `git push` calls git hasn't been asked about yet. */
   private pushWindows: { from: number; to: number }[] = [];
   private readonly recordedPushes = new Set<string>();
-  private landed: Landed | undefined;
+  /** The last push to each branch, newest first: `git.landed`, then `landedBefore`. */
+  private landed: Landed[] = [];
   private pushPending: Promise<void> | undefined;
   /** Bash calls (the session's and its subagents') with no result yet: id → start. */
   private readonly openCalls = new Map<string, { start: number; root: string | undefined }>();
@@ -528,10 +529,11 @@ export class SessionTracker {
 
   /**
    * Ask git what the completed `git push` calls pushed, in the background (a
-   * hung git must not stall a tick). The newest push made during one of those
-   * calls becomes `git.landed`; a rejected push left no entry, so nothing is
-   * recorded. The upper bound keeps a later push (the user's own, or one seen
-   * while re-reading an old transcript) from being credited to this agent.
+   * hung git must not stall a tick). Every push made during one of those calls
+   * counts, and the card keeps the last one per branch, for the newest three
+   * branches; a rejected push left no entry, so nothing is recorded. The upper
+   * bound keeps a later push (the user's own, or one seen while re-reading an
+   * old transcript) from being credited to this agent.
    */
   detectPushes(read: (cwd: string) => Promise<RemotePush[]>): void {
     const cwd = this.facts.cwd;
@@ -541,21 +543,25 @@ export class SessionTracker {
     this.pushPending = read(cwd)
       .then(
         (pushes) => {
-          let newest: RemotePush | undefined;
+          const found: Landed[] = [];
           for (const p of pushes) {
             // A name too long for the card would have to be cut, and name no ref.
             if (p.branch.length > 100 || this.recordedPushes.has(id(p))) continue;
             if (!windows.some((w) => p.at >= w.from && p.at <= w.to)) continue;
-            if (!newest || p.at > newest.at) newest = p;
+            this.recordedPushes.add(id(p));
+            found.push({
+              branch: p.branch,
+              head: p.head.slice(0, LANDED_SHA_CHARS),
+              at: new Date(p.at).toISOString(),
+            });
           }
-          if (!newest || (this.landed && newest.at < Date.parse(this.landed.at))) return;
-          this.recordedPushes.add(id(newest));
-          this.landed = {
-            branch: newest.branch,
-            head: newest.head.slice(0, LANDED_SHA_CHARS),
-            at: new Date(newest.at).toISOString(),
-          };
-          this.publisher.markLanded(this.landed.head);
+          if (!found.length) return;
+          const branches = new Set<string>();
+          this.landed = [...found, ...this.landed]
+            .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+            .filter((p) => !branches.has(p.branch) && branches.add(p.branch))
+            .slice(0, 1 + MAX_LANDED_BEFORE);
+          for (const p of this.landed) this.publisher.markLanded(`${p.branch} ${p.head}`);
         },
         () => {}, // git failed: nothing is recorded
       )
@@ -693,7 +699,7 @@ export class SessionTracker {
     const out = distillFacts(facts, {
       login: this.opts.login,
       head,
-      ...(this.landed ? { landed: this.landed } : {}),
+      ...(this.landed[0] ? { landed: this.landed[0], landedBefore: this.landed.slice(1) } : {}),
       repoRoot: this.root,
       now,
       seq,

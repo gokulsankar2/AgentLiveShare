@@ -1,5 +1,6 @@
 import { MORE_MARKER } from "../distill/card.js";
 import { isAbsolutePath, normalizePath, relativeInside, resolvePath } from "../paths.js";
+import { pushesOf } from "../schema.js";
 import { SYNC_BRANCH } from "../sync/github.js";
 import { claimsOn, emptyView, mergeCard } from "../sync/merge.js";
 import type { AgentView, LoadedView } from "./view.js";
@@ -136,13 +137,15 @@ function hiddenFiles(files: readonly string[]): number {
 const pushedWork = (card: AgentView["card"]) => card.git.landed !== undefined;
 
 /**
- * The commit it finished on is the one it pushed. After a later, unpushed
- * commit this is false, and a text must not say that a fetch gets the work.
+ * The commit it finished on is one it pushed, to whichever branch. After a
+ * later, unpushed commit this is false, and a text must not say that a fetch
+ * gets the work.
  */
 function pushedLatest({ git }: AgentView["card"]): boolean {
-  if (!git.landed) return false;
-  const n = Math.min(git.head.length, git.landed.head.length);
-  return git.head.slice(0, n) === git.landed.head.slice(0, n);
+  return pushesOf(git).some(({ head }) => {
+    const n = Math.min(git.head.length, head.length);
+    return git.head.slice(0, n) === head.slice(0, n);
+  });
 }
 
 /** Every one of these agents pushed its latest commit: a fetch gets their work. */
@@ -210,6 +213,7 @@ export function teammateRow(ctx: ToolContext, a: AgentView) {
     branch: card.git.branch,
     head: card.git.head,
     ...(card.git.landed ? { landed: card.git.landed } : {}),
+    ...(card.git.landedBefore ? { landedBefore: card.git.landedBefore } : {}),
     ...(phase === "working"
       ? workingFiles(card)
       : {
@@ -553,6 +557,7 @@ export function handoffContext(ctx: ToolContext, agentId: string): ToolResult {
     branch: card.git.branch,
     head: card.git.head,
     ...(card.git.landed ? { landed: card.git.landed } : {}),
+    ...(card.git.landedBefore ? { landedBefore: card.git.landedBefore } : {}),
     intent: card.intent,
     summary: card.summary,
     ...(leftover.length

@@ -453,7 +453,7 @@ describe("sync: Publisher — a push landed", () => {
     expect(await h.publisher.tick()).toEqual({ pushed: true, reason: "landed", seq: 1 });
   });
 
-  it("caps immediate pushes at one per 5 s; the rest follow the ordinary rules", async () => {
+  it("caps immediate pushes at one per 5 s; one inside it goes when it's over", async () => {
     const h = harness();
     await h.publisher.tick();
     h.at(1);
@@ -462,13 +462,28 @@ describe("sync: Publisher — a push landed", () => {
     h.at(3);
     land(h, "2222222");
     expect(await h.publisher.tick()).toMatchObject({ pushed: false });
-    h.at(7);
-    expect(await h.publisher.tick()).toMatchObject({ pushed: false }); // no late jump
-    h.at(16);
-    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "debounce" });
-    h.at(17);
+    h.at(5);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: false });
+    h.at(6);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "landed" });
+    h.at(12);
+    expect(await h.publisher.tick()).toMatchObject({ pushed: false }); // once
+    h.at(13);
     land(h, "3333333");
     expect(await h.publisher.tick()).toMatchObject({ pushed: true, reason: "landed" });
+  });
+
+  it("never pushes more than one landed card per 5 s, and loses none", async () => {
+    const h = harness();
+    await h.publisher.tick();
+    const at: number[] = [];
+    for (let sec = 1; sec <= 30; sec++) {
+      h.at(sec);
+      if (sec <= 20) land(h, `${1000000 + sec}`);
+      if ((await h.publisher.tick()).pushed) at.push(sec);
+    }
+    expect(at).toEqual([1, 6, 11, 16, 21]);
+    expect(JSON.parse(h.remote.read(agentPath(AGENT)) as string).git.landed.head).toBe("1000020");
   });
 
   it("is immediate once per head", async () => {

@@ -4,6 +4,7 @@ import {
   type AgentStatus,
   type Claim,
   type Landed,
+  MAX_LANDED_BEFORE,
   type Note,
   SCHEMA_VERSION,
 } from "../schema.js";
@@ -26,6 +27,8 @@ export interface CardContext {
   head: string;
   /** The last push this agent made, as git recorded it. */
   landed?: Landed;
+  /** The last push to each other branch, newest first; only with `landed`. */
+  landedBefore?: readonly Landed[];
   /** Absolute repo root; edits outside it are dropped. Defaults to the transcript cwd. */
   repoRoot?: string;
   /** Injected clock. */
@@ -214,7 +217,14 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
   const summary = t2?.summary.trim() ? cap(t2.summary.trim(), 400) : truncate(tier1Summary, 400);
 
   // The same redaction as git.branch: it leaves the machine just the same.
-  const landedBranch = ctx.landed ? cap(ctx.landed.branch, 100) : "";
+  const push = ({ branch, head, at }: Landed): Landed[] => {
+    const name = cap(branch, 100);
+    return name ? [{ branch: name, head, at }] : [];
+  };
+  const [landed] = ctx.landed ? push(ctx.landed) : [];
+  const landedBefore = landed
+    ? (ctx.landedBefore ?? []).flatMap(push).slice(0, MAX_LANDED_BEFORE)
+    : [];
 
   return {
     v: SCHEMA_VERSION,
@@ -227,9 +237,8 @@ export function buildTier1Card(facts: SessionFacts, ctx: CardContext): AgentCard
     git: {
       branch: cap(facts.gitBranch || "unknown", 100) || "unknown",
       head: ctx.head,
-      ...(ctx.landed && landedBranch
-        ? { landed: { branch: landedBranch, head: ctx.landed.head, at: ctx.landed.at } }
-        : {}),
+      ...(landed ? { landed } : {}),
+      ...(landedBefore.length ? { landedBefore } : {}),
     },
     intent,
     summary,

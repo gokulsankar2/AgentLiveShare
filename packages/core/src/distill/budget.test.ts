@@ -219,6 +219,92 @@ describe("distill: git.landed", () => {
   });
 });
 
+describe("distill: git.landedBefore", () => {
+  const push = (branch: string, head = "0123456789ab") => ({
+    branch,
+    head,
+    at: "2026-11-11T10:00:30.000Z",
+  });
+  const out = (landedBefore: ReturnType<typeof push>[], landed = push("main")) => {
+    const r = distillEvents(
+      [{ kind: "session_meta", sessionId: "c0ffee00-0000-4000-8000-000000000000", ts: at }],
+      {
+        login: "dev",
+        head: "abc1234",
+        now: new Date("2026-11-11T10:01:00Z"),
+        redact: {},
+        landed,
+        landedBefore,
+      },
+    );
+    if (!r.ok) throw new Error(r.reason);
+    return r;
+  };
+
+  it("is redacted and cut like landed", () => {
+    const r = out([push("feat/AKIAIOSFODNN7EXAMPLE"), push("x".repeat(150)), push("third")]);
+    expect(r.json).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(r.card.git.landedBefore).toHaveLength(2);
+    expect(r.card.git.landedBefore?.[1]?.branch.length).toBeLessThanOrEqual(100);
+    expect(out([]).card.git).not.toHaveProperty("landedBefore");
+  });
+
+  // A card as full as real ones now are: many files, near the 1,024-byte target.
+  const full = (): AgentCard => ({
+    ...base(),
+    git: { branch: "main", head: "abc1234", landed: push("main") },
+    files: {
+      modified: Array.from({ length: 15 }, (_, i) => `packages/core/src/m${i}/file-${i}.ts`),
+      inProgress: [],
+    },
+    tasks: [{ text: long(70, "p"), state: "pending" }],
+    decisions: [long(100, "d")],
+  });
+  const earlier = [push(long(100, "a")), push(long(100, "b"))];
+  const withEarlier = (c: AgentCard): AgentCard => ({
+    ...c,
+    git: { ...c.git, landedBefore: earlier },
+  });
+
+  it("outlasts the plan, goes oldest first, and before claims and landed", () => {
+    const { steps } = budgetCard(withEarlier(full()), { target: 300 });
+    expect(steps.indexOf("git.landedBefore")).toBeGreaterThan(steps.indexOf("tasks"));
+    expect(steps.indexOf("git.landedBefore")).toBeLessThan(steps.indexOf("git.landed"));
+    const bare: AgentCard = { ...full(), files: { modified: [], inProgress: [] } };
+    const two = withEarlier({ ...bare, tasks: [], decisions: [], summary: "", notes: [] });
+    const one = budgetCard(two, { target: serializedCardBytes(two) - 10 });
+    expect(one.card.git.landedBefore).toEqual(earlier.slice(0, 1));
+  });
+
+  // Seen live (auto-20261225-233703): `git push origin staging && git push -u
+  // origin feature/reports` on a full card published only the feature branch.
+  it("keeps the staging push on a full card with a six-step plan", () => {
+    const card: AgentCard = {
+      ...full(),
+      git: {
+        branch: "staging",
+        head: "1d84cf0",
+        landed: push("feature/reports", "4bbad667cd10"),
+        landedBefore: [push("staging", "1d84cf0aaaaa")],
+      },
+      tasks: Array.from({ length: 6 }, () => ({ text: long(45, "p"), state: "pending" as const })),
+      decisions: [],
+    };
+    const r = budgetCard(card);
+    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    expect(r.card.git.landedBefore).toEqual(card.git.landedBefore);
+    expect(r.card.tasks.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("never pushes a full card over the target", () => {
+    expect(budgetCard(full()).bytes).toBeGreaterThan(TARGET_CARD_BYTES - 100);
+    const r = budgetCard(withEarlier(full()));
+    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    expect(r.card.git.landed).toEqual(push("main"));
+    expect(AgentCard.safeParse(r.card).success).toBe(true);
+  });
+});
+
 describe("distill pipeline", () => {
   const fixture = (name: string) =>
     readFileSync(new URL(`../../../../fixtures/transcripts/${name}`, import.meta.url), "utf8")
@@ -372,6 +458,7 @@ const cardArb: fc.Arbitrary<AgentCard> = fc
     ),
     redactions: fc.nat(),
     landed: fc.option(str(100, 1)),
+    landedBefore: fc.array(str(100, 1), { maxLength: 2 }),
   })
   .map((r) => ({
     v: 1 as const,
@@ -385,6 +472,15 @@ const cardArb: fc.Arbitrary<AgentCard> = fc
       branch: r.branch,
       head: r.head,
       ...(r.landed === null ? {} : { landed: { branch: r.landed, head: r.head, at: r.updatedAt } }),
+      ...(r.landed === null || !r.landedBefore.length
+        ? {}
+        : {
+            landedBefore: r.landedBefore.map((branch) => ({
+              branch,
+              head: r.head,
+              at: r.updatedAt,
+            })),
+          }),
     },
     intent: r.intent,
     summary: r.summary,

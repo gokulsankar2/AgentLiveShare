@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GitRunner } from "../daemon/checkout.js";
 import type { AgentCard } from "../schema.js";
@@ -75,9 +77,9 @@ function fakeGit(opts: { branches?: string[]; contains?: string[] } = {}) {
   const git: GitRunner = async (args) => {
     calls.push(args);
     if (args[0] === "for-each-ref") {
-      const ref = args.at(-1) as string;
-      const has = (opts.branches ?? ["main"]).some((b) => ref === `refs/remotes/origin/${b}`);
-      return has ? ref : "";
+      const has = (ref: string) =>
+        (opts.branches ?? ["main"]).some((b) => ref === `refs/remotes/origin/${b}`);
+      return args.slice(2).filter(has).join("\n");
     }
     return opts.contains?.includes(args[2] as string) ? "" : undefined;
   };
@@ -243,5 +245,264 @@ describe("handoff brief: a push to another branch", () => {
   it("suggests nothing for the same branch, the sync branch or an unsafe name", async () => {
     for (const b of ["feat/billing", "agent-sync", "x;rm -rf ~"])
       expect(await brief(b)).not.toContain("Their last push");
+  });
+});
+
+const pushes = (...list: ReturnType<typeof landed>[]) => {
+  const [first, ...rest] = list;
+  return card(BOB, undefined, {
+    git: {
+      branch: "feat/billing",
+      head: "abc1234",
+      landed: first as ReturnType<typeof landed>,
+      ...(rest.length ? { landedBefore: rest } : {}),
+    },
+  });
+};
+const head = (n: number) => n.toString(16).padStart(12, "0");
+const ALL = ["main", "staging", "feat/x"];
+const notices = (ctx: string | undefined) => (ctx?.includes("pushed") ? 1 : 0);
+
+describe("hooks: earlier pushes (git.landedBefore)", () => {
+  it("covers every new push of a teammate in one notice", async () => {
+    await view(card(BOB));
+    await start();
+    await view(pushes(landed(head(1), "feat/x"), landed(head(2), "staging")));
+    const { git, calls } = fakeGit({ branches: ALL });
+    const ctx = (await prompt(git)) as string;
+    expect(ctx.match(/- bob's agent/g)).toHaveLength(1);
+    expect(ctx).toContain("pushed changes to 2 branches");
+    expect(ctx.slice(0, ctx.indexOf(UNTRUSTED_PREFACE))).not.toContain("staging");
+    expect(ctx.slice(ctx.indexOf(UNTRUSTED_PREFACE))).toContain('"newPushes"');
+    expect((await cursor()).seen[BOB].heads.map((h: { head: string }) => h.head)).toEqual([
+      head(1),
+      head(2),
+    ]);
+    expect(calls.filter((c) => c[0] === "for-each-ref")).toHaveLength(1);
+    expect(await prompt(git, T0 + 1)).toBeUndefined();
+  });
+
+  it("tells of an earlier push when the newest is to a branch this clone lacks", async () => {
+    await view(card(BOB));
+    await start();
+    await view(pushes(landed(head(1), "feat/private"), landed(head(2), "staging")));
+    const ctx = (await post(fakeGit({ branches: ALL }).git)) as string;
+    expect(ctx).toContain("pushed a change");
+    expect(ctx).toContain('"newPushes"');
+  });
+
+  it("goes by the shared branch when one commit was pushed to two", async () => {
+    await view(card(BOB));
+    await start();
+    await view(pushes(landed(head(1), "feat/private"), landed(head(1), "main")));
+    expect(await prompt(fakeGit().git)).toContain("pushed a change");
+  });
+
+  it("remembers every head it was told, up to 6", async () => {
+    await view(card(BOB));
+    await start();
+    const { git } = fakeGit({ branches: ALL });
+    for (let i = 0; i < 4; i++) {
+      await view(pushes(landed(head(2 * i + 1)), landed(head(2 * i + 2), "staging")));
+      expect(await prompt(git, T0 + i)).toContain("pushed");
+    }
+    const told = (await cursor()).seen[BOB].heads.map((h: { head: string }) => h.head);
+    expect(told).toEqual([7, 8, 5, 6, 3, 4].map(head));
+    await view(pushes(landed(head(3)), landed(head(6), "staging")));
+    expect(await prompt(git, T0 + 9)).toBeUndefined();
+  });
+
+  it("records SessionStart's earlier pushes as known", async () => {
+    await view(pushes(landed(head(1)), landed(head(2), "staging")));
+    expect(await start()).toContain('"landedBefore"');
+    expect(await prompt(fakeGit({ branches: ALL }).git)).toBeUndefined();
+  });
+
+  it("reads today's cursor file", async () => {
+    await view(card(BOB));
+    await start();
+    await writeFile(
+      join(root, "hook-cursors", "aaaaaaaa.json"),
+      JSON.stringify({
+        v: 1,
+        seen: { [BOB]: { phase: "working", seq: 1, landed: head(1), landedReported: true } },
+      }),
+    );
+    await view(pushes(landed(head(1))));
+    const first = fakeGit();
+    expect(await prompt(first.git)).toBeUndefined();
+    expect(first.calls).toEqual([]);
+    await view(pushes(landed(head(2), "staging"), landed(head(1))));
+    const ctx = (await prompt(fakeGit({ branches: ALL }).git, T0 + 1)) as string;
+    expect(ctx).toContain("pushed a change");
+  });
+
+  it("never gives git a hostile branch name in landedBefore", async () => {
+    const bad = ["--upload-pack=x", "../x", "a\nb", "x*", "HEAD", "agent-sync", "x;rm -rf ~"];
+    await view(
+      ...bad.map((b, i) =>
+        card(`bob--0000000${i}`, undefined, {
+          git: {
+            branch: "x",
+            head: "abc1234",
+            landed: landed(head(1), "-x"),
+            landedBefore: [landed(head(2), b)],
+          },
+        }),
+      ),
+    );
+    const { git, calls } = fakeGit();
+    expect((await prompt(git)) ?? "").not.toContain("pushed a change");
+    expect(calls).toEqual([]);
+  });
+
+  it("tells at most one push notice per teammate per minute mid-task, dropping none", async () => {
+    await view(card(BOB));
+    await start();
+    const { git } = fakeGit({ branches: ALL });
+    await view(pushes(landed(head(1))));
+    expect(await post(git, T0)).toContain("pushed");
+    await view(pushes(landed(head(2), "staging"), landed(head(1))));
+    const held = fakeGit({ branches: ALL });
+    expect(await post(held.git, T0 + 30_000)).toBeUndefined();
+    expect(held.calls).toEqual([]);
+    expect(await post(git, T0 + 59_000)).toBeUndefined();
+    const later = (await post(git, T0 + 80_000)) as string;
+    expect(later).toContain("pushed a change");
+    expect(later).toContain(head(2));
+    expect(await post(git, T0 + 200_000)).toBeUndefined();
+  });
+
+  it("tells a held push at the next prompt", async () => {
+    await view(card(BOB));
+    await start();
+    const { git } = fakeGit();
+    await view(pushes(landed(head(1))));
+    await post(git, T0);
+    await view(pushes(landed(head(2))));
+    expect(await post(git, T0 + 25_000)).toBeUndefined();
+    expect(await prompt(git, T0 + 26_000)).toContain("pushed a change");
+    await view(pushes(landed(head(3))));
+    expect(await prompt(git, T0 + 27_000)).toContain("pushed a change");
+  });
+
+  it("tells a finish at once while its push waits", async () => {
+    await view(card(BOB));
+    await start();
+    const { git } = fakeGit();
+    await view(pushes(landed(head(1))));
+    await post(git, T0);
+    await view({ ...pushes(landed(head(2))), ...done });
+    const finish = (await post(git, T0 + 25_000)) as string;
+    expect(finish).toContain("finished its work");
+    expect(finish).not.toContain("pushed a change");
+    expect(finish).not.toContain("already told");
+    expect(await post(git, T0 + 90_000)).toContain("pushed a change");
+  });
+
+  it("still tells a held push that has since aged past 2 h", async () => {
+    const at = new Date(T0 - 2 * 60 * 60_000 + 40_000).toISOString();
+    const { git } = fakeGit();
+    await view(card(BOB));
+    await start();
+    await view(pushes(landed(head(1))));
+    await post(git, T0);
+    await view({ ...pushes({ ...landed(head(2)), at }), ...done });
+    await post(git, T0 + 25_000);
+    expect(await post(git, T0 + 90_000)).toContain("pushed a change");
+  });
+
+  it("limits a flood of made-up heads to one notice a minute", async () => {
+    await view(card(BOB));
+    await start();
+    const { git } = fakeGit({ branches: ALL });
+    let told = 0;
+    for (let sec = 0; sec < 300; sec += 5) {
+      const n = 100 + sec * 3;
+      await view(
+        pushes(landed(head(n)), landed(head(n + 1), "staging"), landed(head(n + 2), "feat/x")),
+      );
+      told += notices(await post(git, T0 + sec * 1000));
+    }
+    expect(told).toBe(5);
+    expect((await cursor()).seen[BOB].heads).toHaveLength(6);
+  });
+
+  it("bounds the git calls of one check, and gets to every teammate in turn", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `bob--0000000${i}`);
+    await view(...ids.map((id) => card(id)));
+    await start();
+    await view(
+      ...ids.map((id, i) =>
+        card(id, undefined, {
+          git: {
+            branch: "x",
+            head: "abc1234",
+            landed: landed(head(10 * i + 1)),
+            landedBefore: [landed(head(10 * i + 2), "staging"), landed(head(10 * i + 3), "feat/x")],
+          },
+        }),
+      ),
+    );
+    const seen = new Set<string>();
+    for (let n = 0; n < 3; n++) {
+      const { git, calls } = fakeGit({ branches: ALL });
+      const ctx = (await prompt(git, T0 + n)) ?? "";
+      expect(calls.length).toBeLessThanOrEqual(1 + 12);
+      for (const id of ids) if (ctx.includes(`(${id}) pushed`)) seen.add(id);
+    }
+    expect(seen.size).toBe(10);
+  });
+});
+
+describe("hooks: a teammate's pushes with real git", () => {
+  const run = promisify(execFile);
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  const sh = async (cwd: string, ...args: string[]) =>
+    (await run("git", args, { cwd, env })).stdout.trim();
+  const reader: GitRunner = (args, cwd) =>
+    sh(cwd, ...args).then(
+      (s) => s,
+      () => undefined,
+    );
+
+  it("lists several branches in one call and tells only of what isn't fetched", async () => {
+    await sh(root, "init", "-q", "--bare", "-b", "main", "remote.git");
+    await sh(root, "clone", "-q", "remote.git", "clone");
+    const clone = join(root, "clone");
+    await sh(clone, "commit", "-q", "--allow-empty", "-m", "base");
+    await sh(clone, "push", "-q", "origin", "HEAD:main", "HEAD:release/next");
+    const fetched = (await sh(clone, "rev-parse", "HEAD")).slice(0, 12);
+
+    await view(card(BOB));
+    await start();
+    await view(
+      card(BOB, undefined, {
+        git: {
+          branch: "x",
+          head: "abc1234",
+          landed: landed("1111111aaaaa", "release"),
+          landedBefore: [landed(fetched, "main"), landed("2222222bbbbb", "release/next")],
+        },
+      }),
+    );
+    const ctx = (await promptSubmitContext({
+      stateDir: root,
+      input: { ...input("UserPromptSubmit"), cwd: clone },
+      now: T0,
+      git: reader,
+    })) as string;
+    // "release" is only a prefix of a branch here: quiet. main's head is fetched.
+    expect(ctx).toContain("pushed a change to a branch");
+    const heads = (await cursor()).seen[BOB].heads;
+    expect(heads).toEqual([{ head: fetched }, { head: "2222222bbbbb", reported: true }]);
   });
 });

@@ -115,6 +115,18 @@ const STEPS: readonly Step[] = [
     apply: (c) => (c.tasks.length ? { ...c, tasks: c.tasks.slice(0, -1) } : undefined),
   },
   {
+    // A push teammates may not have heard of outlasts plan items, the oldest
+    // first. It used to go right after the files tail; in a real run a full
+    // card then lost the push to staging and kept the feature branch's.
+    name: "git.landedBefore",
+    apply: (c) => {
+      if (!c.git.landedBefore) return undefined;
+      const { landedBefore, ...git } = c.git;
+      const rest = landedBefore.slice(0, -1);
+      return { ...c, git: rest.length ? { ...git, landedBefore: rest } : git };
+    },
+  },
+  {
     name: "claims",
     apply: (c) => (c.claims.length ? { ...c, claims: c.claims.slice(0, -1) } : undefined),
   },

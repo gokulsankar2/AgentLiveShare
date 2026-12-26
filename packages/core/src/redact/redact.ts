@@ -251,6 +251,11 @@ export function redactCard(
       ...(card.git.landed
         ? { landed: { ...card.git.landed, branch: scrub(card.git.landed.branch) } }
         : {}),
+      ...(card.git.landedBefore
+        ? {
+            landedBefore: card.git.landedBefore.map((p) => ({ ...p, branch: scrub(p.branch) })),
+          }
+        : {}),
     },
     intent: scrub(card.intent),
     summary: scrub(card.summary),

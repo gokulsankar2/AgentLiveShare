@@ -128,8 +128,8 @@ export class Publisher {
   private pushing = false;
   private lateHighAt: number | undefined;
   private lateMedAt: number | undefined;
-  /** Heads that have had their chance at an immediate push. */
-  private readonly landedHeads = new Set<string>();
+  /** Pushes that have had their chance at an immediate publish. */
+  private readonly landedSeen = new Set<string>();
   private landedDue = false;
   private lateLanded = false;
   private lastLandedPushAt = Number.NEGATIVE_INFINITY;
@@ -191,16 +191,16 @@ export class Publisher {
   }
 
   /**
-   * The agent pushed `head` to a remote branch: teammates should hear now, so
-   * the next push skips the debounce and the minimum interval (not the hash
-   * check, a backoff or a rate limit). Once per head, and at most once per
-   * LANDED_PUSH_INTERVAL_MS; anything beyond that is an ordinary HIGH event.
+   * The agent pushed to a remote branch: teammates should hear now, so the
+   * next push skips the debounce and the minimum interval (not the hash check,
+   * a backoff or a rate limit). Once per `push` (branch and head). At most one
+   * such push per LANDED_PUSH_INTERVAL_MS: one that arrives sooner goes when
+   * the interval is over.
    */
-  markLanded(head: string, at: number = this.clock()): void {
+  markLanded(push: string, at: number = this.clock()): void {
     this.mark("HIGH", at);
-    if (this.landedHeads.has(head)) return;
-    this.landedHeads.add(head);
-    if (at - this.lastLandedPushAt < LANDED_PUSH_INTERVAL_MS) return;
+    if (this.landedSeen.has(push)) return;
+    this.landedSeen.add(push);
     if (this.pushing) this.lateLanded = true;
     else this.landedDue = true;
   }

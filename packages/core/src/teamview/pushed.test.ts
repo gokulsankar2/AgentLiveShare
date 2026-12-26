@@ -190,6 +190,25 @@ describe("finished and pushed: say where the work landed", () => {
     }
   });
 
+  it("counts an earlier push of the commit it finished on", async () => {
+    const at = landed.at;
+    const git = {
+      branch: "feat/billing",
+      head: "abc1234",
+      landed: { branch: "feat/other", head: "9999999aaaaa", at },
+      landedBefore: [{ branch: "staging-secret-name", head: "abc1234aaaaa", at }],
+    };
+    const ctx = await view(card(BOB, { git }));
+    for (const t of [teamStatus(ctx).text, checkConflicts(ctx, [FILE]).text]) {
+      expect(outside(t)).toContain("a fetch gets");
+      expect(outside(t)).not.toContain(OLD);
+    }
+    for (const t of [teamStatus(ctx).text, handoffContext(ctx, BOB).text]) {
+      expect(t.slice(t.indexOf(UNTRUSTED_PREFACE))).toContain('"landedBefore"');
+      expect(t.slice(0, t.indexOf(UNTRUSTED_PREFACE))).not.toContain("staging-secret-name");
+    }
+  });
+
   it("counts a finished claimant that doesn't list the file", async () => {
     const claim = {
       glob: "src/**",
