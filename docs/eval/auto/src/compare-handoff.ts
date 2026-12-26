@@ -5,7 +5,11 @@ import { pathToFileURL } from "node:url";
 import { median, table } from "./compare-landing.ts";
 import { HANDOFF_SCHEMA, type HandoffResultFile } from "./handoff.ts";
 
-const ARMS = ["control", "als"] as const;
+/** "control, fetched" is the follow-up in DESIGN-handoff.md: no ALS, but a clone that already has the branch. */
+const ARMS = ["control", "als", "control, fetched"] as const;
+
+export const armOf = (r: HandoffResultFile) =>
+  r.clone === "fetched" ? `${r.arm}, fetched` : r.arm;
 
 /** The main loop plus subagents; null when either is unknown. */
 export function totalOutputTokens(r: HandoffResultFile): number | null {
@@ -22,7 +26,7 @@ const medianOf = (
 
 export function summarizeArms(runs: HandoffResultFile[]) {
   return ARMS.map((arm) => {
-    const v = runs.filter((r) => r.step === "second" && r.arm === arm && r.status === "valid");
+    const v = runs.filter((r) => r.step === "second" && armOf(r) === arm && r.status === "valid");
     return {
       arm,
       valid: v.length,
@@ -79,7 +83,7 @@ export function renderComparison(runs: HandoffResultFile[]): string {
       sorted.map((r) => [
         r.runId,
         r.step,
-        r.arm,
+        armOf(r),
         r.handoffRunId,
         r.status,
         r.step === "first" ? null : r.merged ? "yes" : "no",
@@ -127,7 +131,12 @@ export async function loadRuns(workDir: string): Promise<HandoffResultFile[]> {
     const text = await readFile(join(workDir, "runs", id, "result.json"), "utf8").catch(() => null);
     if (text === null) continue;
     const r = JSON.parse(text) as HandoffResultFile;
-    if (r.schema === HANDOFF_SCHEMA) runs.push(r);
+    if (r.schema !== HANDOFF_SCHEMA) continue;
+    // A later grade with a corrected grader replaces the run's own, which stays in result.json.
+    const regrade = await readFile(join(workDir, "runs", id, "regrade.json"), "utf8").catch(
+      () => null,
+    );
+    runs.push(regrade ? { ...r, grade: JSON.parse(regrade) } : r);
   }
   return runs;
 }

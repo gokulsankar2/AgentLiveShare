@@ -19,6 +19,7 @@ import { collectDaemonStats, stopDaemonsAndSaveLogs } from "./finalize.ts";
 import {
   buildHandoffResult,
   CARD_WAIT_MS,
+  type CloneState,
   extractHandoffPrompt,
   type GradeHandoffFn,
   graderCrash,
@@ -66,6 +67,7 @@ import { launchClaude } from "./session.ts";
 
 export const HANDOFF_USAGE = `Usage: run-handoff --step first|second [--arm als|control] --work-dir <dir> [options] --yes
   --step second needs --arm; --step first always runs with ALS
+  --clone stale|fetched      second only: whether its clone already has the handed-off branch (default stale)
   --session-timeout-min <n>  default 45
   --run-timeout-min <n>      default 60
   --max-turns <n>            default 300
@@ -77,8 +79,8 @@ run-scenario's budget flags, --run-id and --test-repo work too.`;
 export function parseHandoffArgs(
   argv: string[],
   opts: { home: string; now: number },
-): { ok: true; step: Step; config: RunConfig } | { ok: false; error: string } {
-  const args = parseRunnerArgs(argv, ["step", "arm"], opts, HANDOFF_LIMIT_FLAGS);
+): { ok: true; step: Step; clone: CloneState; config: RunConfig } | { ok: false; error: string } {
+  const args = parseRunnerArgs(argv, ["step", "arm", "clone"], opts, HANDOFF_LIMIT_FLAGS);
   if (!args.ok) return args;
   const { step, arm } = args.values;
   if (step !== "first" && step !== "second")
@@ -87,11 +89,16 @@ export function parseHandoffArgs(
     return { ok: false, error: `--arm must be als or control (got ${arm ?? "none"})` };
   if (step === "first" && arm !== undefined && arm !== "als")
     return { ok: false, error: "--step first always runs with ALS" };
+  const clone = args.values.clone ?? "stale";
+  if (clone !== "stale" && clone !== "fetched")
+    return { ok: false, error: `--clone must be stale or fetched (got ${clone})` };
+  if (step === "first" && args.values.clone !== undefined)
+    return { ok: false, error: "--clone is for --step second" };
   if (!args.values["work-dir"]) return { ok: false, error: "--work-dir is required" };
   const parsed = args.config();
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const chosen = step === "first" ? "als" : (arm as Arm);
-  return { ok: true, step, config: { ...parsed.config, arm: chosen, publish: false } };
+  return { ok: true, step, clone, config: { ...parsed.config, arm: chosen, publish: false } };
 }
 
 async function readState(path: string): Promise<HandoffState | null> {
@@ -123,7 +130,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     console.error(`${parsed.error}\n\n${HANDOFF_USAGE}`);
     return 2;
   }
-  const { config, step } = parsed;
+  const { config, step, clone } = parsed;
   const role = step;
   const bins = checkStart(config.testRepo);
   if (!bins) return 2;
@@ -150,7 +157,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
       ? stateProblem(state, { arm: config.arm, testRepo: config.testRepo, now: Date.now() })
       : null;
 
-  console.log(`step: ${step}, arm: ${config.arm}`);
+  console.log(`step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}` : ""}`);
   console.log(
     [
       "Destructive plan:",
@@ -212,6 +219,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     runId: config.runId,
     step,
     arm: config.arm,
+    clone,
     handoffRunId: state?.runId ?? config.runId,
     testRepo: config.testRepo,
     limits: config.limits,
@@ -251,6 +259,8 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
         throw new Error("the v0-baseline tag moved since the first half was saved");
       await restoreState(runner, { ...state, arm: config.arm });
       log(`restored handoff ${state.runId}: ${state.branch}`);
+      // Only the remote refs: what a developer who fetched this morning has. Nothing is checked out.
+      if (clone === "fetched") await fetchRemote(clones[role]);
     }
     await startDaemons({
       config,

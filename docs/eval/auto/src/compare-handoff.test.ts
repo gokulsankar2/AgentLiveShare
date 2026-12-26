@@ -56,9 +56,18 @@ it("takes medians of valid second runs only, and lists every run", () => {
   expect(summarizeArms(runs)).toMatchObject([
     { arm: "control", valid: 2, total: 2000, firstTokens: 200, passed: 8 },
     { arm: "als", valid: 0, total: null },
+    { arm: "control, fetched", valid: 0, total: null },
   ]);
   const text = renderComparison(runs);
   for (const r of runs) expect(text).toContain(`| ${r.runId} |`);
   expect(text).toContain("a   limit");
   expect(text).toContain("not decided");
+});
+
+it("keeps runs with an up-to-date clone out of the rule, in an arm of their own", () => {
+  const runs = [run("control", 1000, 100), run("als", 900, 75)];
+  const fetched = run("control", 10, 1, 9, { clone: "fetched" });
+  expect(keepRule([...runs, fetched])).toBe("keep");
+  expect(summarizeArms([...runs, fetched])[2]).toMatchObject({ valid: 1, total: 10 });
+  expect(renderComparison([...runs, fetched])).toContain("| control, fetched |");
 });

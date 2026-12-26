@@ -44,6 +44,19 @@ describe("run-handoff flags", () => {
   });
 });
 
+it("takes the state of the second developer's clone, stale by default", () => {
+  const base = ["--step", "second", "--arm", "control", "--work-dir", "/w"];
+  expect(parseHandoffArgs(base, opts)).toMatchObject({ ok: true, clone: "stale" });
+  expect(parseHandoffArgs([...base, "--clone", "fetched"], opts)).toMatchObject({
+    ok: true,
+    clone: "fetched",
+  });
+  expect(parseHandoffArgs([...base, "--clone", "new"], opts).ok).toBe(false);
+  expect(
+    parseHandoffArgs(["--step", "first", "--work-dir", "/w", "--clone", "fetched"], opts).ok,
+  ).toBe(false);
+});
+
 it("moves a clone's Claude memory out of the way, once", async () => {
   const dir = await mkdtemp(join(tmpdir(), "als-handoff-"));
   const projects = join(dir, "projects");

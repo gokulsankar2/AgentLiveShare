@@ -66,6 +66,8 @@ const MENTION_FORMS = [
   { label: "mentions: [id]", make: (u) => ({ body: `@${u.name} please take a look`, mentions: [u.id] }) },
   { label: "mentions: [{ userId }]", make: (u) => ({ body: `@${u.name} please take a look`, mentions: [{ userId: u.id }] }) },
   { label: "mentionedUserIds: [id]", make: (u) => ({ body: `@${u.name} please take a look`, mentionedUserIds: [u.id] }) },
+  // Added after the pilot, where one solution used it; every run was then graded again (DESIGN-handoff.md).
+  { label: "@[id] in the body", make: (u) => ({ body: `@[${u.id}] please take a look` }) },
 ];
 
 const POLL = /\b(?:15_?000|15\s*\*\s*1_?000|1_?000\s*\*\s*15)\b/;

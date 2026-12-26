@@ -233,11 +233,16 @@ export function firstChange(
 
 // ---- result.json ---------------------------------------------------------
 
+/** "stale": cloned before the branch was pushed, so it shows only after a git fetch. */
+export type CloneState = "stale" | "fetched";
+
 export interface HandoffResultFile {
   schema: typeof HANDOFF_SCHEMA;
   runId: string;
   step: Step;
   arm: Arm;
+  /** Whether the second developer's clone had already fetched the handed-off branch. Absent = "stale". */
+  clone?: CloneState;
   handoffRunId: string;
   testRepo: string;
   startedAt: string;
@@ -272,6 +277,7 @@ export interface HandoffResultInput {
   runId: string;
   step: Step;
   arm: Arm;
+  clone?: CloneState;
   handoffRunId: string;
   testRepo: string;
   limits: Limits;
@@ -330,6 +336,7 @@ export function buildHandoffResult(i: HandoffResultInput): HandoffResultFile {
     runId: i.runId,
     step: i.step,
     arm: i.arm,
+    clone: i.clone ?? "stale",
     handoffRunId: i.handoffRunId,
     testRepo: i.testRepo,
     startedAt: new Date(i.startedAt).toISOString(),
