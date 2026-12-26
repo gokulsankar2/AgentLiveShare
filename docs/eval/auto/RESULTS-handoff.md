@@ -115,6 +115,11 @@ They used more tokens than any other group without the spec because they built t
 The note isn't better because it is in git. It is better because the first agent wrote down what's left in full, and the card cuts it short: a card has 1,536 bytes for everything, and without an LLM
 pass it carries task titles but not the agent's own closing message. First developer A told its user all four details in that message. None of it reached the card.
 
+## Also seen: a full card keeps its push to `staging`
+
+[PR #21](https://github.com/gokulsankar2/AgentLiveShare/pull/21) fixed full cards dropping a push to `staging`, but no real run had shown it yet. All nine ALS agents here pushed to `staging`, and all nine
+cards kept that push, including four of 1,495 to 1,526 bytes (the limit is 1,536).
+
 ## Limits
 
 - Three runs per arm in each test, and three first developers in all. The note runs weren't taken in turn with ALS runs. Two of three agents missing a branch is not a rate.
