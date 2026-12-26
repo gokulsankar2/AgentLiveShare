@@ -1,6 +1,6 @@
 # Agent Live Share
 
-Real-time context sync for coding agents. Each developer's agent session is distilled into a ~1KB card, redacted, and pushed to an orphan `agent-sync` branch on the team's GitHub repo; teammates' agents read those cards through a local MCP server.
+Real-time context sync for coding agents. Each developer's agent session is distilled into a card of at most 1.5 KB, redacted, and pushed to an orphan `agent-sync` branch on the team's GitHub repo; teammates' agents read those cards through a local MCP server.
 
 **Source of truth:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Read the relevant section before planning or reviewing any change. If code and spec disagree, flag it — don't silently pick one. Spec changes go in the same commit/PR as the code that needs them.
 

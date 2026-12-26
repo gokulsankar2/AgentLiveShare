@@ -30,6 +30,9 @@ const base = (): AgentCard => ({
 const long = (n: number, c = "x") => c.repeat(n);
 const at = "2026-11-11T10:00:00Z";
 
+/** Forces trimming: the target until Dec 2026, which the cases below were written for. */
+const TIGHT = { target: 1024 };
+
 describe("distill: Budgeter", () => {
   it("leaves a card that already fits untouched", () => {
     const card = base();
@@ -54,8 +57,8 @@ describe("distill: Budgeter", () => {
         { text: long(70, "p"), state: "pending" },
       ],
     };
-    const r = budgetCard(card);
-    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    const r = budgetCard(card, TIGHT);
+    expect(r.bytes).toBeLessThanOrEqual(TIGHT.target);
     expect(r.steps.slice(0, 4)).toEqual([
       "files.modified",
       "files.inProgress.tail",
@@ -123,7 +126,7 @@ describe("distill: Budgeter", () => {
       { length: 15 },
       (_, i) => `packages/feature-${i}/src/component-${i}.tsx`,
     );
-    const r = budgetCard({ ...base(), files: { modified: files, inProgress: [] } });
+    const r = budgetCard({ ...base(), files: { modified: files, inProgress: [] } }, TIGHT);
     const m = r.card.files.modified;
     const marker = m[m.length - 1] ?? "";
     expect(marker).toMatch(/^\+\d+ more$/);
@@ -140,7 +143,7 @@ describe("distill: Budgeter", () => {
       text: `${long(70)}${i}`,
       state: "pending" as const,
     }));
-    const r = budgetCard({ ...base(), tasks, files: { modified: files, inProgress: [] } });
+    const r = budgetCard({ ...base(), tasks, files: { modified: files, inProgress: [] } }, TIGHT);
     expect(r.card.files.modified).toEqual([...files.slice(0, 3), "+12 more"]);
     expect(r.steps).toEqual(["files.modified", "summary", "tasks"]);
   });
@@ -154,10 +157,31 @@ describe("distill: Budgeter", () => {
         ...Array.from({ length: 4 }, () => ({ text: long(80, "p"), state: "pending" as const })),
       ],
     };
-    const r = budgetCard(card);
+    const r = budgetCard(card, TIGHT);
     expect(r.steps[0]).toBe("tasks.done");
     expect(r.card.tasks.every((t) => t.state === "pending")).toBe(true);
     expect(r.card.tasks).toHaveLength(4);
+  });
+
+  // The shape of a real finished card (auto-20261225-232636: 28 files, a
+  // six-step plan). At 1,024 bytes it kept 3 names and one sentence of intent.
+  it("holds a six-step plan, 14 file names and a two-sentence intent", () => {
+    const card: AgentCard = {
+      ...base(),
+      intent: `Make the board workflow configurable. ${long(140, "i")}.`,
+      files: {
+        modified: [
+          ...Array.from({ length: 14 }, (_, i) => `client/src/components/File${i}.tsx`),
+          "+14 more",
+        ],
+        inProgress: [],
+      },
+      tasks: Array.from({ length: 6 }, () => ({ text: long(40, "p"), state: "pending" as const })),
+    };
+    const r = budgetCard(card);
+    expect(r.steps).toEqual([]);
+    expect(r.card).toBe(card);
+    expect(budgetCard(card, TIGHT).card.files.modified.length).toBeLessThan(8);
   });
 
   it("throws (fail closed) when even the minimal card exceeds the hard cap", () => {
@@ -249,7 +273,7 @@ describe("distill: git.landedBefore", () => {
     expect(out([]).card.git).not.toHaveProperty("landedBefore");
   });
 
-  // A card as full as real ones now are: many files, near the 1,024-byte target.
+  // Many files: over the tight target, so something has to go.
   const full = (): AgentCard => ({
     ...base(),
     git: { branch: "main", head: "abc1234", landed: push("main") },
@@ -290,16 +314,16 @@ describe("distill: git.landedBefore", () => {
       tasks: Array.from({ length: 6 }, () => ({ text: long(45, "p"), state: "pending" as const })),
       decisions: [],
     };
-    const r = budgetCard(card);
-    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    const r = budgetCard(card, TIGHT);
+    expect(r.bytes).toBeLessThanOrEqual(TIGHT.target);
     expect(r.card.git.landedBefore).toEqual(card.git.landedBefore);
     expect(r.card.tasks.length).toBeGreaterThanOrEqual(4);
   });
 
   it("never pushes a full card over the target", () => {
-    expect(budgetCard(full()).bytes).toBeGreaterThan(TARGET_CARD_BYTES - 100);
-    const r = budgetCard(withEarlier(full()));
-    expect(r.bytes).toBeLessThanOrEqual(TARGET_CARD_BYTES);
+    expect(budgetCard(full(), TIGHT).bytes).toBeGreaterThan(TIGHT.target - 100);
+    const r = budgetCard(withEarlier(full()), TIGHT);
+    expect(r.bytes).toBeLessThanOrEqual(TIGHT.target);
     expect(r.card.git.landed).toEqual(push("main"));
     expect(AgentCard.safeParse(r.card).success).toBe(true);
   });
@@ -312,7 +336,7 @@ describe("distill pipeline", () => {
       .filter(Boolean);
   const opts = { login: "dev", head: "abc1234", now: new Date("2026-11-11T10:07:30Z") };
 
-  it("turns a transcript into a valid, redacted card ≤ 1 KB", () => {
+  it("turns a transcript into a valid, redacted card within the target", () => {
     const { events } = parseTranscriptLines(fixture("synthetic-cli.jsonl"));
     const out = distillEvents(events, opts);
     if (!out.ok) throw new Error(out.reason);

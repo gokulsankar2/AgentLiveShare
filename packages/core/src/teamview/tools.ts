@@ -195,6 +195,19 @@ function workingFiles({ files }: AgentView["card"]) {
   };
 }
 
+/** How many changed files a row names once the full rows are too long. */
+const SHORT_ROW_FILES = 3;
+
+/** The same agent with fewer changed files named and the rest counted, to fit more agents in one text. */
+export function withFewerFiles(a: AgentView): AgentView {
+  const { files } = a.card;
+  const named = realFiles(files.modified);
+  if (named.length <= SHORT_ROW_FILES) return a;
+  const rest = named.length - SHORT_ROW_FILES + hiddenFiles(files.modified);
+  const modified = [...named.slice(0, SHORT_ROW_FILES), `+${rest} more`];
+  return { ...a, card: { ...a.card, files: { ...files, modified } } };
+}
+
 /** A compact row for one teammate agent: what it is doing, or what it did. */
 export function teammateRow(ctx: ToolContext, a: AgentView) {
   const { card, ageSeconds, stale } = a;
@@ -281,7 +294,7 @@ export function listedTeammates(ctx: ToolContext, includeIdle = false): AgentVie
  * agents are listed on purpose: their changes are what a running teammate may
  * need to re-check its own work against, and their card is the handoff.
  */
-export function teamStatus(ctx: ToolContext, includeIdle = false): ToolResult {
+export function teamStatus(ctx: ToolContext, includeIdle = false, fewerFiles = false): ToolResult {
   const missing = viewMissing(ctx);
   if (missing) return missing;
   const shown = listedTeammates(ctx, includeIdle).sort(
@@ -289,7 +302,7 @@ export function teamStatus(ctx: ToolContext, includeIdle = false): ToolResult {
       PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] ||
       (a.card.agentId < b.card.agentId ? -1 : 1),
   );
-  const rows = shown.map((a) => teammateRow(ctx, a));
+  const rows = shown.map((a) => teammateRow(ctx, fewerFiles ? withFewerFiles(a) : a));
   const n = rows.length;
   const since = includeIdle ? "24 hours" : "2 hours";
   if (n === 0) {

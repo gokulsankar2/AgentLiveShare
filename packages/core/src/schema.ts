@@ -5,7 +5,7 @@ import { z } from "zod";
 // Budgeter is responsible for keeping the serialized card under the byte budget.
 
 export const SCHEMA_VERSION = 1;
-export const TARGET_CARD_BYTES = 1024;
+export const TARGET_CARD_BYTES = 1536;
 export const MAX_CARD_BYTES = 1536;
 
 const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
