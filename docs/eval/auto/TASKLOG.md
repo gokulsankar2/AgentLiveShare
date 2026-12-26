@@ -64,6 +64,8 @@ it.
 | 49 | Show a working agent's earlier files (`a9a3418`), and measure card sizes | orchestrator | claude-opus-5-6 | high | done, all checks pass; the card size needs a decision |
 | 50 | Correct-cards pilot, run 3, with the `a9a3418` fix | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: the run 2 fix works; found that a full card dropped a push |
 | 51 | Keep earlier pushes on a full card (`234cc86`) | orchestrator | claude-opus-5-6 | high | done, all checks pass; not yet seen in a real run |
+| 52 | Let cards grow to 1,536 bytes, and shorten long notices ([PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22)) | orchestrator | claude-opus-5-6 | high | done, all checks pass |
+| 53 | Correct-cards pilot, run 4, with the bigger cards | orchestrator (runner); simulated developers claude-sonnet-5-5, medium (fixed) | claude-opus-5-6 | high | done: 14 names on finished cards; found that working cards list files twice |
 
 No task failed at its tier, so nothing was moved up a tier.
 

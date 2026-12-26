@@ -108,3 +108,29 @@ first agent had already finished. Earlier pushes now outlast the plan items (`23
 
 Both faults, in run 2 and run 3, passed every unit test beforehand, and the missing push has the same cause as the missing file
 names: full cards. That is one more reason for the 1,536-byte limit proposed above.
+
+### Run 4: cards of up to 1,536 bytes, PR #17 to #22 (`auto-20261226-022218`, graded 11 of 11)
+
+Gokul approved the bigger cards on 2026-12-25.
+
+| Question                                       | Answer                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Do finished cards list more files?             | Yes: 14 names each, plus a count (13 and 6). Runs 2 and 3 had 3 names                              |
+| Is the full intent on finished cards?          | Yes, on both                                                                                       |
+| Do cards stay within the limit?                | Yes. The largest was 1,532 bytes                                                                   |
+| Any file credited to the wrong developer?      | No. Every listed file is in that developer's commits                                               |
+| Does the finished card name the right commit?  | Yes, both                                                                                          |
+| Was a shared file named?                       | Yes: the finish notice named `client/src/styles.css`. Six more files changed by both weren't named |
+| Is the full intent on cards of working agents? | **No**, see below                                                                                  |
+
+**Files are listed twice on a working card.** Every file being edited is written under both `modified` and `inProgress`. That took 92 to
+288 bytes per card, and the intent was cut to its first sentence to make room on 6 of the 7 working cards that listed files. Computed
+from the recorded cards, writing each name once would have kept the full intent on all of them. Not built: it changes what the two
+lists mean, so it needs Gokul's yes.
+
+**ALS was too late for the push.** The second agent checked `get_team_status` 9 s before the first agent's push, then pushed about one
+second after it. Git rejected that push, and the agent fetched and merged the change itself. It had heard the early notice at 51 s
+but chose to check the branch before merging instead of preparing its code, so it did the rework after its feature was finished.
+
+**Not tested by this run:** a push to two branches (the `234cc86` fix, still not seen in a real run), and shortened notices, which need
+about six teammates.

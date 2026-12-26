@@ -215,9 +215,11 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    developers stay on Sonnet 5.5 at medium.
 8. **Budget:** start with a 9-run pilot (3 per arm), then decide on the full 36? I recommend yes. The full set could take
    half a week's allowance at today's task size, and about two weeks' with longer tasks.
-9. **Card size:** may cards grow from 1,024 to 1,536 bytes, the hard cap already in the spec? I recommend yes. With a plan on the
-   card, only 3 or 4 file names fit today; at 1,536 it holds 14 and the full intent
-   ([figures](eval/auto/PILOT-true-cards.md)).
+9. ~~**Card size:** may cards grow from 1,024 to 1,536 bytes?~~ **Yes** (Gokul, 2026-12-25). Built, draft
+   [PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22).
+10. **Files listed twice:** may a working agent's card name each file once, instead of under both `modified` and `inProgress`? I
+    recommend yes. It would keep the full intent on the card while the agent works
+    ([figures](eval/auto/PILOT-true-cards.md)).
 
 ## How this was measured
 
