@@ -1,6 +1,6 @@
 # Design: a test ALS can win or lose
 
-_2026-12-25. Proposed, nothing built or run. This is step 4 of the plan in [post_scenario1.md](../../post_scenario1.md)._
+_2026-12-25. Being built since that evening (branch `eval/series-3`). Changes made before the first run are marked **(changed)**. This is step 4 of the plan in [post_scenario1.md](../../post_scenario1.md)._
 
 ## Why scenario 1 can't answer the question
 
@@ -13,11 +13,17 @@ _2026-12-25. Proposed, nothing built or run. This is step 4 of the plan in [post
 
 ### 1. Land the way teams do
 
-Each agent pushes its feature branch and stops. It doesn't merge. The runner then merges both branches into `staging`, first come,
-first served, like two approved pull requests. Nobody's push is rejected, so nobody gets a free warning.
+Each agent pushes its feature branch and stops. It doesn't merge. The runner then merges both branches into `staging`, like two
+approved pull requests. Nobody's push is rejected, so nobody gets a free warning.
 
-If the second merge has a text conflict, or the merged code fails the checks, the second agent gets one follow-up prompt: "Your
-branch no longer works with staging. Bring it up to date and push." That repair is the cost we want to measure.
+**(changed)** The first developer's branch lands as soon as that agent is done. The second always lands second: if it's done
+earlier, it waits, like a pull request in a queue. It was "first come, first served", which would have thrown away every run where
+the second agent was faster.
+
+**(changed)** The runner tries the second merge in its own clone first. If there is a text conflict, or any check fails on the
+merged code (lint, types, tests, the Reports checks, the hidden clash below), nothing lands and the second agent gets a follow-up
+that names what failed, as a CI job would. It gets at most two. That repair is the cost we want to measure. The prompts were
+committed before the runner was built: `docs/eval/auto/series3-prompts.md` on that branch.
 
 ### 2. Add a clash the compiler can't see
 
@@ -57,7 +63,8 @@ pilot: it finds faults in the test and shows whether an effect is plausible. It 
 - The hidden clash may not fit on the card: the intent holds 200 characters. That is a real limit of ALS, so it isn't worked
   around in the prompt.
 - Same model and effort as before (Sonnet 5.5, medium), one run at a time, arms interleaved.
-- A run where the first branch lands after the second is repeated, at most three times per arm, and every attempt is reported.
+- A run is only repeated if it's invalid: an agent pushed to `staging` itself, the first branch failed its own checks, or something
+  crashed. At most three attempts per arm, and every attempt is reported.
 
 ## Cost
 
