@@ -260,6 +260,11 @@ function apiChecks(api) {
         await assign(on, a, b);
         await create(on, a, "please check");
       }
+      // A solution that notifies only on mentions can still be tried: mention B in every form we know.
+      if ((await inbox(b)).filter(unread).length < 2) {
+        const on = task();
+        for (let i = 0; i < 2; i++) for (const form of MENTION_FORMS) await post(on, a, form.make(b));
+      }
       const open = (await inbox(b)).filter(unread);
       need(open.length >= 2, `only ${open.length} unread notification(s) to try it on`);
       const [first] = open;
