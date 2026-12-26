@@ -147,3 +147,17 @@ tokens are reported next to it without a condition, because building more is exp
 tries mentions too. Every run was graded again.
 
 **Limits.** Three runs per arm again. A handoff note in the branch or a pull request description could pass on the same details; that isn't tested here.
+
+**Outcome (05:10).** The finding holds: planned details delivered were 2, 2, 2 with ALS and 0, 0, 0 without. Checks passed: 12 against 10 at the median. Output tokens: 20,584 against 17,555.
+
+## The simple alternative: a note in git (written 2026-12-26, 05:15, before any of its runs)
+
+**Why.** The pilot's saving turned out to be what `git fetch` gives. The same question belongs here: does a note in the commit message do what the card did?
+
+**What.** One new first developer whose prompt has one more sentence: "In the commit message, list what's left to do for whoever picks this up." Then three Off runs as before: no
+ALS, no spec in the prompt, clone already fetched. Nothing tells the second developer that there is a note.
+
+**How it is read, fixed now.** Same measure, planned details delivered (0 to 4). If the median is at least 2, which is what ALS had in both sets, a note in git does the card's job for a handoff
+like this one, and ALS's advantage is that nobody has to remember to write it. If it is lower, the card did something a note doesn't.
+
+**Limits.** Three runs, a different first developer, and not taken in turn with ALS runs. I expect the note to do as well or better, because it isn't cut short.
