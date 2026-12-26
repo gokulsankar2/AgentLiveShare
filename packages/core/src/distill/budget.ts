@@ -36,7 +36,7 @@ function shorten(text: string): string | undefined {
   return text.length <= 8 ? "" : truncate(text, Math.floor(text.length / 2));
 }
 
-/** Real entries the spec-order file step keeps before moving on to tasks. */
+/** File names the spec-order steps keep, over both lists, before moving on to tasks. */
 export const MIN_MODIFIED_FILES = 3;
 
 /** Drop the oldest real entry into the `+N more` marker, keeping at least `keep`. */
@@ -48,6 +48,19 @@ function shrinkModified(c: AgentCard, keep: number): AgentCard | undefined {
   if (real.length <= keep) return undefined;
   const hidden = (marker ? Number(marker[1]) : 0) + 1;
   return { ...c, files: { ...c.files, modified: [...real.slice(0, -1), `+${hidden} more`] } };
+}
+
+/** Drop the oldest file in progress into the `+N more` marker, keeping at least `keep`. */
+function shrinkInProgress(c: AgentCard, keep: number): AgentCard | undefined {
+  const { modified, inProgress } = c.files;
+  if (inProgress.length <= keep) return undefined;
+  const marker = MORE_MARKER.exec(modified[modified.length - 1] ?? "");
+  const real = marker ? modified.slice(0, -1) : modified;
+  const hidden = (marker ? Number(marker[1]) : 0) + 1;
+  return {
+    ...c,
+    files: { modified: [...real, `+${hidden} more`], inProgress: inProgress.slice(0, -1) },
+  };
 }
 
 const STEPS: readonly Step[] = [
@@ -63,18 +76,15 @@ const STEPS: readonly Step[] = [
   // --- spec order (§1.4; revised in Week 3 and in the Nov 2026 review) ---
   {
     name: "files.modified",
-    // Keeps the most recent few files: a bare "+N more" tells a teammate nothing.
-    apply: (c) => shrinkModified(c, MIN_MODIFIED_FILES),
+    // Keeps the most recent few files: a bare "+N more" tells a teammate
+    // nothing. Files in progress are the most recent ones.
+    apply: (c) => shrinkModified(c, Math.max(0, MIN_MODIFIED_FILES - c.files.inProgress.length)),
   },
   {
-    // Every in-progress file is also in files.modified, so beyond the few most
-    // recent ones this list only repeats paths. It goes before anything a
-    // teammate taking over the work needs (review, Nov 2026).
+    // Like the files tail, it goes before anything a teammate taking over the
+    // work needs (review, Nov 2026).
     name: "files.inProgress.tail",
-    apply: (c) =>
-      c.files.inProgress.length > MIN_MODIFIED_FILES
-        ? { ...c, files: { ...c.files, inProgress: c.files.inProgress.slice(0, -1) } }
-        : undefined,
+    apply: (c) => shrinkInProgress(c, MIN_MODIFIED_FILES),
   },
   {
     name: "tasks.done",
@@ -105,10 +115,7 @@ const STEPS: readonly Step[] = [
   // --- beyond spec: guarantee the hard cap ---
   {
     name: "files.inProgress",
-    apply: (c) =>
-      c.files.inProgress.length
-        ? { ...c, files: { ...c.files, inProgress: c.files.inProgress.slice(0, -1) } }
-        : undefined,
+    apply: (c) => shrinkInProgress(c, 0),
   },
   {
     name: "tasks",

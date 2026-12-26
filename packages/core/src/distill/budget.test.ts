@@ -49,7 +49,7 @@ describe("distill: Budgeter", () => {
       decisions: [1, 2, 3].map((i) => long(110, `${i}`)),
       files: {
         modified: Array.from({ length: 15 }, (_, i) => `src/module-${i}/file-${i}.ts`),
-        inProgress: Array.from({ length: 6 }, (_, i) => `src/module-${i}/file-${i}.ts`),
+        inProgress: Array.from({ length: 6 }, (_, i) => `src/busy-${i}/file-${i}.ts`),
       },
       tasks: [
         { text: long(70, "d"), state: "done" },
@@ -66,6 +66,7 @@ describe("distill: Budgeter", () => {
       "decisions",
     ]);
     expect(r.card.files.inProgress).toHaveLength(3);
+    expect(r.card.files.modified).toEqual(["+18 more"]); // 21 changed, 3 named
     expect(r.steps.indexOf("decisions")).toBeLessThan(r.steps.indexOf("summary"));
     expect(r.steps.indexOf("summary")).toBeLessThan(r.steps.indexOf("notes"));
 
@@ -182,6 +183,35 @@ describe("distill: Budgeter", () => {
     expect(r.steps).toEqual([]);
     expect(r.card).toBe(card);
     expect(budgetCard(card, TIGHT).card.files.modified.length).toBeLessThan(8);
+  });
+
+  // A working agent's card from a real run (auto-20261226-022218: 27 files, a
+  // six-step plan) named 14 files in both lists, and lost half its intent.
+  it("holds the full intent and 14 file names of a working agent", () => {
+    const names = Array.from({ length: 14 }, (_, i) => `client/src/components/File${i}.tsx`);
+    const card: AgentCard = {
+      ...base(),
+      intent: `Make the board workflow configurable. ${long(140, "i")}.`,
+      files: { modified: [...names.slice(12), "+13 more"], inProgress: names.slice(0, 12) },
+      tasks: Array.from({ length: 6 }, () => ({ text: long(40, "p"), state: "pending" as const })),
+    };
+    expect(budgetCard(card).card).toBe(card);
+    const twice = { ...card, files: { ...card.files, modified: [...names, "+13 more"] } };
+    expect(budgetCard(twice).steps).toContain("intent.extra");
+  });
+
+  it("never loses count of a changed file while trimming (property test)", () => {
+    const count = ({ files }: AgentCard) => {
+      const more = /^\+(\d+) more$/.exec(files.modified.at(-1) ?? "");
+      return files.modified.length + files.inProgress.length + (more ? Number(more[1]) - 1 : 0);
+    };
+    fc.assert(
+      fc.property(cardArb, fc.integer({ min: 700, max: 1536 }), (card, target) => {
+        const r = budgetCard(card, { target, max: 1e6 });
+        if (!r.steps.includes("files.modified.marker")) expect(count(r.card)).toBe(count(card));
+      }),
+      { numRuns: 300 },
+    );
   });
 
   it("throws (fail closed) when even the minimal card exceeds the hard cap", () => {
@@ -395,7 +425,7 @@ describe("distill pipeline", () => {
       "Deploy with [REDACTED:aws_access_key] and email [REDACTED:email] when done.",
     );
     expect(out.card.meta.redactions).toBe(2);
-    expect(out.card.files.modified).toEqual(["src/deploy.ts"]);
+    expect(out.card.files.inProgress).toEqual(["src/deploy.ts"]);
   });
 
   it("never-sync files don't inflate the '+N more' marker", () => {
@@ -418,7 +448,7 @@ describe("distill pipeline", () => {
       { ...opts, now: new Date("2026-11-11T10:01:00Z") },
     );
     if (!out.ok) throw new Error(out.reason);
-    const m = out.card.files.modified;
+    const m = [...out.card.files.inProgress, ...out.card.files.modified];
     const shown = m.filter((p) => !p.startsWith("+")).length;
     const hidden = Number(m.at(-1)?.match(/^\+(\d+) more$/)?.[1] ?? 0);
     expect(shown + hidden).toBe(15); // 20 edits minus 5 .env files

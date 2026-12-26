@@ -417,7 +417,7 @@ describe("review: worktrees and the card's commit", () => {
       await daemon.start();
       await daemon.tick();
       const first = AgentCard.parse(JSON.parse(remote.read(agentPath("alice--aaaaaaaa")) ?? "{}"));
-      expect(first.files.modified).toEqual(["src/hooks.ts"]);
+      expect(first.files.inProgress).toEqual(["src/hooks.ts"]);
       expect(first.git).toEqual({ branch: "feat/wt", head: "f00dbee" });
 
       // The agent finishes; then the user checks out something else in that worktree.
