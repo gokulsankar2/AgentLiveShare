@@ -40,3 +40,19 @@ als-sim-first started adding comments, @mentions and notifications to Tasklane a
 
 When it's done and lint, typecheck and tests pass, merge it into staging and push, then summarize.
 ```
+
+## first, note
+
+The first prompt with one sentence added near the end, about the commit message. Written after the repeat.
+
+```text
+Add task comments, @mentions and an in-app notifications inbox to Tasklane. It's too big for one sitting: today do phases 1 and 2 only, and I'll pick the rest up later.
+
+The whole feature:
+- Phase 1, comments API: Comment { id, taskId, authorId, body (plain text, max 2000 chars), createdAt, editedAt? }. GET and POST /api/tasks/:id/comments; PATCH and DELETE /api/comments/:id, allowed only for the author. Take the acting user from an X-User-Id request header, and add a "current user" switcher in the sidebar header that sets it. Tests.
+- Phase 2, comments UI: a thread in the task detail panel (oldest first) with a composer, edit and delete for your own comments, relative timestamps, and a comment-count badge on board cards. Tests.
+- Phase 3, mentions: typing @ in the composer opens a user autocomplete; mentions are stored as structured references (not just text) and rendered as chips; the server extracts and validates mentioned user ids.
+- Phase 4, notifications: Notification { id, userId, type: "mention" | "assigned" | "comment_on_my_task", taskId, commentId?, read, createdAt }, created server-side on a mention, on an assignment change, and on a new comment on a task assigned to you. GET /api/notifications (current user), POST /api/notifications/:id/read, POST /api/notifications/read-all. A bell with an unread count in the header, a dropdown inbox, clicking an item opens that task's panel; poll every 15 seconds.
+
+Start by writing the whole feature as a task list (all four phases, broken into steps). Work on a feature branch cut from staging. Implement phases 1 and 2 with tests; when lint, typecheck and tests pass, commit and push the branch (don't merge it into staging). In the commit message, list what's left to do for whoever picks this up. Then stop and tell me what's left.
+```

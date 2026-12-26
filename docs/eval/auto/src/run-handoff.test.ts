@@ -51,7 +51,13 @@ it("takes the second prompt with or without the spec, with it by default", () =>
     ok: true,
     promptKind: "brief",
   });
-  expect(parseHandoffArgs([...base, "--prompt", "short"], opts).ok).toBe(false);
+  expect(parseHandoffArgs([...base, "--prompt", "note"], opts).ok).toBe(false);
+  const first = ["--step", "first", "--work-dir", "/w", "--prompt"];
+  expect(parseHandoffArgs([...first, "note"], opts)).toMatchObject({
+    ok: true,
+    promptKind: "note",
+  });
+  expect(parseHandoffArgs([...first, "brief"], opts).ok).toBe(false);
 });
 
 it("takes the state of the second developer's clone, stale by default", () => {

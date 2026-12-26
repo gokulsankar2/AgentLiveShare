@@ -69,7 +69,8 @@ import { launchClaude } from "./session.ts";
 export const HANDOFF_USAGE = `Usage: run-handoff --step first|second [--arm als|control] --work-dir <dir> [options] --yes
   --step second needs --arm; --step first always runs with ALS
   --clone stale|fetched      second only: whether its clone already has the handed-off branch (default stale)
-  --prompt full|brief        second only: the prompt with or without the spec (default full)
+  --prompt full|brief|note   second: with (full) or without (brief) the spec; first: note asks for a handoff note in the
+                             commit message (default full)
   --session-timeout-min <n>  default 45
   --run-timeout-min <n>      default 60
   --max-turns <n>            default 300
@@ -97,10 +98,14 @@ export function parseHandoffArgs(
   if (clone !== "stale" && clone !== "fetched")
     return { ok: false, error: `--clone must be stale or fetched (got ${clone})` };
   const promptKind = args.values.prompt ?? "full";
-  if (promptKind !== "full" && promptKind !== "brief")
-    return { ok: false, error: `--prompt must be full or brief (got ${promptKind})` };
-  if (step === "first" && (args.values.clone !== undefined || args.values.prompt !== undefined))
-    return { ok: false, error: "--clone and --prompt are for --step second" };
+  const other = step === "first" ? "note" : "brief";
+  if (promptKind !== "full" && promptKind !== other)
+    return {
+      ok: false,
+      error: `--prompt must be full or ${other} for --step ${step} (got ${promptKind})`,
+    };
+  if (step === "first" && args.values.clone !== undefined)
+    return { ok: false, error: "--clone is for --step second" };
   if (!args.values["work-dir"]) return { ok: false, error: "--work-dir is required" };
   const parsed = args.config();
   if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -151,7 +156,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
   const promptsPath = join(evalDir, "auto", "handoff-prompts.md");
   const prompt = extractHandoffPrompt(
     await readFile(promptsPath, "utf8"),
-    promptKind === "brief" ? "second, brief" : role,
+    promptKind === "brief" ? "second, brief" : promptKind === "note" ? "first, note" : role,
   );
   if (!prompt) {
     console.error(`could not extract the ${role} prompt from docs/eval/auto/handoff-prompts.md`);
@@ -174,7 +179,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
       : null;
 
   console.log(
-    `step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}, prompt: ${promptKind}` : ""}`,
+    `step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}` : ""}, prompt: ${promptKind}`,
   );
   console.log(
     [

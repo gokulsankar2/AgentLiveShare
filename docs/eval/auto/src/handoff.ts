@@ -57,7 +57,7 @@ export const halfPassed = (g: Grade) =>
 /** The ```text block under "## first" or "## second" in handoff-prompts.md, word for word. */
 export function extractHandoffPrompt(
   markdown: string,
-  name: Step | "second, brief",
+  name: Step | "second, brief" | "first, note",
 ): string | null {
   const block = new RegExp(
     `^## ${name}\\n+(?:[^#\`\\n][^\\n]*\\n+)?\`\`\`text\\n([\\s\\S]*?)\\n\`\`\``,
@@ -241,7 +241,7 @@ export function firstChange(
 
 /** "stale": cloned before the branch was pushed, so it shows only after a git fetch. */
 export type CloneState = "stale" | "fetched";
-export type PromptKind = "full" | "brief";
+export type PromptKind = "full" | "brief" | "note";
 
 export interface HandoffResultFile {
   schema: typeof HANDOFF_SCHEMA;
@@ -250,7 +250,7 @@ export interface HandoffResultFile {
   arm: Arm;
   /** Whether the second developer's clone had already fetched the handed-off branch. Absent = "stale". */
   clone?: CloneState;
-  /** "brief": the second prompt without the spec. Absent = "full". */
+  /** "brief": the second prompt without the spec. "note": the first one, asking for a handoff note. Absent = "full". */
   prompt?: PromptKind;
   handoffRunId: string;
   testRepo: string;

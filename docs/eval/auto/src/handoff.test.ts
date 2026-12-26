@@ -50,6 +50,9 @@ it("reads both prompts word for word", () => {
   const brief = extractHandoffPrompt(md, "second, brief") as string;
   const [ask, , merge] = second.split("\n\n");
   expect(brief).toBe(`${ask}\n\n${merge}`);
+  const note = extractHandoffPrompt(md, "first, note") as string;
+  expect(note.replace(/In the commit message, .*? picks this up\. /, "")).toBe(first);
+  expect(note).not.toBe(first);
   expect(extractHandoffPrompt("## first\n\nno block", "first")).toBeNull();
 });
 
