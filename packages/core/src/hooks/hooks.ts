@@ -7,6 +7,7 @@ import { MORE_MARKER } from "../distill/card.js";
 import type { Landed } from "../schema.js";
 import { SYNC_BRANCH } from "../sync/github.js";
 import {
+  allPushed,
   checkConflicts,
   DEFAULT_FINISHED_MS,
   isSafeBranchName,
@@ -357,10 +358,16 @@ export async function preToolUseContext(opts: {
     parts.push(
       `${agent(c.live, "a teammate's agent is", "teammates' agents are")} working on this file right now.`,
     );
-  if (c.finished)
+  if (c.finished) {
+    const one = c.finished === 1;
+    const where =
+      c.pushed === c.finished
+        ? `${one ? "its latest commit was" : "their latest commits were"} pushed, so a fetch gets ${one ? "it" : "them"}; check`
+        : `${one ? "that change" : "those changes"} may be on another branch or not pushed yet, so check`;
     parts.push(
-      `${agent(c.finished, "a teammate's agent", "teammates' agents")} recently finished work that changed this file; ${c.finished === 1 ? "that change" : "those changes"} may be on another branch or not pushed yet, so check that your edit doesn't undo or duplicate it.`,
+      `${agent(c.finished, "a teammate's agent", "teammates' agents")} recently finished work that changed this file; ${where} that your edit doesn't undo or duplicate it.`,
     );
+  }
   if (c.stale)
     parts.push(
       `${agent(c.stale, "a teammate's agent", "teammates' agents")} worked on this file, but ${c.stale === 1 ? "its card hasn't" : "their cards haven't"} updated in over 10 minutes, so ${c.stale === 1 ? "it" : "they"} may be asleep or stopped.`,
@@ -625,10 +632,15 @@ function adviceFor(updates: readonly Update[]): string[] {
     advice.push(
       "A teammate pushed a change to a branch this repository shares: fetch and look at it before you merge or push your own work (get_handoff_context gives their files). If it touches what you depend on, re-check your plan against it, and ask the user if the right way forward isn't clear. If it's unrelated, carry on.",
     );
-  if (updates.some((u) => u.event === "finished" && !u.pushed && !u.repeat))
+  const finished = updates.filter((u) => u.event === "finished" && !u.pushed && !u.repeat);
+  if (finished.length) {
+    const where = allPushed(finished.map((u) => u.agent))
+      ? "their latest commit was pushed, so a fetch gets it"
+      : "their change may be on another branch or not pushed yet";
     advice.push(
-      "Before you continue, compare their work with yours. If a finished teammate's change touches the same files, the same feature, or code yours depends on, re-check your plan against it (their change may be on another branch or not pushed yet; get_handoff_context gives the branch and how to inspect it). If the right way forward isn't clear, ask the user before continuing. If it's unrelated, carry on.",
+      `Before you continue, compare their work with yours. If a finished teammate's change touches the same files, the same feature, or code yours depends on, re-check your plan against it (${where}; get_handoff_context gives the branch and how to inspect it). If the right way forward isn't clear, ask the user before continuing. If it's unrelated, carry on.`,
     );
+  }
   if (!advice.length)
     advice.push(
       updates.every((u) => u.repeat)
