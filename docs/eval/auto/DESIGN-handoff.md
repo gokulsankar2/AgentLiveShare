@@ -163,3 +163,37 @@ like this one, and ALS's advantage is that nobody has to remember to write it. I
 **Limits.** Three runs, a different first developer, and not taken in turn with ALS runs. I expect the note to do as well or better, because it isn't cut short.
 
 **Outcome (05:28).** Planned details delivered: 4, 4, 4, and 14 of 14 checks in every run. A note in git does the card's job, and does it better.
+
+## Does one line in CLAUDE.md do it? (written 2026-12-26, 09:20, before any of its runs)
+
+**Why.** Step 1 of the [design for an automatic note](../../auto_note_design.md), which Gokul approved. A note in git worked, but the first developer had been asked for it in the prompt. People forget to ask. If a standing line in the
+repository's `CLAUDE.md` gets the note written every time, ALS doesn't need to write one.
+
+**What.** Six new first developers, each followed by one second developer who starts from where that one stopped. Two arms of three, in the order plain, line, line, plain, plain, line.
+
+| Arm   | The test repository's `CLAUDE.md`                                                                                 |
+| ----- | ----------------------------------------------------------------------------------------------------------------- |
+| Plain | As it is                                                                                                          |
+| Line  | One more point under "Conventions": "When you stop with work unfinished, list what's left in the commit message." |
+
+- **First prompt, both arms:** Gokul's, without "Start by writing the whole feature as a task list (all four phases, broken into steps)." and without "and tell me what's left", since people don't always ask for either.
+- **Second prompt, both arms:** the one without the spec, in a clone that has already been fetched, as in the last three sets.
+- The line is on `staging` before the first developer starts and stays there for the second, as it would in a real repository. It is added by a commit called "docs: update CLAUDE.md", so the commit's title gives nothing away.
+- The first developers have ALS on, as all earlier ones did, because the runner saves their card. The second developers have no ALS and no `agent-sync` branch.
+
+**Main measure:** planned details built by the second developer, 0 to 4, the same four as before (`@` autocomplete, 15-second polling, a notification on assignment, a notification on a comment on your task).
+
+**How it is read, fixed now.**
+
+- If all three line handoffs score 4, the line is enough. **Stop:** the automatic note isn't built.
+- If not, each missing detail is put in one of three groups: _not written_ (it is nowhere in what the first developer pushed), _not read_ (written, but it never appeared in the second developer's session), or _read but not built_. ALS could only
+  help with the first two. Step 2, building the note, is worth it only if at least one missing detail is in those. The results give the plain score as well, so that this second point can't hide a failure.
+- If the plain arm also scores 4 every time, not even the line is needed.
+
+Reported without a condition: what each first developer wrote about the rest and where, checks passed, and output tokens of both developers.
+
+**Valid runs.** The same rules as before. An invalid run is repeated at most once. If a first developer's half can't be used, that handoff starts again with a new one.
+
+**Limits.** Three handoffs per arm, one feature, one model. The feature is planned in four phases in the prompt, which makes it clear what is unfinished. Work that stops because someone ran out of time is less clear, and this doesn't test it.
+
+**What I expect.** The line gets a note with all four details in all three handoffs, and the plain arm scores 0 to 2.
