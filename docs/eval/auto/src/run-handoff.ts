@@ -29,6 +29,7 @@ import {
   type HandoffState,
   halfPassed,
   isFinishedCard,
+  type PromptKind,
   runSession,
   STATE_SCHEMA,
   type Step,
@@ -68,6 +69,7 @@ import { launchClaude } from "./session.ts";
 export const HANDOFF_USAGE = `Usage: run-handoff --step first|second [--arm als|control] --work-dir <dir> [options] --yes
   --step second needs --arm; --step first always runs with ALS
   --clone stale|fetched      second only: whether its clone already has the handed-off branch (default stale)
+  --prompt full|brief        second only: the prompt with or without the spec (default full)
   --session-timeout-min <n>  default 45
   --run-timeout-min <n>      default 60
   --max-turns <n>            default 300
@@ -79,8 +81,10 @@ run-scenario's budget flags, --run-id and --test-repo work too.`;
 export function parseHandoffArgs(
   argv: string[],
   opts: { home: string; now: number },
-): { ok: true; step: Step; clone: CloneState; config: RunConfig } | { ok: false; error: string } {
-  const args = parseRunnerArgs(argv, ["step", "arm", "clone"], opts, HANDOFF_LIMIT_FLAGS);
+):
+  | { ok: true; step: Step; clone: CloneState; promptKind: PromptKind; config: RunConfig }
+  | { ok: false; error: string } {
+  const args = parseRunnerArgs(argv, ["step", "arm", "clone", "prompt"], opts, HANDOFF_LIMIT_FLAGS);
   if (!args.ok) return args;
   const { step, arm } = args.values;
   if (step !== "first" && step !== "second")
@@ -92,13 +96,22 @@ export function parseHandoffArgs(
   const clone = args.values.clone ?? "stale";
   if (clone !== "stale" && clone !== "fetched")
     return { ok: false, error: `--clone must be stale or fetched (got ${clone})` };
-  if (step === "first" && args.values.clone !== undefined)
-    return { ok: false, error: "--clone is for --step second" };
+  const promptKind = args.values.prompt ?? "full";
+  if (promptKind !== "full" && promptKind !== "brief")
+    return { ok: false, error: `--prompt must be full or brief (got ${promptKind})` };
+  if (step === "first" && (args.values.clone !== undefined || args.values.prompt !== undefined))
+    return { ok: false, error: "--clone and --prompt are for --step second" };
   if (!args.values["work-dir"]) return { ok: false, error: "--work-dir is required" };
   const parsed = args.config();
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const chosen = step === "first" ? "als" : (arm as Arm);
-  return { ok: true, step, clone, config: { ...parsed.config, arm: chosen, publish: false } };
+  return {
+    ok: true,
+    step,
+    clone,
+    promptKind,
+    config: { ...parsed.config, arm: chosen, publish: false },
+  };
 }
 
 async function readState(path: string): Promise<HandoffState | null> {
@@ -130,13 +143,16 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     console.error(`${parsed.error}\n\n${HANDOFF_USAGE}`);
     return 2;
   }
-  const { config, step, clone } = parsed;
+  const { config, step, clone, promptKind } = parsed;
   const role = step;
   const bins = checkStart(config.testRepo);
   if (!bins) return 2;
   const evalDir = join(bins.repoRoot, "docs", "eval");
   const promptsPath = join(evalDir, "auto", "handoff-prompts.md");
-  const prompt = extractHandoffPrompt(await readFile(promptsPath, "utf8"), role);
+  const prompt = extractHandoffPrompt(
+    await readFile(promptsPath, "utf8"),
+    promptKind === "brief" ? "second, brief" : role,
+  );
   if (!prompt) {
     console.error(`could not extract the ${role} prompt from docs/eval/auto/handoff-prompts.md`);
     return 2;
@@ -157,7 +173,9 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
       ? stateProblem(state, { arm: config.arm, testRepo: config.testRepo, now: Date.now() })
       : null;
 
-  console.log(`step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}` : ""}`);
+  console.log(
+    `step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}, prompt: ${promptKind}` : ""}`,
+  );
   console.log(
     [
       "Destructive plan:",
@@ -220,6 +238,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     step,
     arm: config.arm,
     clone,
+    prompt: promptKind,
     handoffRunId: state?.runId ?? config.runId,
     testRepo: config.testRepo,
     limits: config.limits,

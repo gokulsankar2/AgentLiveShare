@@ -55,8 +55,14 @@ export const halfPassed = (g: Grade) =>
   g.checks.length > 0 && g.checks.every((c) => c.ok !== false);
 
 /** The ```text block under "## first" or "## second" in handoff-prompts.md, word for word. */
-export function extractHandoffPrompt(markdown: string, step: Step): string | null {
-  const block = new RegExp(`^## ${step}\\n+\`\`\`text\\n([\\s\\S]*?)\\n\`\`\``, "m");
+export function extractHandoffPrompt(
+  markdown: string,
+  name: Step | "second, brief",
+): string | null {
+  const block = new RegExp(
+    `^## ${name}\\n+(?:[^#\`\\n][^\\n]*\\n+)?\`\`\`text\\n([\\s\\S]*?)\\n\`\`\``,
+    "m",
+  );
   return block.exec(markdown)?.[1] ?? null;
 }
 
@@ -235,6 +241,7 @@ export function firstChange(
 
 /** "stale": cloned before the branch was pushed, so it shows only after a git fetch. */
 export type CloneState = "stale" | "fetched";
+export type PromptKind = "full" | "brief";
 
 export interface HandoffResultFile {
   schema: typeof HANDOFF_SCHEMA;
@@ -243,6 +250,8 @@ export interface HandoffResultFile {
   arm: Arm;
   /** Whether the second developer's clone had already fetched the handed-off branch. Absent = "stale". */
   clone?: CloneState;
+  /** "brief": the second prompt without the spec. Absent = "full". */
+  prompt?: PromptKind;
   handoffRunId: string;
   testRepo: string;
   startedAt: string;
@@ -278,6 +287,7 @@ export interface HandoffResultInput {
   step: Step;
   arm: Arm;
   clone?: CloneState;
+  prompt?: PromptKind;
   handoffRunId: string;
   testRepo: string;
   limits: Limits;
@@ -337,6 +347,7 @@ export function buildHandoffResult(i: HandoffResultInput): HandoffResultFile {
     step: i.step,
     arm: i.arm,
     clone: i.clone ?? "stale",
+    prompt: i.prompt ?? "full",
     handoffRunId: i.handoffRunId,
     testRepo: i.testRepo,
     startedAt: new Date(i.startedAt).toISOString(),

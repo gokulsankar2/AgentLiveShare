@@ -44,6 +44,16 @@ describe("run-handoff flags", () => {
   });
 });
 
+it("takes the second prompt with or without the spec, with it by default", () => {
+  const base = ["--step", "second", "--arm", "als", "--work-dir", "/w"];
+  expect(parseHandoffArgs(base, opts)).toMatchObject({ ok: true, promptKind: "full" });
+  expect(parseHandoffArgs([...base, "--prompt", "brief"], opts)).toMatchObject({
+    ok: true,
+    promptKind: "brief",
+  });
+  expect(parseHandoffArgs([...base, "--prompt", "short"], opts).ok).toBe(false);
+});
+
 it("takes the state of the second developer's clone, stale by default", () => {
   const base = ["--step", "second", "--arm", "control", "--work-dir", "/w"];
   expect(parseHandoffArgs(base, opts)).toMatchObject({ ok: true, clone: "stale" });

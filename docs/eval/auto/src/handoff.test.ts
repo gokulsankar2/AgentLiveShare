@@ -47,6 +47,9 @@ it("reads both prompts word for word", () => {
   expect(first.endsWith("Then stop and tell me what's left.")).toBe(true);
   expect(second.startsWith("als-sim-first started adding")).toBe(true);
   expect(second.endsWith("then summarize.")).toBe(true);
+  const brief = extractHandoffPrompt(md, "second, brief") as string;
+  const [ask, , merge] = second.split("\n\n");
+  expect(brief).toBe(`${ask}\n\n${merge}`);
   expect(extractHandoffPrompt("## first\n\nno block", "first")).toBeNull();
 });
 

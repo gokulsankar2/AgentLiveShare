@@ -56,7 +56,6 @@ it("takes medians of valid second runs only, and lists every run", () => {
   expect(summarizeArms(runs)).toMatchObject([
     { arm: "control", valid: 2, total: 2000, firstTokens: 200, passed: 8 },
     { arm: "als", valid: 0, total: null },
-    { arm: "control, fetched", valid: 0, total: null },
   ]);
   const text = renderComparison(runs);
   for (const r of runs) expect(text).toContain(`| ${r.runId} |`);

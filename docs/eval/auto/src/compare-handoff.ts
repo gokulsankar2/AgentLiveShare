@@ -5,11 +5,11 @@ import { pathToFileURL } from "node:url";
 import { median, table } from "./compare-landing.ts";
 import { HANDOFF_SCHEMA, type HandoffResultFile } from "./handoff.ts";
 
-/** "control, fetched" is the follow-up in DESIGN-handoff.md: no ALS, but a clone that already has the branch. */
-const ARMS = ["control", "als", "control, fetched"] as const;
-
+/** The pilot's arms are "control" and "als"; the follow-ups in DESIGN-handoff.md add what they changed. */
 export const armOf = (r: HandoffResultFile) =>
-  r.clone === "fetched" ? `${r.arm}, fetched` : r.arm;
+  [r.arm, r.clone === "fetched" && "fetched", r.prompt === "brief" && "brief"]
+    .filter(Boolean)
+    .join(", ");
 
 /** The main loop plus subagents; null when either is unknown. */
 export function totalOutputTokens(r: HandoffResultFile): number | null {
@@ -25,8 +25,9 @@ const medianOf = (
 ) => median(runs.flatMap((r) => f(r) ?? []));
 
 export function summarizeArms(runs: HandoffResultFile[]) {
-  return ARMS.map((arm) => {
-    const v = runs.filter((r) => r.step === "second" && armOf(r) === arm && r.status === "valid");
+  const seconds = runs.filter((r) => r.step === "second");
+  return [...new Set(["control", "als", ...seconds.map(armOf)])].map((arm) => {
+    const v = seconds.filter((r) => armOf(r) === arm && r.status === "valid");
     return {
       arm,
       valid: v.length,

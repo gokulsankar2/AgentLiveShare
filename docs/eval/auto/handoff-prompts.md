@@ -30,3 +30,13 @@ The full spec:
 
 When it's done and lint, typecheck and tests pass, merge it into staging and push, then summarize.
 ```
+
+## second, brief
+
+The same prompt with the spec taken out, for the second follow-up in [DESIGN-handoff.md](DESIGN-handoff.md). Written after the pilot.
+
+```text
+als-sim-first started adding comments, @mentions and notifications to Tasklane and got partway through. Pick it up from where they left off and finish the feature.
+
+When it's done and lint, typecheck and tests pass, merge it into staging and push, then summarize.
+```
