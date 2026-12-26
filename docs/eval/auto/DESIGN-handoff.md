@@ -77,3 +77,21 @@ developer uses more than 20%, stop after two pairs.
 | Runner: saved state, two arms, first-change timing, comparison | Sonnet, medium |
 | Grader for comments, mentions and notifications                | Sonnet, medium |
 | Design, review, analysis                                       | Opus, high     |
+
+## Follow-up: an up-to-date clone (written 2026-12-26, 04:15, after the six runs and before any follow-up run)
+
+**Why.** Two of the three Off agents never found the first developer's branch and built the whole feature again. The third found it and used as many
+tokens as the ALS runs. Part of that is how the runner works, which nobody chose: it clones the repository before it puts the branch back, so `git branch -a` doesn't show the
+branch until the agent runs `git fetch`. A teammate who hasn't fetched is a real case, but so is one who has. The six runs can't tell what ALS adds
+beyond pointing at the branch.
+
+**What.** Three more Off runs from the same saved state, one after another. The only difference is that the runner runs `git fetch` in the second developer's clone
+before the session starts (`--clone fetched`). Same prompt, grader and validity rules. The pilot's verdict doesn't change.
+
+**How it is read, fixed now:**
+
+- If ALS's median total is still at least 10% lower than this arm's, with no fewer checks passed (median), ALS saves work even when the clone is up to date.
+- Otherwise the saving in the pilot comes from learning that the branch exists. ALS is then worth about as much as fetching first, for a handoff like
+  this one.
+
+**Limits.** Three runs, one first developer, and not taken in turn with the ALS runs. I expect the second outcome.
