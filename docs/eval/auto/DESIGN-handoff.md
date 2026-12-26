@@ -1,0 +1,77 @@
+# Design: does ALS help an agent take over unfinished work?
+
+_Written 2026-12-26, before any run. Decided by Claude overnight: Gokul asked for work to continue and hadn't answered question 11 in
+[post_scenario1.md](../../post_scenario1.md) yet. Nothing here changes ALS itself._
+
+Two series found no saving from ALS when two agents work at the same time. The use that still looks plausible is a handoff: one agent
+stops halfway and another carries on. This is scenario 2 of the [two-person plan](../two-person-test-plan.md), with simulated
+developers.
+
+## How a test runs
+
+1. **One first developer**, with ALS on. It plans a four-phase feature (comments, comment UI, mentions, notifications), builds phases
+   1 and 2, pushes its branch and stops.
+2. The runner saves that state: the branch, `staging`, and the `agent-sync` branch with its finished card.
+3. **Six second developers**, one after another, each starting from exactly that state. They are told to pick the feature up, finish
+   it and merge it into `staging`. Three have ALS, three don't, in turn: ALS, off, off, ALS, ALS, off.
+4. After each one, the runner grades `staging` and restores the saved state.
+
+Both prompts are the ones Gokul wrote in the two-person plan, word for word. Only the teammate's login is filled in.
+
+| Arm | What the second agent gets                                                                                        |
+| --- | ----------------------------------------------------------------------------------------------------------------- |
+| Off | The prompt and the repository, with the first developer's branch on the remote. No ALS and no `agent-sync` branch |
+| ALS | The same, plus hooks, the MCP server, and the finished card on `agent-sync`                                       |
+
+All six share one first developer. That removes one source of noise, but the result only speaks for that one handoff.
+
+## Measures, fixed before any run
+
+1. **Main: output tokens of the second agent**, start to finish.
+2. **Getting started:** output tokens, tool calls and seconds before the first change to a file in its checkout. This is the part a card
+   could shorten.
+3. **Quality:** checks passed on `staging` at the end. There are no follow-ups.
+4. **Work thrown away:** the share of the lines the first developer added that are gone at the end.
+
+**Keep ALS for handoffs** only if both hold:
+
+- its median total is at least 10% lower than Off, with no fewer checks passed (median), and
+- its median tokens before the first change are at least 25% lower than Off.
+
+Otherwise it isn't saving work in handoffs either. With 3 runs per arm this is a pilot: it can show whether an effect is plausible, not
+prove one.
+
+## What counts as a valid run
+
+- A second developer's run is invalid if it crashes, hits a limit, uses the wrong model or effort, or (ALS arm) its daemon stops. It is
+  repeated at most once, and every attempt is reported.
+- A finished card drops out of the summary after 2 hours. An ALS run that would start later than that isn't started. The card is never
+  edited to look newer.
+- The first developer's run is used only if its branch passes lint, types and tests, and its card is on `agent-sync` as finished.
+- An agent that never merges into `staging` is valid, and its grade is taken from its pushed branch and marked "not merged".
+
+## What I expect, written down first
+
+- **Git gives away a lot again.** The prompt holds the full spec, and the branch is easy to find. A card adds the branch name, the file
+  list and the open tasks.
+- **A small effect at most.** Finding the branch and reading the code costs a few thousand tokens out of a much larger task.
+- If ALS shows nothing here, a harder test would leave the spec out of the second prompt, as a teammate's quick message might. That is a
+  different question, so it isn't mixed in.
+
+## Limits
+
+- The card can't carry the first agent's reasons or dead ends unless someone writes a note. None is added.
+- The simulated second developer never asks a question, so "fewer questions" can't be measured.
+
+## Cost
+
+A guess: about 8% of a 5-hour window for the first developer and 10-15% for each second one, so about one window. If one second
+developer uses more than 20%, stop after two pairs.
+
+## To build
+
+| Part                                                           | Who            |
+| -------------------------------------------------------------- | -------------- |
+| Runner: saved state, two arms, first-change timing, comparison | Sonnet, medium |
+| Grader for comments, mentions and notifications                | Sonnet, medium |
+| Design, review, analysis                                       | Opus, high     |
