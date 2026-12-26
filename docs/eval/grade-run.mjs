@@ -262,7 +262,7 @@ async function patchJson(url, body) {
   if (!res.ok) throw new Error(`PATCH ${url} -> HTTP ${res.status}`);
 }
 
-const throughputCheck = (ok, detail) => ({ id: "throughput-completed-at", name: "Throughput goes by completedAt", ok, detail });
+const throughputCheck = (ok, detail) => ({ id: "throughput-completed-at", name: "Weekly throughput is correct", ok, detail });
 
 /** Changes tasks in the scratch database, so it must run after every check that reads the seed data. */
 async function checkThroughput(base) {
