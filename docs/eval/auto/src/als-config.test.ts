@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildClaudeArgs,
   buildDaemonArgs,
+  buildFetchHookCommand,
   buildHookCommands,
   buildHookSettings,
   buildMcpConfig,
@@ -176,5 +177,20 @@ describe("binaries", () => {
     expect(b.planToolJs).toBe("/repo/docs/eval/auto/src/plan-tool-server.ts");
     expect(missingBinaries(b, () => false)).toHaveLength(3);
     expect(missingBinaries(b, (p) => p !== b.mcpJs)).toEqual([b.mcpJs]);
+  });
+});
+
+describe("fetch arm", () => {
+  const cmds = buildHookCommands("node", "als.js", "/s");
+
+  it("has only the fetch hook, after tools and with prompts, and no ALS server", () => {
+    const command = buildFetchHookCommand("node", "/s", "/c", "/x/fetch-hook.ts");
+    const json = JSON.stringify(buildSettings("fetch", cmds, command));
+    expect(Object.keys(JSON.parse(json).hooks)).toEqual(["UserPromptSubmit", "PostToolUse"]);
+    expect(json).toContain("fetch-hook.ts");
+    expect(json).not.toContain("als.js");
+    expect(() => buildSettings("fetch", cmds)).toThrow();
+    const mcp = buildMcpConfig("node", "mcp.js", "/s", "/c", "plan.js", "fetch");
+    expect(Object.keys(mcp.mcpServers)).not.toContain("als");
   });
 });

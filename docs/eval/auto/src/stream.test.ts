@@ -186,3 +186,20 @@ describe("rate_limit_event", () => {
     expect(applyStreamLine(initialStreamState(), ev(1, 0.5, "rejected")).rateLimited).toBe(true);
   });
 });
+
+describe("output tokens", () => {
+  const result = (n?: number) =>
+    JSON.stringify({
+      type: "result",
+      subtype: "success",
+      ...(n === undefined ? {} : { usage: { output_tokens: n } }),
+    });
+
+  it("adds usage.output_tokens over every result event, and leaves it out when none has it", () => {
+    const state = [result(10), result(5), result()].reduce(applyStreamLine, initialStreamState());
+    expect(state.result?.outputTokens).toBe(15);
+    expect(applyStreamLine(initialStreamState(), result()).result).not.toHaveProperty(
+      "outputTokens",
+    );
+  });
+});

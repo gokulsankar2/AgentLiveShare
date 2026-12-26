@@ -223,6 +223,61 @@ always writes them (`~/.claude/projects/`): treat them as private, and anonymize
 - **Deciding what to do about a `fail` or `low_score` run.** That is Phase 2.
 - **Rebuilding `packages/*/dist`** (`pnpm typecheck`) after an ALS change, before the next run.
 
+## Landing runs (series 3)
+
+`run-landing.ts` runs one series 3 cycle. Both developers push a feature branch and stop. The runner merges the
+branches into `staging`, like two approved pull requests. The rules are in `DESIGN-series3.md`, the prompts in
+[series3-prompts.md](series3-prompts.md).
+
+```bash
+pnpm typecheck
+node docs/eval/auto/src/run-landing.ts --arm als --work-dir ~/.als-eval-series3 --dry-run
+node docs/eval/auto/src/run-landing.ts --arm als --work-dir ~/.als-eval-series3 --yes
+node docs/eval/auto/src/compare-landing.ts ~/.als-eval-series3
+```
+
+`--max-five-hour-pct`, `--max-weekly-pct` and the other limit flags work as for `run-scenario.ts`. The checks,
+locks, resets, daemons and limits are the same. Nothing is published to `eval-data`. A dry run does not check the
+`claude` or `gh` sign-in. A real run refuses to start if `grade-run.mjs` has no `throughput-completed-at` check.
+
+The lock is per work dir, and both runners reset the same test repo. Don't run them at the same time.
+
+### Arms
+
+- `als`: ALS daemons, hooks and MCP server.
+- `control`: none of them.
+- `fetch`: none of them. One hook (`fetch-hook.ts`) runs after each tool call and with each prompt. It fetches at
+  most every 20 s and names each new commit on the remote once. It skips `agent-sync`, `eval-data` and the
+  developer's own commits. It says nothing inside a subagent.
+
+The task-list stub stays in all three.
+
+### One run
+
+1. The second developer starts, then the first right after.
+2. When the first ends, the runner lands their branch after install, lint, typecheck and tests. If it can't, the
+   run is invalid (`first_not_landable`).
+3. When the second has ended and the first has landed, the runner lands the second after the whole grade.
+4. On a conflict or a failed check, the second's session is resumed with the file names or check names. At most
+   two follow-ups.
+
+A role's branch is the newest remote branch whose tip commit that developer authored. The runner merges in
+`clones/landing` and pushes only when everything passes. An agent's own push to `staging` makes the run invalid.
+
+### Result (`<workDir>/runs/<runId>/result.json`, `als-eval-landing/1`)
+
+- `status`: `valid` or `invalid`, with `reason`. An unsolved run is still valid. Exit code 0 means valid.
+- `sessions`: as for scenario runs, plus `outputTokens`. A follow-up's `costUsd` includes the task's cost,
+  because `claude` reports the session total. `outputTokens` covers only that process, and no subagents.
+- `attempts`: each landing, with time, outcome, branch, merge commit, conflicting files, failed checks and grade.
+- `followUps`, `endedFirst`.
+- `firstTimeRight`: the second's first landing attempt landed.
+- `hiddenClashFirst`: did `throughput-completed-at` pass on that attempt? `null` if it wasn't reached.
+- `solved`: the second landed in the end.
+- `repairOutputTokens`, `repairSec`: output tokens and session time, summed over the follow-ups.
+- `totalOutputTokens`: all sessions.
+- `planUsage`, `daemons`, `strayCards`, `cardVersions`: as for scenario runs.
+
 ## Code map
 
 All decision logic is pure and unit-tested; the I/O modules are thin.
@@ -239,3 +294,8 @@ All decision logic is pure and unit-tested; the I/O modules are thin.
 - `plan-tool-server.ts`: the stub `ccd_turn` task-list MCP server.
 - `session.ts`, `daemon.ts`, `reset.ts`, `probes.ts`, `finalize.ts`, `lock.ts`: the I/O.
 - `run-scenario.ts`: the CLI.
+- `run-landing.ts`, `compare-landing.ts`: the landing CLI and its table.
+- `landing.ts`, `landing-result.ts`: the landing protocol and its result (pure).
+- `land-branch.ts`: merges, checks and pushes one branch.
+- `fetch-hook.ts`: the fetch arm's hook.
+- `session-pool.ts`, `runner-common.ts`: shared by both runners.

@@ -1,6 +1,7 @@
 import type { Limits } from "./config.ts";
-import { type Breach, canLaunch, checkRun } from "./limits.ts";
-import { emptyPlanUsage, type PlanUsage, type SessionResult } from "./stream.ts";
+import { type Breach, checkRun } from "./limits.ts";
+import { createSessionPool, type PooledSession } from "./session-pool.ts";
+import type { PlanUsage, SessionResult } from "./stream.ts";
 
 export type Role = "first" | "second";
 export type Phase = "task" | "followup";
@@ -72,65 +73,23 @@ export interface OrchestrationResult {
 
 const UNKNOWN: Breach = { kind: "total_budget", detail: "launch refused" };
 
-interface Running {
-  req: LaunchRequest;
-  handle: SessionHandle;
-  startedAt: number;
-  outcome: SessionOutcome | null;
-}
-
 export async function orchestrate(
   cfg: OrchestratorConfig,
   deps: OrchestratorDeps,
 ): Promise<OrchestrationResult> {
   const startedAt = deps.clock();
-  const outcomes: SessionOutcome[] = [];
-  const sessions: Running[] = [];
+  const pool = createSessionPool(cfg.limits, deps);
+  const { outcomes, running, stopAll, find } = pool;
   let failure: Breach | null = null;
   let goAt: number | null = null;
   let goReason: GoReason | null = null;
   let followUpSentAt: number | null = null;
   let seenOutcomes = 0;
 
-  const spent = () => outcomes.reduce((a, o) => a + o.costUsd, 0);
-  const running = () => sessions.filter((s) => s.outcome === null);
-
   const start = (req: LaunchRequest): boolean => {
-    const b = canLaunch(spent(), running().length, cfg.limits);
-    if (b) {
-      failure ??= b;
-      return false;
-    }
-    const handle = deps.launch(req);
-    const s: Running = { req, handle, startedAt: deps.clock(), outcome: null };
-    sessions.push(s);
-    handle.done.then(
-      (o) => {
-        s.outcome = o;
-        outcomes.push(o);
-      },
-      (e) => {
-        const o: SessionOutcome = {
-          role: req.role,
-          phase: req.phase,
-          sessionId: req.sessionId,
-          startedAt: s.startedAt,
-          endedAt: deps.clock(),
-          turns: 0,
-          costUsd: 0,
-          exitCode: null,
-          result: null,
-          planUsage: emptyPlanUsage(),
-          breach: { kind: "exit_error", role: req.role, detail: `session crashed: ${String(e)}` },
-        };
-        s.outcome = o;
-        outcomes.push(o);
-      },
-    );
-    deps.log(
-      `launched ${req.role}/${req.phase} (session ${req.sessionId}${req.resume ? ", resume" : ""})`,
-    );
-    return true;
+    const b = pool.start(req);
+    if (b) failure ??= b;
+    return b === null;
   };
 
   const probe = async (name: string, fn: () => Promise<boolean>): Promise<boolean> => {
@@ -140,14 +99,6 @@ export async function orchestrate(
       deps.log(`probe ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
-  };
-
-  const stopAll = async (reason: Breach) => {
-    const live = running();
-    for (const s of live) s.handle.stop(reason);
-    await Promise.all(live.map((s) => s.handle.done.catch(() => undefined)));
-    // let the .then bookkeeping run
-    await Promise.resolve();
   };
 
   const finish = (): OrchestrationResult => ({
@@ -160,9 +111,6 @@ export async function orchestrate(
     startedAt,
     endedAt: deps.clock(),
   });
-
-  const find = (role: Role, phase: Phase) =>
-    sessions.find((s) => s.req.role === role && s.req.phase === phase);
 
   // 1. second developer first.
   const secondId = deps.sessionId("second");
@@ -203,7 +151,7 @@ export async function orchestrate(
       return finish();
     }
 
-    const second = find("second", "task") as Running;
+    const second = find("second", "task") as PooledSession;
     let first = find("first", "task");
 
     if (goAt === null) {

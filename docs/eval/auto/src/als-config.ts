@@ -27,9 +27,30 @@ export function buildHookCommands(node: string, alsJs: string, stateDir: string)
 
 export const buildHookSettings = (cmds: HookCommands) => mergeAlsHooks({}, cmds);
 
-/** The control arm has no ALS hooks at all: an empty settings object. */
-export const buildSettings = (arm: Arm, cmds: HookCommands): object =>
-  arm === "control" ? {} : buildHookSettings(cmds);
+export const FETCH_HOOK_TIMEOUT_S = 10;
+
+/** The fetch arm's only hook (fetch-hook.ts), after every tool call and with every prompt. */
+export function buildFetchSettings(command: string) {
+  const groups = [{ hooks: [{ type: "command", command, timeout: FETCH_HOOK_TIMEOUT_S }] }];
+  return { hooks: { UserPromptSubmit: groups, PostToolUse: groups } };
+}
+
+export function buildFetchHookCommand(
+  node: string,
+  stateDir: string,
+  clone: string,
+  hookJs: string = join(dirname(fileURLToPath(import.meta.url)), "fetch-hook.ts"),
+): string {
+  return [node, hookJs, "--repo-root", clone, "--state-dir", stateDir].map(shellQuote).join(" ");
+}
+
+/** The control arm has no hooks at all (an empty settings object); the fetch arm has only its own. */
+export function buildSettings(arm: Arm, cmds: HookCommands, fetchCommand = ""): object {
+  if (arm === "control") return {};
+  if (arm === "als") return buildHookSettings(cmds);
+  if (!fetchCommand) throw new Error("the fetch arm needs its hook command");
+  return buildFetchSettings(fetchCommand);
+}
 
 /** The server must be named exactly "als": export-usage recognises ALS tools as mcp__als__*. */
 /**
@@ -175,7 +196,11 @@ export async function writeRoleConfigs(o: {
   const settingsPath = join(o.runDir, `${o.role}-settings.json`);
   const mcpPath = join(o.runDir, `${o.role}-mcp.json`);
   const arm = o.arm ?? "als";
-  const settings = buildSettings(arm, buildHookCommands(o.node, o.alsJs, o.stateDir));
+  const settings = buildSettings(
+    arm,
+    buildHookCommands(o.node, o.alsJs, o.stateDir),
+    buildFetchHookCommand(o.node, o.stateDir, o.clone),
+  );
   await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   await writeFile(
     mcpPath,

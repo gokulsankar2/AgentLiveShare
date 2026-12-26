@@ -122,13 +122,13 @@ export function expectedAgentIds(
   return (["first", "second"] as const).map((r) => `${logins[r]}--${sessionIds[r].slice(0, 8)}`);
 }
 
-/** Control runs publish nothing, so no agentId is expected there and any card is stray. */
+/** Only the als arm publishes cards: so no agentId is expected there and any card is stray. */
 export function expectedIdsForArm(
   arm: Arm,
   logins: { first: string; second: string },
   sessionIds: { first: string; second: string },
 ): string[] {
-  return arm === "control" ? [] : expectedAgentIds(logins, sessionIds);
+  return arm === "als" ? expectedAgentIds(logins, sessionIds) : [];
 }
 
 /**
@@ -208,6 +208,29 @@ export async function gradeLanding(
   return { ...landing, grade };
 }
 
+/** Why a run can't be compared at all: stray cards, a lost daemon, or the wrong model or effort. */
+export function invalidReasons(i: {
+  observedModels: string[];
+  observedEfforts: string[];
+  daemons?: DaemonStats;
+  strayCards?: string[];
+}): string[] {
+  if (i.strayCards?.length)
+    return [`cards from outside this run were on agent-sync: ${i.strayCards.join(", ")}`];
+  const daemons = i.daemons ?? noDaemonStats();
+  const gaveUp = (["first", "second"] as const).filter((r) => daemons[r].gaveUp);
+  if (gaveUp.length > 0)
+    return gaveUp.map((r) => `ALS daemon for ${r} stopped and could not be restarted`);
+  const reasons: string[] = [];
+  const badModels = i.observedModels.filter((m) => m !== DEV_MODEL);
+  const badEfforts = i.observedEfforts.filter((e) => e !== DEV_EFFORT);
+  if (badModels.length)
+    reasons.push(`unexpected model(s): ${badModels.join(", ")} (expected ${DEV_MODEL})`);
+  if (badEfforts.length)
+    reasons.push(`unexpected effort(s): ${badEfforts.join(", ")} (expected ${DEV_EFFORT})`);
+  return reasons;
+}
+
 export function classify(i: {
   failure: Breach | null;
   verdict: { ok: boolean; complete: boolean; problems: string[] } | null;
@@ -219,38 +242,15 @@ export function classify(i: {
 }): { status: RunResult["status"]; reasons: string[] } {
   if (i.failure) return { status: "fail", reasons: [i.failure.detail] };
 
-  if (i.strayCards?.length) {
-    return {
-      status: "invalid",
-      reasons: [`cards from outside this run were on agent-sync: ${i.strayCards.join(", ")}`],
-    };
-  }
-
+  const invalid = invalidReasons(i);
+  if (invalid.length) return { status: "invalid", reasons: invalid };
   const daemons = i.daemons ?? noDaemonStats();
-  const gaveUp = (["first", "second"] as const).filter((r) => daemons[r].gaveUp);
-  if (gaveUp.length > 0) {
-    return {
-      status: "invalid",
-      reasons: gaveUp.map((r) => `ALS daemon for ${r} stopped and could not be restarted`),
-    };
-  }
   const daemonNotes = (["first", "second"] as const)
     .filter((r) => daemons[r].restarts > 0)
     .map(
       (r) =>
         `ALS daemon for ${r} restarted ${daemons[r].restarts} time(s), down ${daemons[r].downtimeSec}s`,
     );
-
-  const badModels = i.observedModels.filter((m) => m !== DEV_MODEL);
-  const badEfforts = i.observedEfforts.filter((e) => e !== DEV_EFFORT);
-  if (badModels.length > 0 || badEfforts.length > 0) {
-    const reasons: string[] = [];
-    if (badModels.length)
-      reasons.push(`unexpected model(s): ${badModels.join(", ")} (expected ${DEV_MODEL})`);
-    if (badEfforts.length)
-      reasons.push(`unexpected effort(s): ${badEfforts.join(", ")} (expected ${DEV_EFFORT})`);
-    return { status: "invalid", reasons };
-  }
   const notes = [
     ...(i.observedEfforts.length === 0 ? ["effort not recorded in transcripts"] : []),
     ...daemonNotes,
