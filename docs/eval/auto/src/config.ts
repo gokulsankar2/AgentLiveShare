@@ -44,7 +44,8 @@ export interface RunConfig {
   publish: boolean;
 }
 
-export type Arm = "als" | "control";
+/** "fetch" (fetch-hook.ts) is for run-landing.ts only; parseRunArgs takes als and control. */
+export type Arm = "als" | "control" | "fetch";
 
 export const USAGE = `Usage: run-scenario [options]
   --test-repo <owner/name>        throwaway repo (default ${DEFAULT_TEST_REPO})

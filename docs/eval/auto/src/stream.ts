@@ -5,6 +5,8 @@ export interface SessionResult {
   costUsd: number;
   durationMs: number | null;
   terminalReason: string | null;
+  /** `usage.output_tokens`, added up over this process's result events. Absent when none carried it. */
+  outputTokens?: number;
 }
 
 export interface PlanUsage {
@@ -137,6 +139,10 @@ export function applyStreamLine(state: StreamState, line: string): StreamState {
     }
     case "result": {
       const reason = str(obj.terminal_reason);
+      // Unlike total_cost_usd, `usage` covers only its own turn (main loop, no subagents), so it is summed.
+      const out = numOrNull(isObj(obj.usage) ? obj.usage.output_tokens : null);
+      const before = state.result?.outputTokens;
+      const outputTokens = out === null ? before : (before ?? 0) + out;
       next.result = {
         subtype: str(obj.subtype) ?? "unknown",
         isError: obj.is_error === true,
@@ -144,6 +150,7 @@ export function applyStreamLine(state: StreamState, line: string): StreamState {
         costUsd: numOrNull(obj.total_cost_usd) ?? 0,
         durationMs: numOrNull(obj.duration_ms),
         terminalReason: reason,
+        ...(outputTokens === undefined ? {} : { outputTokens }),
       };
       if (reason && RATE_RE.test(reason)) next.rateLimited = true;
       break;

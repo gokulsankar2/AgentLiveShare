@@ -1,48 +1,34 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
-import { extractPrompts, nodeVersionOk } from "../../start-run.mjs";
-import {
-  buildClaudeArgs,
-  buildDaemonArgs,
-  missingBinaries,
-  resolveBinaries,
-  writeRoleConfigs,
-} from "./als-config.ts";
-import { parseRunArgs, type RunConfig } from "./config.ts";
-import { type DaemonHandle, startDaemon } from "./daemon.ts";
+import { extractPrompts } from "../../start-run.mjs";
+import { buildClaudeArgs, buildDaemonArgs } from "./als-config.ts";
+import { parseRunArgs } from "./config.ts";
+import type { DaemonHandle } from "./daemon.ts";
 import { finalize, stopDaemonsAndSaveLogs, writeResult } from "./finalize.ts";
-import { checkTestRepo } from "./guard.ts";
 import { acquireLock } from "./lock.ts";
 import { type OrchestrationResult, orchestrate, type SessionHandle } from "./orchestrate.ts";
-import { destructivePlan, NOT_SIGNED_IN, parseAuthStatus, redactPromptArg } from "./plan.ts";
+import { destructivePlan, redactPromptArg } from "./plan.ts";
 import { createProbes } from "./probes.ts";
 import { publishRun, realPublishDeps, withPublishOutcome } from "./publish.ts";
-import { ensureClone, preflightBoth, resetClone, resetRemote, wipeState } from "./reset.ts";
+import { preflightBoth } from "./reset.ts";
 import { buildResult } from "./result.ts";
-import { cleanSessionEnv, launchClaude } from "./session.ts";
+import {
+  checkSignedIn,
+  checkStart,
+  confirm,
+  log,
+  onStopSignals,
+  prepareRoles,
+  ROLES,
+  startDaemons,
+} from "./runner-common.ts";
+import { launchClaude } from "./session.ts";
 
-const execFileP = promisify(execFile);
-const ROLES = ["first", "second"] as const;
 type Role = (typeof ROLES)[number];
-
-const stamp = () => new Date().toLocaleTimeString("en-GB");
-const log = (m: string) => console.log(`[${stamp()}] ${m}`);
-
-async function confirm(c: RunConfig): Promise<boolean> {
-  if (c.yes) return true;
-  if (!process.stdin.isTTY) return false;
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question('Type "yes" to continue: ');
-  rl.close();
-  return answer.trim() === "yes";
-}
 
 export async function runScenario(argv: string[]): Promise<number> {
   const parsed = parseRunArgs(argv, { home: homedir(), now: Date.now() });
@@ -55,20 +41,8 @@ export async function runScenario(argv: string[]): Promise<number> {
     return 2;
   }
   const config = parsed.config;
-  const repoCheck = checkTestRepo(config.testRepo);
-  if (!repoCheck.ok) {
-    console.error(`refusing: ${repoCheck.reason}`);
-    return 2;
-  }
-  if (!nodeVersionOk(process.versions.node)) {
-    console.error(`Node ${process.versions.node} is too old; need >= 22.12`);
-    return 2;
-  }
-  const bins = resolveBinaries();
-  if (missingBinaries(bins).length) {
-    console.error(`missing ${missingBinaries(bins).join(", ")}: run pnpm typecheck first`);
-    return 2;
-  }
+  const bins = checkStart(config.testRepo);
+  if (!bins) return 2;
   const prompts = extractPrompts(
     await readFile(join(bins.repoRoot, "docs", "eval", "scenario1-runbook.md"), "utf8"),
   );
@@ -77,26 +51,8 @@ export async function runScenario(argv: string[]): Promise<number> {
     return 2;
   }
 
-  // Auth. The claude CLI is checked with the cleaned env so an API key cannot mask a missing login.
-  const auth = await execFileP("claude", ["auth", "status"], {
-    env: cleanSessionEnv(process.env),
-  }).then(
-    (r) => r.stdout,
-    (e: { stdout?: string }) => e.stdout ?? "",
-  );
-  if (!parseAuthStatus(auth)) {
-    console.error(NOT_SIGNED_IN);
-    return 1;
-  }
-  const token =
-    (await execFileP("gh", ["auth", "token"]).then(
-      (r) => r.stdout.trim(),
-      () => "",
-    )) || "";
-  if (!token) {
-    console.error("gh is not signed in: run `gh auth login`");
-    return 1;
-  }
+  const token = await checkSignedIn();
+  if (!token) return 1;
 
   const runDir = join(config.workDir, "runs", config.runId);
   const stateDir = (r: Role) => join(config.workDir, "state", r);
@@ -143,76 +99,21 @@ export async function runScenario(argv: string[]): Promise<number> {
   const daemons: Partial<Record<Role, DaemonHandle>> = {};
   const handles = new Set<SessionHandle>();
   let status: string = "fail";
-  // Sessions run in their own process groups (detached), so a Ctrl-C in this terminal would leave them running and
-  // spending. The first SIGINT/SIGTERM stops every session (the orchestrator then fails closed and finalize stops the
-  // daemons); a second one exits at once.
-  let interrupted = false;
-  const onSignal = (sig: NodeJS.Signals) => {
-    if (interrupted) process.exit(130);
-    interrupted = true;
-    log(`${sig}: stopping every session (send it again to exit at once)`);
-    for (const h of handles) h.stop({ kind: "exit_error", detail: `interrupted by ${sig}` });
-  };
-  process.on("SIGINT", onSignal);
-  process.on("SIGTERM", onSignal);
+  const signals = onStopSignals(handles);
   try {
     release = await acquireLock(config.workDir, config.runId, Date.now());
     await mkdir(runDir, { recursive: true });
-    const clones = {} as Record<Role, string>;
-    for (const r of ROLES)
-      clones[r] = await ensureClone({
-        role: r,
-        workDir: config.workDir,
-        testRepo: config.testRepo,
-        log,
-      });
-    await resetRemote({
-      clone: clones.first,
-      workDir: config.workDir,
-      testRepo: config.testRepo,
-      runId: config.runId,
-      dryRun: false,
-      log,
+    const { clones, cfgPaths } = await prepareRoles({ config, runDir, bins, stateDir });
+    await startDaemons({
+      config,
+      alsJs: bins.alsJs,
+      clones,
+      stateDir,
+      projectsDir,
+      sessionIds,
+      token,
+      daemons,
     });
-    const cfgPaths = {} as Record<Role, { settingsPath: string; mcpPath: string }>;
-    for (const r of ROLES) {
-      await resetClone(clones[r], false, log);
-      await wipeState(stateDir(r), config.workDir);
-      cfgPaths[r] = await writeRoleConfigs({
-        arm: config.arm,
-        runDir,
-        role: r,
-        node: process.execPath,
-        alsJs: bins.alsJs,
-        mcpJs: bins.mcpJs,
-        planToolJs: bins.planToolJs,
-        stateDir: stateDir(r),
-        clone: clones[r],
-      });
-    }
-    if (
-      !(await preflightBoth(
-        ROLES.map((r) => clones[r]),
-        log,
-      ))
-    )
-      throw new Error("recorder preflight failed after reset");
-
-    for (const r of config.arm === "als" ? ROLES : []) {
-      daemons[r] = await startDaemon({
-        args: buildDaemonArgs({
-          alsJs: bins.alsJs,
-          testRepo: config.testRepo,
-          login: config.logins[r],
-          clone: clones[r],
-          stateDir: stateDir(r),
-          projectsDir,
-          sessionId: sessionIds[r],
-        }),
-        token,
-      });
-      log(`${r} daemon is syncing`);
-    }
 
     const startIso = new Date().toISOString();
     const probes = createProbes({
@@ -236,7 +137,7 @@ export async function runScenario(argv: string[]): Promise<number> {
         sessionId: (role) => sessionIds[role],
         log,
         launch: (req) => {
-          if (interrupted) throw new Error("interrupted before launch");
+          if (signals.signal()) throw new Error("interrupted before launch");
           const h = launchClaude(req, {
             cwd: clones[req.role],
             runDir,
@@ -318,8 +219,7 @@ export async function runScenario(argv: string[]): Promise<number> {
     await Promise.all([...handles].map((h) => h.done.catch(() => {})));
     for (const d of Object.values(daemons)) await d?.stop().catch(() => {});
     await release?.();
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
+    signals.dispose();
   }
   return status === "pass" ? 0 : 1;
 }

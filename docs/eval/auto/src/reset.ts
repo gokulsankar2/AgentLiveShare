@@ -64,8 +64,28 @@ async function originUrl(clone: string): Promise<string> {
   return String(await git(clone, ["remote", "get-url", "origin"])).trim();
 }
 
+/** Run right before every destructive call, not only at startup. */
+export async function assertCloneGuard(o: {
+  clone: string;
+  workDir: string;
+  testRepo: string;
+  guard?: Guard;
+}): Promise<void> {
+  const guard = o.guard ?? realGuard;
+  const r = guard.checkTestRepo(o.testRepo);
+  if (!r.ok) throw new Error(`guard: ${r.reason}`);
+  const c = guard.checkClone({
+    path: o.clone,
+    workDir: o.workDir,
+    originUrl: await originUrl(o.clone),
+    testRepo: o.testRepo,
+  });
+  if (!c.ok) throw new Error(`guard: ${c.reason}`);
+}
+
 export async function ensureClone(o: {
-  role: "first" | "second";
+  /** "landing" is the runner's own clone, where it merges the branches (land-branch.ts). */
+  role: "first" | "second" | "landing";
   workDir: string;
   testRepo: string;
   guard?: Guard;
@@ -107,19 +127,7 @@ export async function resetRemote(o: {
   guard?: Guard;
   log: (m: string) => void;
 }): Promise<RemoteResetPlan> {
-  const guard = o.guard ?? realGuard;
-  // Run right before every destructive call, not only at startup.
-  const assertGuard = async () => {
-    const r = guard.checkTestRepo(o.testRepo);
-    if (!r.ok) throw new Error(`guard: ${r.reason}`);
-    const c = guard.checkClone({
-      path: o.clone,
-      workDir: o.workDir,
-      originUrl: await originUrl(o.clone),
-      testRepo: o.testRepo,
-    });
-    if (!c.ok) throw new Error(`guard: ${c.reason}`);
-  };
+  const assertGuard = () => assertCloneGuard(o);
   await assertGuard();
   const lsRemote = async () =>
     parseLsRemote(
