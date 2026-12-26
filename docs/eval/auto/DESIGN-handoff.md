@@ -161,3 +161,5 @@ ALS, no spec in the prompt, clone already fetched. Nothing tells the second deve
 like this one, and ALS's advantage is that nobody has to remember to write it. If it is lower, the card did something a note doesn't.
 
 **Limits.** Three runs, a different first developer, and not taken in turn with ALS runs. I expect the note to do as well or better, because it isn't cut short.
+
+**Outcome (05:28).** Planned details delivered: 4, 4, 4, and 14 of 14 checks in every run. A note in git does the card's job, and does it better.

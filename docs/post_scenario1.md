@@ -198,6 +198,8 @@ much. The pilot is for finding faults, not for a verdict.
 **After the pilot:** "go on" is out. ALS's median repair cost was 6% above both other arms. Early notices did reach the
 developers' summaries in every ALS run, so "narrow it" is still open, and scenario 2 decides it (question 11).
 
+**After the handoff test:** ALS is useful for passing on what's left to do, but a handoff note in git does that better (questions 11 and 12).
+
 ### Not now
 
 A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more speed work on sync.
@@ -223,8 +225,12 @@ A second coding tool, moving off the `agent-sync` branch, the demo GIF, and more
    [PR #22](https://github.com/gokulsankar2/AgentLiveShare/pull/22).
 10. ~~**Files listed twice:** may a working agent's card name each file once?~~ **Built** while Gokul was away ("make your own
     decisions", 2026-12-25), draft [PR #23](https://github.com/gokulsankar2/AgentLiveShare/pull/23). Say so if you disagree.
-11. **What next?** May I run scenario 2, a handoff, to see if ALS is worth keeping for that? I recommend yes, and no more
-    features against conflicts until then.
+11. ~~**What next?** May I run scenario 2, a handoff, to see if ALS is worth keeping for that?~~ **Run overnight 2026-12-26** on my own judgment, because you asked for work to continue and hadn't
+    answered. [Results](eval/auto/RESULTS-handoff.md): with the full spec, ALS gives what `git fetch` gives. Without it, ALS passes on 2 of 4 planned details that git history lacks, and a handoff note
+    in the commit message passes on all 4.
+12. **Should ALS write the handoff note itself?** When an agent stops, the card (or a file next to it) would carry the agent's own closing "what's left", redacted and capped. Today the spec rules that
+    out for cards without an LLM pass ("no prose source that's safe to sync"), so it changes what teammates get to see. I recommend one narrow version, tested once against a plain handoff note. If
+    it doesn't match the note, stop work on ALS. The other choice is to stop now and keep the two habits: fetch first, and list what's left.
 
 ## How this was measured
 

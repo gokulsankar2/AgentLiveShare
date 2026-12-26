@@ -78,6 +78,10 @@ it.
 | 63 | Handoff test: grader for comments, mentions and notifications | worker; review by the orchestrator | claude-sonnet-5-6 | medium | accepted on the first try; one check from the orchestrator's brief dropped because the spec doesn't ask for it (empty comments) |
 | 64 | Handoff test: runner and comparison | worker | claude-sonnet-5-6 | medium | accepted on the first try; the worker spotted that one run's Claude memory would reach the next |
 | 65 | Handoff test: safety review, save and restore tried on a local copy ([PR #25](https://github.com/gokulsankar2/AgentLiveShare/pull/25)) | orchestrator | claude-opus-5-6 | high | done |
+| 66 | Handoff test: 6 runs, then 3 with a fetched clone | simulated developers | claude-sonnet-5-5 | medium | 10 of 10 valid with the first developer; 2-4% of a 5-hour window each |
+| 67 | Handoff test without the spec: 6 runs, and 6 more with a new first developer | simulated developers | claude-sonnet-5-5 | medium | 13 of 13 valid |
+| 68 | Handoff note in git as the simple alternative: 3 runs with a third first developer | simulated developers | claude-sonnet-5-5 | medium | 4 of 4 valid |
+| 69 | Handoff test: follow-up designs, runner options, regrading and write-up ([results](RESULTS-handoff.md)) | orchestrator | claude-opus-5-6 | high | done; each rule was committed before its runs |
 
 No task failed at its tier, so nothing was moved up a tier.
 

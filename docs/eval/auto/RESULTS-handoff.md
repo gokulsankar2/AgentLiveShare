@@ -5,7 +5,7 @@ _2026-12-26. Rules: [DESIGN-handoff.md](DESIGN-handoff.md), written before the r
 
 ## In short
 
-Twenty-one second developers each took over the same half-finished feature, in three tests:
+Twenty-four simulated developers each took over one of three versions of the same half-finished feature. All 24 runs are valid and none was repeated.
 
 | The second developer...               | What ALS changed                                                                                             | Verdict by the rule fixed before the runs                                         |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -13,11 +13,18 @@ Twenty-one second developers each took over the same half-finished feature, in t
 | has the full spec, and has fetched    | nothing: 28,554 tokens with ALS, 27,320 without                                                              | the saving was only "the branch exists"                                           |
 | has **no spec**, and has fetched      | 2 of 4 planned details built, in 6 of 6 runs. Without ALS: 0 of 4, in 6 of 6 runs                            | first set: not met, 43% more tokens. Repeat with a new first developer: **holds** |
 
-- **ALS doesn't save tokens in a handoff** beyond what `git fetch` saves.
-- **It does pass on parts of the plan that git doesn't have.** That is the first thing in three series that ALS did and git didn't.
-- **It costs more, not less:** 17% and 43% more output tokens in the two sets, because an agent that knows more of the plan builds more of it.
+Then the simple alternative: no ALS, but the first developer was asked to list what's left in its commit message.
 
-_A last test is still running: a handoff note in the commit message, without ALS._
+| No spec in the prompt (medians) | Without ALS, two sets | With ALS, two sets | Without ALS, note in git |
+| ------------------------------- | --------------------- | ------------------ | ------------------------ |
+| Planned details built, of 4     | 0 and 0               | 2 and 2            | **4**                    |
+| Checks passed, of 14            | 10 and 10             | 12 and 12          | **14**                   |
+| Output tokens                   | 13,997 and 17,555     | 19,992 and 20,584  | 30,881                   |
+
+- **ALS doesn't save tokens in a handoff** beyond what `git fetch` saves.
+- **It does pass on parts of the plan that plain git history lacks**, in 6 of 6 runs. That is the first thing in three series that ALS did and plain git didn't.
+- **A handoff note in git does it better.** One extra sentence in the first developer's prompt was enough, and all three agents found the note without being told about it.
+- **What ALS still has:** nobody needs to remember to write the note. That only counts if the card says as much as the note does, and today it doesn't.
 
 ## With the full spec: nine runs
 
@@ -92,9 +99,25 @@ someone comments on your task.
 - **Nobody built the other two.** The card says only "server triggers". The first agent's closing message to its user named both, but a card without an LLM pass doesn't carry that message.
 - **The first rule asked the wrong question.** It allowed 10% more tokens for a better result. The verdict stands, and the repeat's rule, written before its runs, counted the details instead.
 
+## The simple alternative: three runs
+
+First developer C had the same prompt plus "In the commit message, list what's left to do for whoever picks this up." It wrote about 25 lines on phases 3 and 4, naming all four planned details, and
+also added a `TASKS.md`, which nobody asked for. The next three had no ALS, no spec, and a fetched clone.
+
+| Run                  | Planned details, of 4 | Checks | Output tokens | Seconds |
+| -------------------- | --------------------- | ------ | ------------- | ------- |
+| auto-20261226-091546 | 4                     | 14/14  | 34,378        | 237     |
+| auto-20261226-092024 | 4                     | 14/14  | 27,052        | 182     |
+| auto-20261226-092404 | 4                     | 14/14  | 30,881        | 223     |
+
+They used more tokens than any other group without the spec because they built the whole feature, a little more than the agents who had the full spec.
+
+The note isn't better because it is in git. It is better because the first agent wrote down what's left in full, and the card cuts it short: a card has 1,536 bytes for everything, and without an LLM
+pass it carries task titles but not the agent's own closing message. First developer A told its user all four details in that message. None of it reached the card.
+
 ## Limits
 
-- Three runs per arm in each test, and few first developers. Two of three agents missing a branch is not a rate.
+- Three runs per arm in each test, and three first developers in all. The note runs weren't taken in turn with ALS runs. Two of three agents missing a branch is not a rate.
 - The first developer's prompt says to write the whole feature as a task list. That is Gokul's wording from the two-person plan, and it fills the card. An agent that keeps no plan would leave a much
   emptier one.
 - Both cards describe phases 3 and 4 in almost the same words, so the repeat is less independent than a different feature would be.
@@ -103,3 +126,11 @@ someone comments on your task.
 - The second measure, tokens before the first change, was a poor choice: an agent that finds nothing to read starts early. The rule was fixed before the runs, so it stands.
 - One solution writes mentions as `@[userId]`, which the grader didn't know. As the design says, the form was added and the first six runs were graded again. Only `074705` changed, from 11 to 14.
 - The grader uses the API and the source. Nobody looked at the pages in a browser.
+
+## What I would do
+
+1. **Take the cheap wins now, with or without ALS.** Two lines in a team's `CLAUDE.md`: run `git fetch` before picking up work, and list what's left in the commit message when you stop. They cover
+   everything ALS achieved here. I tested the second as a sentence in the prompt, not as a line in `CLAUDE.md`.
+2. **Keep ALS only if it writes that note by itself.** The card, or a file next to it, would carry the agent's own closing "what's left", redacted. That changes what is shared, so it needs Gokul's
+   decision (question 12 in [post_scenario1.md](../../post_scenario1.md)).
+3. **Then test it once against those two lines.** If it doesn't match the note without anyone asking for one, stop.
