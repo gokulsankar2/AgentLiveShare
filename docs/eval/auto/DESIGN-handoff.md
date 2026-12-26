@@ -98,7 +98,7 @@ before the session starts (`--clone fetched`). Same prompt, grader and validity 
 
 **Outcome (04:22).** The second one: the three runs used 27,320 output tokens at the median and ALS used 28,554.
 
-## Second follow-up: no spec in the prompt (written 2026-12-26, 04:30, before any of its runs)
+## Second follow-up: no spec in the prompt (written 2026-12-26, 04:25, before any of its runs)
 
 **Why.** This is the harder test named under "What I expect". So far the second developer's prompt held the whole spec, so the card had nothing to add but
 the branch. In a real handoff the spec is often in the first developer's session only. Here git says "phases 1-2" and nothing about the rest, while the card lists
@@ -120,3 +120,30 @@ Otherwise it doesn't, for a handoff like this one.
 - The prompt still names comments, @mentions and notifications.
 - The card's task texts are cut short, and it wrongly shows some of phases 1 and 2 as open. It is used as ALS made it.
 - I expect a small difference at most.
+
+**Outcome (04:43).** Neither condition held, so by this rule the card adds nothing useful. ALS passed 12 checks at the median against 10, but used 43% more tokens. The rule
+missed something: an agent that knows about more of the plan builds more of it, and that costs tokens. All three ALS solutions have `@` autocomplete and 15-second polling; none
+of the Off ones do. Both details were in the first developer's plan, which only the card passed on.
+
+## Repeat with a new first developer (written 2026-12-26, 04:50, before any of its runs)
+
+**Why.** That difference was noticed after the runs, and all of them share one first developer. A new one writes a new plan, so a new card.
+
+**What.** One new first developer, then six second developers exactly as in the second follow-up: no spec in the prompt, clones already fetched, order ALS, Off, Off, ALS, ALS, Off.
+
+**Main measure: planned details delivered, 0 to 4.** One point for each of these in the final code. The spec asks for all four, and neither the second prompt nor git mentions them:
+
+1. `@` autocomplete in the comment box (read in the source);
+2. polling every 15 seconds (`poll-15s`);
+3. a notification when a task is assigned to you (`notify-assigned`);
+4. a notification when someone comments on your task (`notify-comment`).
+
+On this measure the runs above scored 2, 2, 2 with ALS and 0, 0, 0 without.
+
+**How it is read, fixed now.** The finding holds if ALS's median is at least 1 higher than Off's. If it isn't, the finding was luck or depends on one card, and the results say so. Checks passed and
+tokens are reported next to it without a condition, because building more is expected to cost more.
+
+**Grader change.** `notify-read` needed two unread notifications and only got them from assigning and commenting, so a solution that notifies only on mentions failed it for the wrong reason. It now
+tries mentions too. Every run was graded again.
+
+**Limits.** Three runs per arm again. A handoff note in the branch or a pull request description could pass on the same details; that isn't tested here.
