@@ -53,6 +53,14 @@ it("reads both prompts word for word", () => {
   const note = extractHandoffPrompt(md, "first, note") as string;
   expect(note.replace(/In the commit message, .*? picks this up\. /, "")).toBe(first);
   expect(note).not.toBe(first);
+  const plain = extractHandoffPrompt(md, "first, plain") as string;
+  const taskList =
+    "Start by writing the whole feature as a task list (all four phases, broken into steps). ";
+  expect(plain).toBe(first.replace(taskList, "").replace("stop and tell me what's left.", "stop."));
+  expect(plain).not.toMatch(/task list|what's left/);
+  expect(extractHandoffPrompt(md, "line")).toBe(
+    "When you stop with work unfinished, list what's left in the commit message.",
+  );
   expect(extractHandoffPrompt("## first\n\nno block", "first")).toBeNull();
 });
 

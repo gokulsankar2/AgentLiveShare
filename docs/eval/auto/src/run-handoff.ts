@@ -19,6 +19,7 @@ import { collectDaemonStats, stopDaemonsAndSaveLogs } from "./finalize.ts";
 import {
   buildHandoffResult,
   CARD_WAIT_MS,
+  type ClaudeMd,
   type CloneState,
   extractHandoffPrompt,
   type GradeHandoffFn,
@@ -39,6 +40,7 @@ import {
   waitFor,
 } from "./handoff.ts";
 import {
+  addClaudeLine,
   fetchRemote,
   gradingTarget,
   newestBranchBy,
@@ -48,6 +50,7 @@ import {
   restoreState,
   saveState,
   thrownAwayShare,
+  updateStaging,
 } from "./handoff-git.ts";
 import { acquireLock } from "./lock.ts";
 import type { SessionHandle } from "./orchestrate.ts";
@@ -69,8 +72,11 @@ import { launchClaude } from "./session.ts";
 export const HANDOFF_USAGE = `Usage: run-handoff --step first|second [--arm als|control] --work-dir <dir> [options] --yes
   --step second needs --arm; --step first always runs with ALS
   --clone stale|fetched      second only: whether its clone already has the handed-off branch (default stale)
-  --prompt full|brief|note   second: with (full) or without (brief) the spec; first: note asks for a handoff note in the
-                             commit message (default full)
+  --prompt full|brief|note|plain
+                             second: with (full) or without (brief) the spec; first: note asks for a handoff note in the
+                             commit message, plain asks for neither a task list nor what's left (default full)
+  --claude-md baseline|line  first only: line adds a point to the test repo's CLAUDE.md that asks for what's left in the
+                             commit message; the second developer gets the same file (default baseline)
   --session-timeout-min <n>  default 45
   --run-timeout-min <n>      default 60
   --max-turns <n>            default 300
@@ -83,9 +89,21 @@ export function parseHandoffArgs(
   argv: string[],
   opts: { home: string; now: number },
 ):
-  | { ok: true; step: Step; clone: CloneState; promptKind: PromptKind; config: RunConfig }
+  | {
+      ok: true;
+      step: Step;
+      clone: CloneState;
+      promptKind: PromptKind;
+      claudeMd: ClaudeMd;
+      config: RunConfig;
+    }
   | { ok: false; error: string } {
-  const args = parseRunnerArgs(argv, ["step", "arm", "clone", "prompt"], opts, HANDOFF_LIMIT_FLAGS);
+  const args = parseRunnerArgs(
+    argv,
+    ["step", "arm", "clone", "prompt", "claude-md"],
+    opts,
+    HANDOFF_LIMIT_FLAGS,
+  );
   if (!args.ok) return args;
   const { step, arm } = args.values;
   if (step !== "first" && step !== "second")
@@ -98,12 +116,17 @@ export function parseHandoffArgs(
   if (clone !== "stale" && clone !== "fetched")
     return { ok: false, error: `--clone must be stale or fetched (got ${clone})` };
   const promptKind = args.values.prompt ?? "full";
-  const other = step === "first" ? "note" : "brief";
-  if (promptKind !== "full" && promptKind !== other)
+  const kinds: readonly string[] = step === "first" ? ["full", "note", "plain"] : ["full", "brief"];
+  if (!kinds.includes(String(promptKind)))
     return {
       ok: false,
-      error: `--prompt must be full or ${other} for --step ${step} (got ${promptKind})`,
+      error: `--prompt must be ${kinds.join(" or ")} for --step ${step} (got ${promptKind})`,
     };
+  const claudeMd = args.values["claude-md"] ?? "baseline";
+  if (claudeMd !== "baseline" && claudeMd !== "line")
+    return { ok: false, error: `--claude-md must be baseline or line (got ${claudeMd})` };
+  if (step === "second" && args.values["claude-md"] !== undefined)
+    return { ok: false, error: "--claude-md is for --step first" };
   if (step === "first" && args.values.clone !== undefined)
     return { ok: false, error: "--clone is for --step second" };
   if (!args.values["work-dir"]) return { ok: false, error: "--work-dir is required" };
@@ -114,7 +137,8 @@ export function parseHandoffArgs(
     ok: true,
     step,
     clone,
-    promptKind,
+    promptKind: promptKind as PromptKind,
+    claudeMd,
     config: { ...parsed.config, arm: chosen, publish: false },
   };
 }
@@ -148,17 +172,23 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     console.error(`${parsed.error}\n\n${HANDOFF_USAGE}`);
     return 2;
   }
-  const { config, step, clone, promptKind } = parsed;
+  const { config, step, clone, promptKind, claudeMd } = parsed;
   const role = step;
   const bins = checkStart(config.testRepo);
   if (!bins) return 2;
   const evalDir = join(bins.repoRoot, "docs", "eval");
   const promptsPath = join(evalDir, "auto", "handoff-prompts.md");
+  const promptsText = await readFile(promptsPath, "utf8");
   const prompt = extractHandoffPrompt(
-    await readFile(promptsPath, "utf8"),
-    promptKind === "brief" ? "second, brief" : promptKind === "note" ? "first, note" : role,
+    promptsText,
+    promptKind === "brief"
+      ? "second, brief"
+      : promptKind === "full"
+        ? role
+        : (`first, ${promptKind}` as const),
   );
-  if (!prompt) {
+  const line = extractHandoffPrompt(promptsText, "line");
+  if (!prompt || !line) {
     console.error(`could not extract the ${role} prompt from docs/eval/auto/handoff-prompts.md`);
     return 2;
   }
@@ -179,7 +209,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
       : null;
 
   console.log(
-    `step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}` : ""}, prompt: ${promptKind}`,
+    `step: ${step}, arm: ${config.arm}${state ? `, clone: ${clone}` : ""}, prompt: ${promptKind}, CLAUDE.md: ${state ? (state.stagingSha ? "line" : "baseline") : claudeMd}`,
   );
   console.log(
     [
@@ -244,6 +274,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     arm: config.arm,
     clone,
     prompt: promptKind,
+    claudeMd: state ? (state.stagingSha ? "line" : "baseline") : claudeMd,
     handoffRunId: state?.runId ?? config.runId,
     testRepo: config.testRepo,
     limits: config.limits,
@@ -286,6 +317,15 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
       // Only the remote refs: what a developer who fetched this morning has. Nothing is checked out.
       if (clone === "fetched") await fetchRemote(clones[role]);
     }
+    const stagingSha =
+      state?.stagingSha ??
+      (claudeMd === "line" ? await addClaudeLine(runner, { baselineSha, line }) : undefined);
+    if (stagingSha) {
+      await updateStaging(clones[role], stagingSha);
+      log(`staging has the extra line in CLAUDE.md: ${stagingSha.slice(0, 7)}`);
+    }
+    /** Where staging stood when this developer started. */
+    const startSha = stagingSha ?? baselineSha;
     await startDaemons({
       config,
       alsJs: bins.alsJs,
@@ -387,7 +427,11 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
     seen.strayCards = strayAgentIds(cards, expected);
 
     if (state) {
-      const target = await gradingTarget(runner.clone, { ...state, author });
+      const target = await gradingTarget(runner.clone, {
+        ...state,
+        baselineSha: startSha,
+        author,
+      });
       seen.merged = target?.merged ?? false;
       seen.gradedRef = target?.ref ?? null;
       seen.grade = target
@@ -395,7 +439,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
         : { passed: 0, total: 0, checks: [] };
       if (target)
         seen.thrownAwayShare = await thrownAwayShare(runner.clone, {
-          baselineSha,
+          baselineSha: startSha,
           branchSha: state.branchSha,
           finalSha: target.sha,
           author: "als-sim-first",
@@ -412,6 +456,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
         runId: config.runId,
         branchSha: branch.sha,
         agentSyncSha: card.agentSyncSha,
+        ...(stagingSha ? { stagingSha } : {}),
       });
       seen.problems = [
         ...(isFinishedCard(card.card, branch.sha)
@@ -436,6 +481,7 @@ export async function runHandoffCommand(argv: string[]): Promise<number> {
         branchSha: branch.sha,
         agentSyncSha: card.agentSyncSha,
         baselineSha,
+        ...(stagingSha ? { stagingSha } : {}),
         cardAgentId: firstId as string,
         cardUpdatedAt: card.card.updatedAt ?? "",
         cardBytes: card.bytes,

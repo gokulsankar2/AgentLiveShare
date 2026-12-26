@@ -7,7 +7,12 @@ import { HANDOFF_SCHEMA, type HandoffResultFile } from "./handoff.ts";
 
 /** The pilot's arms are "control" and "als"; the follow-ups in DESIGN-handoff.md add what they changed. */
 export const armOf = (r: HandoffResultFile) =>
-  [r.arm, r.clone === "fetched" && "fetched", r.prompt === "brief" && "brief"]
+  [
+    r.arm,
+    r.clone === "fetched" && "fetched",
+    r.prompt === "brief" && "brief",
+    r.claudeMd === "line" && "line in CLAUDE.md",
+  ]
     .filter(Boolean)
     .join(", ");
 

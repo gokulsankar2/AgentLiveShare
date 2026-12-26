@@ -57,6 +57,11 @@ it("takes the second prompt with or without the spec, with it by default", () =>
     ok: true,
     promptKind: "note",
   });
+  expect(parseHandoffArgs([...first, "plain"], opts)).toMatchObject({
+    ok: true,
+    promptKind: "plain",
+  });
+  expect(parseHandoffArgs([...base, "--prompt", "plain"], opts).ok).toBe(false);
   expect(parseHandoffArgs([...first, "brief"], opts).ok).toBe(false);
 });
 
@@ -71,6 +76,18 @@ it("takes the state of the second developer's clone, stale by default", () => {
   expect(
     parseHandoffArgs(["--step", "first", "--work-dir", "/w", "--clone", "fetched"], opts).ok,
   ).toBe(false);
+});
+
+it("adds the CLAUDE.md line in the first step only; the second gets it from the saved state", () => {
+  const first = ["--step", "first", "--work-dir", "/w"];
+  expect(parseHandoffArgs(first, opts)).toMatchObject({ ok: true, claudeMd: "baseline" });
+  expect(parseHandoffArgs([...first, "--claude-md", "line"], opts)).toMatchObject({
+    ok: true,
+    claudeMd: "line",
+  });
+  expect(parseHandoffArgs([...first, "--claude-md", "x"], opts).ok).toBe(false);
+  const second = ["--step", "second", "--arm", "control", "--work-dir", "/w"];
+  expect(parseHandoffArgs([...second, "--claude-md", "line"], opts).ok).toBe(false);
 });
 
 it("moves a clone's Claude memory out of the way, once", async () => {

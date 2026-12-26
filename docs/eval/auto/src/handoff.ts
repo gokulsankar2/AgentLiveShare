@@ -57,7 +57,7 @@ export const halfPassed = (g: Grade) =>
 /** The ```text block under "## first" or "## second" in handoff-prompts.md, word for word. */
 export function extractHandoffPrompt(
   markdown: string,
-  name: Step | "second, brief" | "first, note",
+  name: Step | "second, brief" | "first, note" | "first, plain" | "line",
 ): string | null {
   const block = new RegExp(
     `^## ${name}\\n+(?:[^#\`\\n][^\\n]*\\n+)?\`\`\`text\\n([\\s\\S]*?)\\n\`\`\``,
@@ -77,6 +77,8 @@ export interface HandoffState {
   branchSha: string;
   agentSyncSha: string;
   baselineSha: string;
+  /** Where staging started when `CLAUDE.md` had the extra line. Absent = at the baseline. */
+  stagingSha?: string;
   cardAgentId: string;
   cardUpdatedAt: string;
   cardBytes: number;
@@ -241,7 +243,9 @@ export function firstChange(
 
 /** "stale": cloned before the branch was pushed, so it shows only after a git fetch. */
 export type CloneState = "stale" | "fetched";
-export type PromptKind = "full" | "brief" | "note";
+export type PromptKind = "full" | "brief" | "note" | "plain";
+/** "line": the test repo's CLAUDE.md also asks for what's left in the commit message. */
+export type ClaudeMd = "baseline" | "line";
 
 export interface HandoffResultFile {
   schema: typeof HANDOFF_SCHEMA;
@@ -250,8 +254,13 @@ export interface HandoffResultFile {
   arm: Arm;
   /** Whether the second developer's clone had already fetched the handed-off branch. Absent = "stale". */
   clone?: CloneState;
-  /** "brief": the second prompt without the spec. "note": the first one, asking for a handoff note. Absent = "full". */
+  /**
+   * "brief": the second prompt without the spec. "note": the first one, asking for a handoff note. "plain": the first one
+   * without the task list and "tell me what's left". Absent = "full".
+   */
   prompt?: PromptKind;
+  /** Absent = "baseline". */
+  claudeMd?: ClaudeMd;
   handoffRunId: string;
   testRepo: string;
   startedAt: string;
@@ -288,6 +297,7 @@ export interface HandoffResultInput {
   arm: Arm;
   clone?: CloneState;
   prompt?: PromptKind;
+  claudeMd?: ClaudeMd;
   handoffRunId: string;
   testRepo: string;
   limits: Limits;
@@ -348,6 +358,7 @@ export function buildHandoffResult(i: HandoffResultInput): HandoffResultFile {
     arm: i.arm,
     clone: i.clone ?? "stale",
     prompt: i.prompt ?? "full",
+    claudeMd: i.claudeMd ?? "baseline",
     handoffRunId: i.handoffRunId,
     testRepo: i.testRepo,
     startedAt: new Date(i.startedAt).toISOString(),

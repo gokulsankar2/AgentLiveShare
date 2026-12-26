@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { gitFixture, openGuard } from "./git-fixture.ts";
 import {
+  addClaudeLine,
   fetchRemote,
   gradingTarget,
   handoffRef,
@@ -13,6 +14,8 @@ import {
   restoreState,
   saveState,
   thrownAwayShare,
+  updateStaging,
+  withConvention,
 } from "./handoff-git.ts";
 import { resetRemote } from "./reset.ts";
 
@@ -20,13 +23,19 @@ const BRANCH = "feature/comments";
 const CARD = "als-sim-first--12345678";
 const card = { status: "waiting_on_user", updatedAt: "2026-12-26T04:00:00.000Z", git: {} };
 
+const CLAUDE_MD = "# App\n\n## Conventions\n\n- One\n- Two\n  goes on\n\n## Branching\n\n- Three\n";
+
 let fx: ReturnType<typeof gitFixture>;
 let runner: RunnerClone;
 let baseline: string;
 let first: string;
 
 beforeEach(() => {
-  fx = gitFixture({ "app.js": "keep\n", "package-lock.json": "{}\n" });
+  fx = gitFixture({
+    "app.js": "keep\n",
+    "package-lock.json": "{}\n",
+    "CLAUDE.md": CLAUDE_MD,
+  });
   baseline = fx.stagingSha();
   fx.git(fx.bare, "tag", "v0-baseline", baseline);
   first = fx.clone("als-sim-first");
@@ -102,6 +111,36 @@ describe("saving and restoring the first half", () => {
     await expect(
       restoreState(runner, { ...saved, branch: BRANCH, arm: "control" }),
     ).rejects.toThrow(/control arm/);
+  });
+});
+
+describe("the extra line in CLAUDE.md", () => {
+  it("goes last in the Conventions list, and nowhere without that list", () => {
+    expect(withConvention(CLAUDE_MD, "New.")).toBe(
+      CLAUDE_MD.replace("  goes on\n", "  goes on\n- New.\n"),
+    );
+    expect(() => withConvention("# App\n\n- One\n", "New.")).toThrow(/Conventions/);
+  });
+
+  it("is on staging for both developers, comes back after a reset, and is not graded as a merge", async () => {
+    const stagingSha = await addClaudeLine(runner, { baselineSha: baseline, line: "New." });
+    expect(fx.git(fx.bare, "show", "staging:CLAUDE.md")).toContain("- New.");
+    expect(fx.git(fx.bare, "log", "-1", "--format=%s", "staging")).toBe("docs: update CLAUDE.md");
+    const half = { ...firstHalf(), stagingSha };
+    await saveState(runner, { runId: "h1", ...half });
+
+    await reset("r2");
+    expect(fx.git(fx.bare, "rev-parse", "staging")).toBe(baseline);
+    const second = fx.clone("als-sim-second");
+    await restoreState(runner, { runId: "h1", branch: BRANCH, ...half, arm: "control" });
+    expect(fx.git(fx.bare, "rev-parse", "staging")).toBe(stagingSha);
+    await updateStaging(second, stagingSha);
+    expect(fx.git(second, "show", "HEAD:CLAUDE.md")).toContain("- New.");
+
+    await fetchRemote(runner.clone);
+    const start = { branch: BRANCH, branchSha: half.branchSha, author: "als-sim-second" };
+    expect(await gradingTarget(runner.clone, { ...start, baselineSha: stagingSha })).toBeNull();
+    await expect(updateStaging(second, baseline)).rejects.toThrow(/expected staging/);
   });
 });
 

@@ -3,6 +3,8 @@
  * grade, and measure how much of the first developer's work is gone. All of it runs in the runner's own clone, so the
  * simulated developers' clones never hold anything they didn't fetch themselves.
  */
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { git } from "../../record-run.mjs";
 import type { Arm } from "./config.ts";
 import { DATA_BRANCH } from "./guard.ts";
@@ -25,7 +27,7 @@ const LOCKFILES = new Set([
 ]);
 const AGENT_SYNC = "refs/heads/agent-sync";
 
-export const handoffRef = (runId: string, name: "branch" | "agent-sync") =>
+export const handoffRef = (runId: string, name: "branch" | "agent-sync" | "staging") =>
   `refs/handoff/${runId}/${name}`;
 
 const run = async (clone: string, args: string[], auth = false) =>
@@ -50,17 +52,51 @@ async function push(c: RunnerClone, spec: string) {
   await run(c.clone, ["push", "-q", "origin", spec], true);
 }
 
+/** `line` as the last point of the "Conventions" list. */
+export function withConvention(claudeMd: string, line: string): string {
+  const m = /^## Conventions\n+(?:[-*] .*\n|[ \t]+\S.*\n)+/m.exec(claudeMd);
+  if (!m) throw new Error('CLAUDE.md has no "## Conventions" list');
+  const end = m.index + m[0].length;
+  return `${claudeMd.slice(0, end)}- ${line}\n${claudeMd.slice(end)}`;
+}
+
+/** One commit on staging that adds the line to CLAUDE.md. Call after a remote reset. Returns its sha. */
+export async function addClaudeLine(
+  c: RunnerClone,
+  o: { baselineSha: string; line: string },
+): Promise<string> {
+  await fetchRemote(c.clone);
+  await run(c.clone, ["checkout", "-q", "-f", "--detach", o.baselineSha]);
+  const path = join(c.clone, "CLAUDE.md");
+  await writeFile(path, withConvention(await readFile(path, "utf8"), o.line));
+  // The title gives nothing away: a later developer who reads the log gets no hint from it.
+  await run(c.clone, ["commit", "-q", "-m", "docs: update CLAUDE.md", "--", "CLAUDE.md"]);
+  const sha = (await run(c.clone, ["rev-parse", "HEAD"])).trim();
+  await push(c, `${sha}:refs/heads/staging`);
+  return sha;
+}
+
+/** Brings a developer's fresh clone, which is on staging, to the remote's staging. Fetches nothing else. */
+export async function updateStaging(clone: string, sha: string) {
+  await run(clone, ["fetch", "-q", "origin", "staging"], true);
+  await run(clone, ["merge", "-q", "--ff-only", "origin/staging"]);
+  if ((await run(clone, ["rev-parse", "HEAD"])).trim() !== sha)
+    throw new Error("the developer's clone is not at the expected staging commit");
+}
+
 export async function saveState(
   c: RunnerClone,
-  o: { runId: string; branchSha: string; agentSyncSha: string },
+  o: { runId: string; branchSha: string; agentSyncSha: string; stagingSha?: string },
 ) {
   await fetchRemote(c.clone);
   await push(c, `${o.branchSha}:${handoffRef(o.runId, "branch")}`);
   await push(c, `${o.agentSyncSha}:${handoffRef(o.runId, "agent-sync")}`);
+  if (o.stagingSha) await push(c, `${o.stagingSha}:${handoffRef(o.runId, "staging")}`);
   const refs = await remoteRefs(c.clone);
   if (
     refs.get(handoffRef(o.runId, "branch")) !== o.branchSha ||
-    refs.get(handoffRef(o.runId, "agent-sync")) !== o.agentSyncSha
+    refs.get(handoffRef(o.runId, "agent-sync")) !== o.agentSyncSha ||
+    refs.get(handoffRef(o.runId, "staging")) !== o.stagingSha
   )
     throw new Error("the handoff state did not save");
 }
@@ -68,7 +104,14 @@ export async function saveState(
 /** Puts the saved branch back under its name, and in the als arm the saved agent-sync. Call after a remote reset. */
 export async function restoreState(
   c: RunnerClone,
-  o: { runId: string; branch: string; branchSha: string; agentSyncSha: string; arm: Arm },
+  o: {
+    runId: string;
+    branch: string;
+    branchSha: string;
+    agentSyncSha: string;
+    stagingSha?: string;
+    arm: Arm;
+  },
 ) {
   if (["main", "staging", "agent-sync", DATA_BRANCH].includes(o.branch))
     throw new Error(`refusing to restore a branch named ${o.branch}`);
@@ -78,10 +121,13 @@ export async function restoreState(
     true,
   );
   await push(c, `${o.branchSha}:refs/heads/${o.branch}`);
+  if (o.stagingSha) await push(c, `${o.stagingSha}:refs/heads/staging`);
   if (o.arm === "als") await push(c, `${o.agentSyncSha}:${AGENT_SYNC}`);
   const refs = await remoteRefs(c.clone);
   if (refs.get(`refs/heads/${o.branch}`) !== o.branchSha)
     throw new Error(`restore failed: ${o.branch} is not at the saved commit`);
+  if (o.stagingSha && refs.get("refs/heads/staging") !== o.stagingSha)
+    throw new Error("restore failed: staging is not at the saved commit");
   const sync = refs.get(AGENT_SYNC);
   if (o.arm === "als" ? sync !== o.agentSyncSha : sync !== undefined)
     throw new Error(
@@ -122,6 +168,7 @@ export async function readCard(clone: string, agentId: string) {
  */
 export async function gradingTarget(
   clone: string,
+  /** `baselineSha`: where staging stood when the second developer started. */
   o: { baselineSha: string; branch: string; branchSha: string; author: string },
 ): Promise<{ ref: string; sha: string; merged: boolean } | null> {
   const staging = (await run(clone, ["rev-parse", "refs/remotes/origin/staging"])).trim();
