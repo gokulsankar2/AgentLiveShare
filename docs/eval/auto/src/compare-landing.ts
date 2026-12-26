@@ -61,7 +61,7 @@ export function goRule(arms: ReturnType<typeof summarizeArms>): string {
 
 const cell = (v: unknown) =>
   v === null || v === undefined ? "–" : String(v).replace(/[|\r\n]+/g, " ");
-const table = (head: string[], rows: unknown[][]) =>
+export const table = (head: string[], rows: unknown[][]) =>
   [head, head.map(() => "---"), ...rows.map((r) => r.map(cell))]
     .map((r) => `| ${r.join(" | ")} |`)
     .join("\n");

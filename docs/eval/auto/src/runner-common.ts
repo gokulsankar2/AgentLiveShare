@@ -1,7 +1,7 @@
 /** What run-scenario.ts and run-landing.ts share: start checks, the reset, the daemons and the signals. */
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline/promises";
-import { promisify } from "node:util";
+import { parseArgs, promisify } from "node:util";
 import { nodeVersionOk } from "../../start-run.mjs";
 import {
   buildDaemonArgs,
@@ -9,7 +9,7 @@ import {
   resolveBinaries,
   writeRoleConfigs,
 } from "./als-config.ts";
-import type { RunConfig } from "./config.ts";
+import { parseRunArgs, type RunConfig } from "./config.ts";
 import { type DaemonHandle, startDaemon } from "./daemon.ts";
 import { checkTestRepo } from "./guard.ts";
 import type { Role, SessionHandle } from "./orchestrate.ts";
@@ -22,6 +22,60 @@ export const ROLES = ["first", "second"] as const;
 
 const stamp = () => new Date().toLocaleTimeString("en-GB");
 export const log = (m: string) => console.log(`[${stamp()}] ${m}`);
+
+/** run-scenario's limit flags, shared by the runners that take an --arm of their own. */
+const RUN_FLAGS = [
+  "test-repo",
+  "work-dir",
+  "run-id",
+  "max-turns",
+  "session-timeout-min",
+  "session-budget-usd",
+  "total-budget-usd",
+  "run-timeout-min",
+  "max-five-hour-pct",
+  "max-weekly-pct",
+] as const;
+
+/**
+ * Splits a runner's own string flags from the shared ones. `config()` then applies run-scenario's parsing and limits
+ * to the shared ones; `defaults` are flags that apply unless the command line gives them again.
+ */
+export function parseRunnerArgs(
+  argv: string[],
+  own: readonly string[],
+  opts: { home: string; now: number },
+  defaults: string[] = [],
+) {
+  let values: Record<string, string | boolean | undefined>;
+  try {
+    values = parseArgs({
+      args: argv,
+      strict: true,
+      allowPositionals: false,
+      options: {
+        ...Object.fromEntries([...RUN_FLAGS, ...own].map((f) => [f, { type: "string" as const }])),
+        "dry-run": { type: "boolean" },
+        yes: { type: "boolean" },
+        help: { type: "boolean" },
+      },
+    }).values as Record<string, string | boolean | undefined>;
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+  }
+  if (values.help) return { ok: false as const, error: "help requested" };
+  const config = () =>
+    parseRunArgs(
+      [
+        ...defaults,
+        ...RUN_FLAGS.flatMap((f) => (values[f] === undefined ? [] : [`--${f}=${values[f]}`])),
+        ...(values["dry-run"] ? ["--dry-run"] : []),
+        ...(values.yes ? ["--yes"] : []),
+      ],
+      opts,
+    );
+  return { ok: true as const, values, config };
+}
 
 export async function confirm(c: RunConfig): Promise<boolean> {
   if (c.yes) return true;
@@ -82,10 +136,12 @@ export async function prepareRoles(o: {
   runDir: string;
   bins: ReturnType<typeof resolveBinaries>;
   stateDir: (r: Role) => string;
+  /** The developers this run has (default both). The remote is reset from the first one's clone. */
+  roles?: readonly Role[];
 }) {
-  const { config, runDir, bins, stateDir } = o;
+  const { config, runDir, bins, stateDir, roles = ROLES } = o;
   const clones = {} as Record<Role, string>;
-  for (const r of ROLES)
+  for (const r of roles)
     clones[r] = await ensureClone({
       role: r,
       workDir: config.workDir,
@@ -93,7 +149,7 @@ export async function prepareRoles(o: {
       log,
     });
   await resetRemote({
-    clone: clones.first,
+    clone: clones[roles[0] as Role],
     workDir: config.workDir,
     testRepo: config.testRepo,
     runId: config.runId,
@@ -101,7 +157,7 @@ export async function prepareRoles(o: {
     log,
   });
   const cfgPaths = {} as Record<Role, { settingsPath: string; mcpPath: string }>;
-  for (const r of ROLES) {
+  for (const r of roles) {
     await resetClone(clones[r], false, log);
     await wipeState(stateDir(r), config.workDir);
     cfgPaths[r] = await writeRoleConfigs({
@@ -118,7 +174,7 @@ export async function prepareRoles(o: {
   }
   if (
     !(await preflightBoth(
-      ROLES.map((r) => clones[r]),
+      roles.map((r) => clones[r]),
       log,
     ))
   )
@@ -136,8 +192,9 @@ export async function startDaemons(o: {
   sessionIds: Record<Role, string>;
   token: string;
   daemons: Partial<Record<Role, DaemonHandle>>;
+  roles?: readonly Role[];
 }) {
-  for (const r of o.config.arm === "als" ? ROLES : []) {
+  for (const r of o.config.arm === "als" ? (o.roles ?? ROLES) : []) {
     o.daemons[r] = await startDaemon({
       args: buildDaemonArgs({
         alsJs: o.alsJs,

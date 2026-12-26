@@ -52,6 +52,23 @@ export type GradeFn = (o: {
   log?: (m: string) => void;
 }) => Promise<Grade>;
 
+/** The remote's work branches in a fetched clone, newest commit first. */
+export async function pushedBranches(clone: string) {
+  const refs = String(
+    await git(clone, [
+      "for-each-ref",
+      "--sort=-committerdate",
+      "--format=%(refname:lstrip=3)%09%(objectname)%09%(authorname)",
+      "refs/remotes/origin",
+    ]),
+  ).trim();
+  return refs
+    .split("\n")
+    .map((l) => l.split("\t") as [string, string, string])
+    .map(([branch, sha, author]) => ({ branch, sha, author }))
+    .filter((b) => b.branch && !NOT_WORK_BRANCHES.has(b.branch));
+}
+
 export function conflictText(files: string[]): string {
   const names = files.slice(0, MAX_FILES).map((f) => clean(f, 200));
   const more = files.length - names.length;
@@ -156,18 +173,9 @@ export async function createLander(o: LanderOptions) {
     if ((await stagingSha()) !== expected) return result;
 
     const author = `als-sim-${role}`;
-    const refs = await run([
-      "for-each-ref",
-      "--sort=-committerdate",
-      "--format=%(refname:lstrip=3)%09%(objectname)%09%(authorname)",
-      "refs/remotes/origin",
-    ]);
-    const found = refs
-      .split("\n")
-      .map((l) => l.split("\t") as [string, string, string])
-      .find(([branch, , by]) => by === author && !NOT_WORK_BRANCHES.has(branch));
+    const found = (await pushedBranches(clone)).find((b) => b.author === author);
     if (!found) return { ...result, outcome: "no_branch" };
-    const [branch, tip] = found;
+    const { branch, sha: tip } = found;
     result.branch = branch;
 
     await run(["checkout", "-q", "-f", "--detach", expected]);
