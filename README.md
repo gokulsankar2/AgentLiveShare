@@ -4,7 +4,7 @@ Real-time context sync for coding agents. Each developer's Claude Code session i
 
 There's no backend server: **repo access is the auth boundary.** The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-> Status: Weeks 1–4 of the plan are built and verified end to end on a throwaway repo. Multi-user dogfooding and a demo GIF are still to come (see [Status](#status)).
+> Status: finished, with no new features planned. It works, but in our tests it saved no work that a plain git habit didn't also save. [What Agent Live Share proved](docs/FINAL_SUMMARY.md) has the results, and two lines for your `CLAUDE.md` that did better.
 
 ## How it works
 
@@ -119,7 +119,7 @@ A `.agents/config.json` on the `agent-sync` branch can add redaction patterns, a
 
 ## Metrics
 
-Measured on 2026-11-21/22 against a throwaway repo (`gokulsankar2/throw_away_daemon`) and on the author's own Claude Code transcripts. These come from short, single-machine runs; [multi-user dogfooding](#status) will replace them with longer, real-team numbers.
+Measured on 2026-11-21/22 against a throwaway repo (`gokulsankar2/throw_away_daemon`) and on the author's own Claude Code transcripts. These come from short, single-machine runs. No longer, real-team numbers were collected.
 
 | Metric                                               | Value                                                                                                               | How it was measured                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -158,9 +158,9 @@ pnpm coverage
 | 2    | Sync layer: GitHub transport, publisher, poller, merger, `als daemon`                                    | ✅ verified on real GitHub |
 | 3    | `als-mcp` (tools, outbox, resources, prompt) and the VS Code extension                                   | ✅ verified end to end     |
 | 4    | Hooks, team config, GC, Tier-2 Haiku summaries                                                           | ✅ verified live           |
-| 4    | Dogfood with 2+ users for 3+ days; demo GIF of two agents avoiding a conflict                            | ⏳ to do                   |
+| 4    | Dogfood with 2+ users for 3+ days; demo GIF of two agents avoiding a conflict                            | not done; project finished |
 
-To take part in dogfooding, follow [docs/DOGFOODING.md](docs/DOGFOODING.md). Known gaps are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), mainly under each "Known gaps" heading.
+To install, try or remove it, follow [docs/DOGFOODING.md](docs/DOGFOODING.md). Known gaps are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), mainly under each "Known gaps" heading.
 
 ## License
 

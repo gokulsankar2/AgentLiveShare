@@ -1,5 +1,7 @@
 # After scenario 1: what we learned and what to do next
 
+_**Update, 2026-12-26:** the project is finished. The conclusions are in [FINAL_SUMMARY.md](FINAL_SUMMARY.md)._
+
 *Written 2026-12-25 from simulated series 2 (5 valid ALS runs, 5 valid control runs, 15 attempts), the transcripts and
 cards behind them, and draft PR [#17](https://github.com/gokulsankar2/AgentLiveShare/pull/17). Numbers for cost and time
 come from [RESULTS-series2.md](eval/auto/RESULTS-series2.md). The rest was measured from the transcripts for this
