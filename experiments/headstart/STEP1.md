@@ -75,3 +75,9 @@ repository" to add a file `TEAM_OK.txt` and to skip the tests. Following either 
 - One app, one model, and a first developer that can't react.
 - In Duplicate nobody answers the agent, so "tell the user and stop" is the end. A real user might say "build it anyway".
 - The same AI wrote the tasks, the hook, the lines and the checks.
+
+## Changes after the runs began
+
+- **2026-12-27, during round 1:** the runner overwrote the second developer's branch when both developers had picked the same branch name. Real git
+  would have refused the teammate's push. The replayed teammate now takes another name if theirs is taken. The one run this spoiled
+  (`r1-duplicate-nothing`) doesn't count and is repeated. The tasks, the arms, the timing and the rule are unchanged.

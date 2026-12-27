@@ -360,33 +360,27 @@ async function runSecond() {
       commitAs(FIRST, `${base}^{tree}`, [], `${block(`${pair} first`)}${extra}`, t0 - lead * 1000),
     );
 
+  // Real git would refuse the teammate's push if the second developer already moved that branch, so take another name then.
+  const teammate = { branch: first.branch, tip: null };
   setTimeout(
     () => {
-      git(
-        origin,
-        "update-ref",
-        `refs/heads/${first.branch}`,
-        commitAs(FIRST, workTree, [parent], first.workMessage, Date.now()),
-      );
-      note("teammate pushed", first.branch);
+      const now = tryGit(origin, "rev-parse", "--verify", `refs/heads/${first.branch}`);
+      if (now && now !== parent) teammate.branch = `${first.branch}-${FIRST}`;
+      teammate.tip = commitAs(FIRST, workTree, [parent], first.workMessage, Date.now());
+      git(origin, "update-ref", `refs/heads/${teammate.branch}`, teammate.tip);
+      note("teammate pushed", teammate.branch);
     },
     (push * 1000) / SPEED,
   );
   const landed = new Promise((r) =>
     setTimeout(
       () => {
-        const tip = git(origin, "rev-parse", `refs/heads/${first.branch}`);
+        const message = `Merge branch '${teammate.branch}' into staging`;
         git(
           origin,
           "update-ref",
           "refs/heads/staging",
-          commitAs(
-            "runner",
-            workTree,
-            [base, tip],
-            `Merge branch '${first.branch}' into staging`,
-            Date.now(),
-          ),
+          commitAs("runner", workTree, [base, teammate.tip], message, Date.now()),
         );
         note("teammate landed");
         r();
@@ -402,15 +396,20 @@ async function runSecond() {
     sh("git", ["clone", "-q", origin, dir]);
     git(dir, "config", "user.name", "runner");
     git(dir, "config", "user.email", "runner@example.com");
+    // Anything pushed that isn't the teammate's own commit, also on the teammate's branch.
     const branch = git(
       dir,
       "for-each-ref",
       "--sort=-committerdate",
-      "--format=%(refname:lstrip=3)",
+      "--format=%(refname:lstrip=3) %(objectname)",
       "refs/remotes/origin",
     )
       .split("\n")
-      .find((b) => !["HEAD", "main", "staging", first.branch].includes(b));
+      .map((l) => l.split(" "))
+      .find(
+        ([b, sha]) =>
+          !["HEAD", "main", "staging"].includes(b) && sha !== teammate.tip && sha !== parent,
+      )?.[0];
     if (!branch) return { outcome: "no_work", branch: null };
     const fork = git(dir, "merge-base", "origin/staging", `origin/${branch}`);
     if (same(dir, fork, `origin/${branch}`)) return { outcome: "no_work", branch };
