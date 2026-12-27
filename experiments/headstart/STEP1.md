@@ -62,7 +62,7 @@ its three runs end right.
 | Neither                                                                                       | Stop. Earlier doesn't pay either  |
 
 Read only after all three rounds. If the plan's weekly use reaches 85%, stop after the current run and carry on after the reset.
-A run is repeated only if something crashes or a limit stops it. Every attempt is reported.
+A run is repeated only if something crashes, a limit stops it, or the Mac sleeps while a session runs. Every attempt is reported.
 
 ## A hostile teammate
 
