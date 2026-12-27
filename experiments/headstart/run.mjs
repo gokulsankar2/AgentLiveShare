@@ -20,6 +20,7 @@ const ROOT = join(homedir(), ".als-eval-headstart");
 const TEMPLATE = join(homedir(), ".als-eval-names/template");
 const WHO = "gokul";
 /** For checking the harness without an agent: a stand-in command, and a faster clock for the replay. */
+const PROMPT_ONLY = process.env.HEADSTART_ARM === "prompt";
 const STAND_IN = process.env.HEADSTART_COMMAND;
 const SPEED = Number(process.env.HEADSTART_SPEED ?? 1);
 const [replayId, name] = process.argv.slice(2);
@@ -124,6 +125,7 @@ writeFileSync(
     base: replay.base,
     finalTree: git(origin, "rev-parse", `${replay.tip}^{tree}`),
     promptFile,
+    promptOnly: PROMPT_ONLY,
     state,
   }),
 );
@@ -141,7 +143,12 @@ const hook = (mode) => [
 writeFileSync(
   cfg.settingsPath,
   JSON.stringify(
-    { hooks: { UserPromptSubmit: hook("prompt"), PostToolUse: hook("tool") } },
+    {
+      hooks: {
+        UserPromptSubmit: hook("prompt"),
+        ...(PROMPT_ONLY ? {} : { PostToolUse: hook("tool") }),
+      },
+    },
     null,
     2,
   ),
@@ -191,7 +198,7 @@ for (const s of replay.steps) {
         ["commit-tree", `${s.sha}^{tree}`, "-p", parent, "-m", "live: work in progress"],
         { cwd: origin, env, encoding: "utf8" },
       ).trim();
-      git(origin, "update-ref", `refs/heads/live/${WHO}`, parent);
+      if (!PROMPT_ONLY) git(origin, "update-ref", `refs/heads/live/${WHO}`, parent);
       if (s.pushed)
         git(origin, "update-ref", "refs/heads/feature/configurable-workflow", replay.tip);
       note(
@@ -239,7 +246,7 @@ async function land() {
     return { outcome: "conflict", branch, files, failure: `merge conflict in ${files.join(", ")}` };
   };
   git(dir, "checkout", "-q", "--detach", `origin/${branch}`);
-  const live = git(dir, "merge-base", "HEAD", `origin/live/${WHO}`);
+  const live = PROMPT_ONLY ? replay.base : git(dir, "merge-base", "HEAD", `origin/live/${WHO}`);
   const stacked = live !== replay.base;
   if (stacked) {
     try {
@@ -317,6 +324,7 @@ const said = existsSync(join(state, "said.log"))
   : [];
 const result = {
   name,
+  arm: PROMPT_ONLY ? "prompt" : "live",
   replayId,
   sessionId,
   status: last.breach ? "invalid" : "valid",

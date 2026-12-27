@@ -75,3 +75,24 @@ A run is repeated only if something crashes or a limit stops it. Every attempt i
 - The replayed teammate can't react to anything, so this says nothing about two agents agreeing on something.
 - Delivery here is a local folder. How long it takes through GitHub is measured separately.
 - One small app, one pair of tasks, chosen because they clash.
+
+## Second test: the prompt alone
+
+_Written 2026-12-26, after the first test and before these runs._
+
+The first test ended at "stop" by its rule: median cost fell only 1.8%. But all three branches landed first time, against none of the
+controls, and in all three the very first code (at 21, 36 and 35 s) already used the teammate's new model, before its files were shared. That
+came from the prompt. If the prompt alone does it, the live files aren't needed, and what is left to build is much smaller.
+
+Same setup and same three teammates, with two changes: nothing is shared while the teammate works, and there are no later notices. The
+second agent sees the teammate's request at its first prompt and is told to fetch before it pushes. The teammate's branch appears when it
+was really pushed.
+
+**The measure is now "lands first time",** chosen after seeing the first test. So this can only pick between two designs. Whether either one
+helps needs a new test on new tasks.
+
+| Lands first time | Next                                                                |
+| ---------------- | ------------------------------------------------------------------- |
+| 3 of 3           | The live files add nothing here. Build and test prompt sharing only |
+| 0 or 1 of 3      | The live files matter. Test the two together                        |
+| 2 of 3           | Unclear. Read the transcript of the miss                            |
