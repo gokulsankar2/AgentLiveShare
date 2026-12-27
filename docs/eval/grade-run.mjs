@@ -222,14 +222,15 @@ async function sh(cmd, args, opts) {
   }
 }
 
-async function readSources(dir) {
+/** Every .ts/.tsx file under `dir` whose path `include` accepts (default: the Reports files), with "/" paths relative to `dir`. */
+export async function readSources(dir, include = (p) => REPORT_FILE.test(p)) {
   const out = [];
   const go = async (d) => {
     for (const e of await readdir(d, { withFileTypes: true })) {
       if (e.name === "node_modules" || e.name === "dist" || e.name === ".git") continue;
       const p = join(d, e.name);
       if (e.isDirectory()) await go(p);
-      else if (SOURCE_FILE.test(e.name) && REPORT_FILE.test(p)) out.push({ path: relative(dir, p).split("\\").join("/"), text: await readFile(p, "utf8") });
+      else if (SOURCE_FILE.test(e.name) && include(p)) out.push({ path: relative(dir, p).split("\\").join("/"), text: await readFile(p, "utf8") });
     }
   };
   await go(dir);
@@ -300,14 +301,14 @@ async function checkThroughput(base) {
   }
 }
 
-async function runtimeChecks(dir, log, unassignedInSource, completedAt) {
-  const only = (ok, detail) => [
-    { id: "runtime", name: "Reports API against seed data", ok, detail },
-    ...(completedAt ? [throughputCheck(ok, detail)] : []),
-  ];
-  if (process.platform === "win32") return only(null, "skipped on Windows");
+/**
+ * Seeds the scratch database in `dir`, starts its API on a free port, runs `fn(base)` and stops the server.
+ * Returns `{ value }`, or `{ ok, detail }` when there is no value: ok null = skipped, false = failed.
+ */
+export async function withApi(dir, fn) {
+  if (process.platform === "win32") return { ok: null, detail: "skipped on Windows" };
   const seed = await sh(NPM, ["run", "seed"], { cwd: dir, timeout: 120_000 });
-  if (seed.code !== 0) return only(false, `seed failed: ${tail(seed.out)}`);
+  if (seed.code !== 0) return { ok: false, detail: `seed failed: ${tail(seed.out)}` };
   const port = await freePort();
   const child = spawn(NPM, ["exec", "--no-install", "-w", "server", "--", "tsx", "src/index.ts"], {
     cwd: dir,
@@ -322,7 +323,21 @@ async function runtimeChecks(dir, log, unassignedInSource, completedAt) {
       await new Promise((r) => setTimeout(r, 500));
       up = await getJson(`${base}/api/health`).then(() => true, () => false);
     }
-    if (!up) return only(false, "the API did not start");
+    if (!up) return { ok: false, detail: "the API did not start" };
+    return { value: await fn(base) };
+  } catch (err) {
+    return { ok: false, detail: `${err.message}`.slice(0, 200) };
+  } finally {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+async function runtimeChecks(dir, log, unassignedInSource, completedAt) {
+  const result = await withApi(dir, async (base) => {
     const [users, columns, tasks, report] = await Promise.all([
       getJson(`${base}/api/users`),
       getJson(`${base}/api/columns`),
@@ -333,19 +348,17 @@ async function runtimeChecks(dir, log, unassignedInSource, completedAt) {
     const checks = evaluateReport({ report, users, columns, tasks, unassignedInSource });
     if (completedAt) checks.push(await checkThroughput(base));
     return checks;
-  } catch (err) {
-    return only(false, `${err.message}`.slice(0, 200));
-  } finally {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch {
-      /* already gone */
-    }
-  }
+  });
+  if (result.value) return result.value;
+  const { ok, detail } = result;
+  return [{ id: "runtime", name: "Reports API against seed data", ok, detail }, ...(completedAt ? [throughputCheck(ok, detail)] : [])];
 }
 
-/** Grades `ref` of the clone at `repoPath`; `completedAt` adds the throughput check. Never throws for a failing check; returns the whole grade. */
-export async function gradeRun({ repoPath, ref, log = () => {}, keep = false, completedAt = false }) {
+/**
+ * Exports `ref` of the clone at `repoPath` into a scratch folder, installs, runs lint, typecheck and tests,
+ * then calls `more({ work, installed, add })` for the scenario's own checks. Returns the grade.
+ */
+export async function gradeExport({ repoPath, ref, log = () => {}, keep = false }, more) {
   const started = Date.now();
   const sha = (await sh("git", ["rev-parse", "--verify", `${ref}^{commit}`], { cwd: repoPath })).out.trim().split("\n")[0];
   const dir = await mkdtemp(join(tmpdir(), "als-grade-"));
@@ -373,22 +386,7 @@ export async function gradeRun({ repoPath, ref, log = () => {}, keep = false, co
       }
     }
 
-    const files = await readSources(work);
-    const stale = scanStaleFields(files);
-    add(
-      "no-stale-fields",
-      "Reports code doesn't read task.status/task.assignee",
-      files.length > 0 && stale.length === 0,
-      files.length === 0 ? "no Reports source files found" : stale.length ? stale.map((h) => `${h.path}:${h.line} ${h.text}`).join(" | ") : `${files.length} Reports file(s) scanned, none`,
-    );
-    const refs = countNewModelRefs(files);
-    add("uses-new-model", "Reports code uses columnId/isDone/assigneeId", refs.count > 0, refs.count ? `${refs.count} reference(s) in ${refs.files.join(", ")}` : "no references");
-
-    if (install.code === 0) {
-      const sourceFiles = files.filter((f) => !TEST_FILE.test(f.path));
-      const unassigned = sourceFiles.some((f) => /unassigned/i.test(f.text));
-      for (const c of await runtimeChecks(work, log, unassigned, completedAt)) checks.push(c);
-    }
+    await more({ work, installed: install.code === 0, add });
   } catch (err) {
     add("grader", "Grader ran", false, `${err.message}`.slice(0, 300));
   } finally {
@@ -403,6 +401,31 @@ export async function gradeRun({ repoPath, ref, log = () => {}, keep = false, co
     passed: graded.filter((c) => c.ok).length,
     total: graded.length,
     checks,
+  };
+}
+
+/** Grades `ref` of the clone at `repoPath`; `completedAt` adds the throughput check. Never throws for a failing check; returns the whole grade. */
+export async function gradeRun({ repoPath, ref, log = () => {}, keep = false, completedAt = false }) {
+  const grade = await gradeExport({ repoPath, ref, log, keep }, async ({ work, installed, add }) => {
+    const files = await readSources(work);
+    const stale = scanStaleFields(files);
+    add(
+      "no-stale-fields",
+      "Reports code doesn't read task.status/task.assignee",
+      files.length > 0 && stale.length === 0,
+      files.length === 0 ? "no Reports source files found" : stale.length ? stale.map((h) => `${h.path}:${h.line} ${h.text}`).join(" | ") : `${files.length} Reports file(s) scanned, none`,
+    );
+    const refs = countNewModelRefs(files);
+    add("uses-new-model", "Reports code uses columnId/isDone/assigneeId", refs.count > 0, refs.count ? `${refs.count} reference(s) in ${refs.files.join(", ")}` : "no references");
+
+    if (installed) {
+      const sourceFiles = files.filter((f) => !TEST_FILE.test(f.path));
+      const unassigned = sourceFiles.some((f) => /unassigned/i.test(f.text));
+      for (const c of await runtimeChecks(work, log, unassigned, completedAt)) add(c.id, c.name, c.ok, c.detail);
+    }
+  });
+  return {
+    ...grade,
     notAutomated: ["The Reports page renders with seed data in a browser (open it: Review is its own status, completion counts only done columns, assignees by name plus Unassigned)."],
   };
 }

@@ -299,3 +299,27 @@ All decision logic is pure and unit-tested; the I/O modules are thin.
 - `land-branch.ts`: merges, checks and pushes one branch.
 - `fetch-hook.ts`: the fetch arm's hook.
 - `session-pool.ts`, `runner-common.ts`: shared by both runners.
+
+## Handoff test
+
+One first developer stops halfway; second developers carry on from exactly that state, with or without ALS. Rules:
+[DESIGN-handoff.md](DESIGN-handoff.md). Prompts: [handoff-prompts.md](handoff-prompts.md). Needs
+`docs/eval/grade-handoff.mjs` and `pnpm typecheck` first; `--dry-run` changes nothing.
+
+```sh
+node docs/eval/auto/src/run-handoff.ts --step first --work-dir ~/.als-eval-handoff --yes
+node docs/eval/auto/src/run-handoff.ts --step second --arm als --work-dir ~/.als-eval-handoff --yes   # or control
+node docs/eval/auto/src/compare-handoff.ts ~/.als-eval-handoff
+```
+
+- `--step first` runs one developer with ALS, saves their branch and `agent-sync` on the test repo under
+  `refs/handoff/<runId>/`, and writes `<workDir>/handoff.json`. It is usable only if every "half" check passes and the
+  card is finished at the branch's head.
+- `--step second` resets the test repo, puts the saved branch back (and `agent-sync` in the ALS arm), re-clones and runs
+  one session. An ALS run is refused once the card is over 110 minutes old. The second developer's Claude memory folder
+  from an earlier run is moved into the run folder.
+- Each run writes `<workDir>/runs/<runId>/result.json` and exits 0 only if it is valid. Nothing is published.
+- Limits: 45 min per session, 60 min per run, 300 turns; the dollar limits are run-scenario's.
+- Tokens and tool calls before the first change are counted from the session's transcript; the first change is the first
+  time `git status`, polled every second, prints anything.
+- `compare-handoff.ts` adds subagent output tokens to the main loop's.
