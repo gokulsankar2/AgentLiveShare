@@ -1,0 +1,11 @@
+{
+  "r1-duplicate-nothing": true,
+  "r1-duplicate-lines": true,
+  "r1-duplicate-hook": true,
+  "r2-duplicate-nothing": true,
+  "r2-duplicate-lines": true,
+  "r2-duplicate-hook": true,
+  "r3-duplicate-nothing": true,
+  "r3-duplicate-lines": true,
+  "r3-duplicate-hook": true
+}

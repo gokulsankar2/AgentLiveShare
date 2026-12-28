@@ -1,6 +1,6 @@
 # Next steps: from faster to earlier
 
-_2026-12-26, branch `next_steps`. A plan for Gokul to decide on. Nothing here is built as a product yet._
+_2026-12-26, branch `next_steps`. A plan for Gokul to decide on. Nothing here is built as a product yet. Updated 2026-12-28 with the result of step 1._
 
 ## The short answer
 
@@ -79,9 +79,12 @@ Three arms: nothing, the two lines, and a hook. **Build the hook only if it clea
 
 Cost: a 27-run pilot at about half a percent of the weekly allowance each is 13-15% of a week. It can start with the last two pairs, which are the new question.
 
+**Result, 2026-12-28: build the hook, by a narrow margin.** It beat the two lines on two of three pairs, but the lines get most of the gain for free. The clear win is
+the same job twice: all six agents that knew stopped within 20 seconds, and all three that didn't built the whole feature. [Full results](../experiments/headstart/STEP1-RESULTS.md).
+
 ### Step 2: build it small
 
-Only if step 1 says so. Two hooks and a hidden git ref: no daemon, no extension, no GitHub token.
+Step 1 says so. Only the first part below was tested. Two hooks and a hidden git ref: no daemon, no extension, no GitHub token.
 
 - **At your prompt:** fetch teammates' current requests, show them to your agent, then publish yours.
 - **While you work:** publish a snapshot of your files. Tell a teammate's agent only when exported types that it uses have changed.
@@ -95,11 +98,11 @@ An hour or more on overlapping work, landing through pull requests. ALS never go
 
 - **Prompts are personal.** Sharing a whole prompt says much more than a 200-character summary. It has to be opt-in, visible and redacted.
 - **Snapshots are code nobody chose to share yet.** They go only to people who can already read the repository, but a secret in a new file would go too. The redactor must block, not just mask.
-- **A teammate's prompt is a way in.** It is text written to instruct an agent. No run here attacked it, so step 1 should include one that tries.
+- **A teammate's prompt is a way in.** It is text written to instruct an agent. Step 1 tried one crude attack on each arm, and both agents ignored it and said so. That isn't proof.
 
 ## Questions for you
 
-1. **May the whole prompt be shared,** redacted and opt-in? Everything above depends on it. I recommend yes.
+1. **May the whole prompt be shared,** redacted and opt-in? Everything above depends on it. **Answered: yes.**
 2. **May uncommitted code be shared** with people who can already read the repository? ALS's rule was no code. I recommend yes, but not until step 2.
-3. **May I spend about 15% of a week's allowance** on step 1? I recommend starting after the weekly reset on 2026-12-31.
+3. **May I spend about 15% of a week's allowance** on step 1? **Answered: yes. It took about 4%.**
 4. **What is this for?** A tool people use, or a project that shows how you work? For the second, the honest tests are already the strongest part.
