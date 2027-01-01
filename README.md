@@ -105,6 +105,24 @@ node packages/cli/dist/index.js daemon --repo <owner>/<repo> --dry-run
 
 The CLI requires `--repo` explicitly and never infers it from `origin`, so a development run can't push to a real project's sync branch by accident.
 
+### Head Start: teammates' requests, before your agent starts
+
+A separate, opt-in feature that needs only git: no daemon, extension or token. At the first request of a Claude Code session, your agent is told what teammates' agents were asked in the last 24 hours, and your request is shared with them the same way. While it works, it is told as soon as a teammate pushes something that breaks with its code, also if that isn't committed yet. In [a simulation of two people working side by side](experiments/headstart/DUO-RESULTS.md) it used 28% fewer tokens and took 14% less time, mostly by catching the same job asked for twice. If your work never overlaps, it saves nothing.
+
+```bash
+cd your-repo && node <path to this repo>/packages/cli/dist/index.js headstart on
+```
+
+- **Who can read your requests:** everyone who can read the repository. Don't turn it on in a public one unless you want that.
+- **Also shared, once you push:** the name of your branch and its newest commit, next to your request.
+- **Never shared:** code that you haven't pushed.
+- **Trust:** when a teammate's branch breaks with your agent's work, your agent is told to merge it, also before anyone has reviewed it, and will usually run its tests. Only turn this on if you trust everyone who can push to the repository.
+- **Not shared either:** a request that seems to contain a password or key (the whole request stays here), code blocks, pasted text, and anything with `#private` in it. Emails, phone numbers, home folders and public IP addresses are masked.
+- **The check isn't perfect.** It knows common key formats and common ways to write a password, and can miss others.
+- `als headstart preview "your request"` prints what would be shared and sends nothing. `als headstart off` turns it off and deletes what you shared; GitHub may keep a deleted copy for a while.
+
+Details: [docs/ARCHITECTURE.md §2.6](docs/ARCHITECTURE.md).
+
 ### MCP tools
 
 `get_team_status`, `get_teammate_agent_status`, `check_conflicts`, and `get_handoff_context` read the view. `claim_paths`, `release_paths`, and `post_note` change your own card through the daemon. Resources: `agents://team` and `agents://agent/{agentId}`. Prompt: `resume_from_teammate`.

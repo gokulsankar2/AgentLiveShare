@@ -57,6 +57,8 @@ export const HookInput = z.looseObject({
   session_id: z.string().optional(),
   cwd: z.string().optional(),
   hook_event_name: z.string().optional(),
+  /** UserPromptSubmit only. */
+  prompt: z.string().optional(),
   source: z.string().optional(),
   tool_name: z.string().optional(),
   tool_input: z.record(z.string(), z.unknown()).optional(),

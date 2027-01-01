@@ -16,6 +16,11 @@ export const STATUS_TIMEOUT_S = 15;
 export const CHECK_TIMEOUT_S = 10;
 export const UPDATES_TIMEOUT_S = 10;
 
+/** Head Start (§2.6) is installed and removed on its own, so it has its own marker. */
+export const HEADSTART_MARKER = "--head-start-hook";
+/** One fetch, one push and now and then a clean-up, each limited to 5 s. */
+export const HEADSTART_TIMEOUT_S = 20;
+
 export class HooksSettingsError extends Error {
   override name = "HooksSettingsError";
 }
@@ -48,15 +53,15 @@ export function alsHookCommands(alsScript: string, repo: string, node = "node"):
 type Json = Record<string, unknown>;
 const isRecord = (v: unknown): v is Json =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const isOurs = (h: unknown) =>
-  isRecord(h) && typeof h.command === "string" && h.command.includes(HOOK_MARKER);
+const isOurs = (h: unknown, marker: string) =>
+  isRecord(h) && typeof h.command === "string" && h.command.includes(marker);
 
 /** Remove our hook entries from one event's matcher groups, dropping groups left empty. */
-function withoutOurs(groups: unknown): unknown[] {
+function withoutOurs(groups: unknown, marker = HOOK_MARKER): unknown[] {
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((g) => {
     if (!isRecord(g) || !Array.isArray(g.hooks)) return [g];
-    const hooks = g.hooks.filter((h) => !isOurs(h));
+    const hooks = g.hooks.filter((h) => !isOurs(h, marker));
     if (hooks.length === g.hooks.length) return [g];
     return hooks.length ? [{ ...g, hooks }] : [];
   });
@@ -102,13 +107,44 @@ export function mergeAlsHooks(settings: unknown, cmds: HookCommands): Json {
   return { ...s, hooks };
 }
 
-/** Remove the Agent Live Share hooks (and any event left with no groups). */
-export function removeAlsHooks(settings: unknown): Json {
+/** Added to Head Start's command for the hook that runs in the background. */
+export const WATCH_FLAG = "--watch";
+
+/**
+ * Add (or replace) Head Start's hooks (§2.6): at the prompt, after git commands
+ * (it acts on pushes), and in the background after whatever changes files.
+ * Leaves everything else as it was.
+ */
+export function mergeHeadStartHook(settings: unknown, command: string): Json {
+  const s = checkShape(settings);
+  const hooks: Json = { ...((s.hooks as Json | undefined) ?? {}) };
+  hooks.UserPromptSubmit = [
+    ...withoutOurs(hooks.UserPromptSubmit, HEADSTART_MARKER),
+    { hooks: [{ type: "command", command, timeout: HEADSTART_TIMEOUT_S }] },
+  ];
+  hooks.PostToolUse = [
+    ...withoutOurs(hooks.PostToolUse, HEADSTART_MARKER),
+    {
+      matcher: "Bash",
+      // Any git command inside a longer one matches too.
+      hooks: [{ type: "command", if: "Bash(git *)", command, timeout: HEADSTART_TIMEOUT_S }],
+    },
+    {
+      matcher: `Bash|${EDIT_TOOLS_MATCHER}`,
+      // The agent doesn't wait for it, and hears what it says at its next step.
+      hooks: [{ type: "command", command: `${command} ${WATCH_FLAG}`, async: true }],
+    },
+  ];
+  return { ...s, hooks };
+}
+
+/** Remove the hooks with this marker, by default the Agent Live Share ones (and any event left with no groups). */
+export function removeAlsHooks(settings: unknown, marker = HOOK_MARKER): Json {
   const s = checkShape(settings);
   if (!s.hooks) return s;
   const hooks: Json = {};
   for (const [event, groups] of Object.entries(s.hooks as Json)) {
-    const kept = withoutOurs(groups);
+    const kept = withoutOurs(groups, marker);
     if (kept.length) hooks[event] = kept;
   }
   const { hooks: _old, ...rest } = s;
@@ -133,19 +169,27 @@ async function readSettings(path: string): Promise<unknown> {
   }
 }
 
-/** Write the hooks into `<repoRoot>/.claude/settings.local.json`. Returns the file's path. */
-export async function installHooks(repoRoot: string, cmds: HookCommands): Promise<string> {
+async function rewriteSettings(repoRoot: string, change: (settings: unknown) => Json) {
   const path = join(repoRoot, LOCAL_SETTINGS);
-  const merged = mergeAlsHooks(await readSettings(path), cmds);
+  const changed = change(await readSettings(path));
   await mkdir(join(repoRoot, ".claude"), { recursive: true });
-  await writeJsonAtomic(path, merged);
+  await writeJsonAtomic(path, changed);
   return path;
 }
 
-export async function uninstallHooks(repoRoot: string): Promise<string | undefined> {
+/** Write the hooks into `<repoRoot>/.claude/settings.local.json`. Returns the file's path. */
+export const installHooks = (repoRoot: string, cmds: HookCommands): Promise<string> =>
+  rewriteSettings(repoRoot, (s) => mergeAlsHooks(s, cmds));
+export const installHeadStartHook = (repoRoot: string, command: string): Promise<string> =>
+  rewriteSettings(repoRoot, (s) => mergeHeadStartHook(s, command));
+
+export async function uninstallHooks(
+  repoRoot: string,
+  marker = HOOK_MARKER,
+): Promise<string | undefined> {
   const path = join(repoRoot, LOCAL_SETTINGS);
   const current = await readSettings(path);
   if (current === undefined) return undefined;
-  await writeJsonAtomic(path, removeAlsHooks(current));
+  await writeJsonAtomic(path, removeAlsHooks(current, marker));
   return path;
 }

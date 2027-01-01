@@ -2,6 +2,8 @@
 
 _2026-12-26. The project is finished: no new features are planned. This page sums up every test and links to the full results._
 
+_Later the same day, a new direction was tested on branch `next_steps`: [NEXT_STEPS.md](NEXT_STEPS.md)._
+
 ## The short answer
 
 **It works, but it doesn't save work.** Agent Live Share (ALS) reliably shows a coding agent what a teammate's agent is doing. But in every comparison we ran, the best plain-git alternative did as well or better. For handoffs that means fetching first, and writing down what's left in the commit message.

@@ -1,0 +1,18 @@
+[
+  {
+    "session": "95abf461",
+    "subject": "feat(sync): poller, reconciliation, metrics and convergence simulation"
+  },
+  {
+    "session": "42e0b373",
+    "subject": "feat(core): tell a mid-task agent when a teammate's agent finishes"
+  },
+  {
+    "session": "b4aaf658",
+    "subject": "fix(eval): scope each daemon to its run's session; invalidate runs with stray cards"
+  },
+  {
+    "session": "e35aa68e",
+    "subject": "feat(core): remember pushes per branch and cap repeated push notices"
+  }
+]
