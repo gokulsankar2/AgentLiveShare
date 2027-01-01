@@ -101,10 +101,13 @@ export function useOrigin() {
     vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
     vi.stubEnv("GIT_CONFIG_SYSTEM", "/dev/null");
     root = await realpath(await mkdtemp(join(tmpdir(), "als-headstart-")));
+    // Where git looks for the user's ignore and attributes files, also without a global config.
+    vi.stubEnv("XDG_CONFIG_HOME", root);
     origin = join(root, "origin.git");
     git(root, ["init", "-q", "--bare", "-b", "main", origin]);
     const seed = await clone("seed");
     await writeFile(join(seed, "a.txt"), "a\n");
+    await writeFile(join(seed, ".gitignore"), ".claude/settings.local.json\n");
     git(seed, ["add", "-A"]);
     git(seed, ["commit", "-qm", "first"]);
     git(seed, ["push", "-q", "origin", "HEAD:main"]);
