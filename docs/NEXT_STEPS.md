@@ -84,15 +84,21 @@ the same job twice: all six agents that knew stopped within 20 seconds, and all 
 
 ### Step 2: build it small
 
-Step 1 says so. Only the first part below was tested. Two hooks and a hidden git ref: no daemon, no extension, no GitHub token.
+**Built, 2026-12-28: the first part only,** as `als headstart` ([spec](ARCHITECTURE.md), §2.6). A secret blocks the whole request, and code blocks and pasted text are left out.
+The second part isn't built as planned: step 1 didn't test it, and sharing uncommitted code hasn't been approved. Step 3 added something close to it that shares nothing: your agent's unfinished work is compared, on your machine, with what teammates push.
+
+The plan was two hooks and a hidden git ref, with no daemon, extension or GitHub token:
 
 - **At your prompt:** fetch teammates' current requests, show them to your agent, then publish yours.
 - **While you work:** publish a snapshot of your files. Tell a teammate's agent only when exported types that it uses have changed.
 - **Reused from ALS:** the redactor as a gate on everything that leaves, the "untrusted data" framing, and the test runner.
 
-### Step 3: two real people
+### Step 3: two people side by side, simulated
 
-An hour or more on overlapping work, landing through pull requests. ALS never got this test, and it decides whether any of this matters.
+**Result, 2026-12-28: it saves.** Gokul asked for simulated people in place of real ones. Two agents worked side by side through four rounds of tickets, with and without Head Start. By the rule set beforehand,
+it used 28% fewer tokens and took 14% less time over 32 jobs. Most of that is the same job asked for twice. Unrelated work gains nothing. A clash saves some tokens but no time, also after a rerun on 2026-12-31 with two fixes: no more failed merges, but Claude Code's permission check takes longer once an agent acts on a teammate's text. [Full results](../experiments/headstart/DUO-RESULTS.md).
+
+**Still open: two real people.** How often real work overlaps decides how much this is worth, and no simulation can say.
 
 ## Risks
 
