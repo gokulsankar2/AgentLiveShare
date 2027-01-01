@@ -1,5 +1,6 @@
 export * from "./daemon/index.js";
 export * from "./distill/index.js";
+export * from "./headstart/index.js";
 export * from "./hooks/index.js";
 export * from "./paths.js";
 export * from "./redact/index.js";

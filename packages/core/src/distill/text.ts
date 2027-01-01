@@ -83,8 +83,8 @@ export const MIN_INTENT_CHARS = 20;
 const ACK_TAIL_MAX = 30;
 
 /** Worth considering as intent: not an acknowledgement, not harness noise, long enough. */
-export function isSubstantive(cleaned: string): boolean {
-  if (cleaned.length < MIN_INTENT_CHARS) return false;
+export function isSubstantive(cleaned: string, minChars = MIN_INTENT_CHARS): boolean {
+  if (cleaned.length < minChars) return false;
   // "Yes, set it up" is an acknowledgement; "Go through src/auth and add rate
   // limiting" is a request. Only reject an ack prefix with little after it.
   if (ACK_RE.test(cleaned) && cleaned.replace(ACK_RE, "").trim().length <= ACK_TAIL_MAX) {

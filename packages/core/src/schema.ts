@@ -8,7 +8,7 @@ export const SCHEMA_VERSION = 1;
 export const TARGET_CARD_BYTES = 1536;
 export const MAX_CARD_BYTES = 1536;
 
-const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 // <githubLogin>--<first 8 hex chars of the Claude Code sessionId>
 const AGENT_ID = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})--[0-9a-f]{8}$/;
 
